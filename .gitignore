@@ -1,0 +1,40 @@
+# Signing material and local configuration
+*.keystore
+*.jks
+*.p12
+*.pfx
+*secrets-backup*.txt
+.env
+.env.*
+!.env.example
+local.properties
+keystore.properties
+signing.properties
+# Personal workspace files (kept outside the shared project)
+/.local/
+/AGENTS.md
+/WORKSPACE.md
+/Publish-*.ps1
+/Connect-*.ps1
+/Check-GitIdentity.ps1
+/*-preview.html
+# Android / Gradle / IDE
+.gradle/
+.kotlin/
+**/build/
+.idea/
+*.iml
+.externalNativeBuild/
+.cxx/
+# Generated files and artifacts
+*.apk
+*.aab
+*.apks
+*.zip
+*.log
+out/
+dist/
+node_modules/
+coverage/
+.DS_Store
+Thumbs.db

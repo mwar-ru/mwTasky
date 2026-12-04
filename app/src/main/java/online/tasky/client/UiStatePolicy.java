@@ -1,0 +1,173 @@
+package online.tasky.client;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Explicit UI-state v1 allowlist. Unknown fields never reach persistent storage. */
+final class UiStatePolicy {
+    private UiStatePolicy() {}
+    static Map<String, Object> sanitize(Map<String, Object> source) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (source.containsKey("version")) {
+            if (ProfilePolicy.integer(source.get("version"), true) != 1) throw invalid();
+            out.put("version", 1);
+        }
+        if (source.containsKey("tasks")) out.put("tasks", tasks(object(source.get("tasks"))));
+        if (source.containsKey("projects")) out.put("projects", projects(object(source.get("projects"))));
+        if (source.containsKey("notifications")) out.put("notifications", notifications(object(source.get("notifications"))));
+        if (source.containsKey("boards")) out.put("boards", boards(object(source.get("boards"))));
+        if (source.containsKey("recentTaskIds")) out.put("recentTaskIds", ids(source.get("recentTaskIds"), 12));
+        if (source.containsKey("drafts")) out.put("drafts", drafts(object(source.get("drafts"))));
+        return out;
+    }
+    private static IllegalArgumentException invalid() { return new IllegalArgumentException("Invalid UI state"); }
+    @SuppressWarnings("unchecked") private static Map<String, Object> object(Object value) {
+        if (!(value instanceof Map)) throw invalid();
+        Map<?, ?> map = (Map<?, ?>) value;
+        for (Object key : map.keySet()) if (!(key instanceof String)) throw invalid();
+        return (Map<String, Object>) map;
+    }
+    private static String text(Object value, int limit) {
+        if (!(value instanceof String) || ((String) value).length() > limit) throw invalid();
+        return (String) value;
+    }
+    private static String choice(Object value, String... allowed) {
+        if (!(value instanceof String) || !Arrays.asList(allowed).contains(value)) throw invalid();
+        return (String) value;
+    }
+    private static List<?> list(Object value, int limit) {
+        if (!(value instanceof List) || ((List<?>) value).size() > limit) throw invalid();
+        return (List<?>) value;
+    }
+    private static List<Object> ids(Object value, int limit) {
+        List<Object> out = new ArrayList<>();
+        for (Object item : list(value, limit)) out.add(ProfilePolicy.integer(item, true));
+        return out;
+    }
+    private static List<Object> states(Object value) {
+        List<Object> out = new ArrayList<>();
+        for (Object item : list(value, 4)) out.add(choice(item, "open", "review", "done", "deferred"));
+        return out;
+    }
+    private static void string(Map<String, Object> input, Map<String, Object> out, String key, int limit) {
+        if (input.containsKey(key)) out.put(key, text(input.get(key), limit));
+    }
+    private static void idList(Map<String, Object> input, Map<String, Object> out, String key) {
+        if (input.containsKey(key)) out.put(key, ids(input.get(key), 100));
+    }
+    private static void zeroOne(Map<String, Object> input, Map<String, Object> out, String key) {
+        if (input.containsKey(key)) {
+            long value = ProfilePolicy.integer(input.get(key), false);
+            if (value > 1) throw invalid();
+            out.put(key, value);
+        }
+    }
+    private static Map<String, Object> tasks(Map<String, Object> input) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (input.containsKey("mine")) {
+            if (!(input.get("mine") instanceof Boolean)) throw invalid();
+            out.put("mine", input.get("mine"));
+        }
+        if (input.containsKey("preset")) out.put("preset", choice(input.get("preset"), "all", "mine_active", "overdue", "review", "done", "deferred", "custom"));
+        string(input, out, "query", 200);
+        if (input.containsKey("filters")) {
+            Map<String, Object> filter = object(input.get("filters")), clean = new LinkedHashMap<>();
+            if (filter.containsKey("state[]")) clean.put("state[]", states(filter.get("state[]")));
+            for (String key : new String[]{"id[]", "resp_id[]", "created_by[]", "projects[]"}) idList(filter, clean, key);
+            for (String key : new String[]{"complete_from", "complete_to", "created_from", "created_to", "closed_from", "closed_to"}) string(filter, clean, key, 32);
+            if (filter.containsKey("sort")) clean.put("sort", sort(object(filter.get("sort")), false));
+            if (filter.containsKey("cfields")) clean.put("cfields", custom(object(filter.get("cfields"))));
+            out.put("filters", clean);
+        }
+        return out;
+    }
+    private static Map<String, Object> projects(Map<String, Object> input) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        string(input, out, "query", 200);
+        if (input.containsKey("filters")) {
+            Map<String, Object> filter = object(input.get("filters")), clean = new LinkedHashMap<>();
+            if (filter.containsKey("id")) clean.put("id", ProfilePolicy.integer(filter.get("id"), true));
+            zeroOne(filter, clean, "favorite"); idList(filter, clean, "users[]");
+            if (filter.containsKey("sort")) clean.put("sort", sort(object(filter.get("sort")), true));
+            out.put("filters", clean);
+        }
+        return out;
+    }
+    private static Map<String, Object> notifications(Map<String, Object> input) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (input.containsKey("category")) out.put("category", choice(input.get("category"), "active", "archive"));
+        zeroOne(input, out, "readed"); idList(input, out, "owner_id[]");
+        for (String key : new String[]{"created_from", "created_to"}) string(input, out, key, 32);
+        if (input.containsKey("types[]")) {
+            List<Object> types = new ArrayList<>();
+            for (Object item : list(input.get("types[]"), 30)) types.add(text(item, 80));
+            out.put("types[]", types);
+        }
+        return out;
+    }
+    private static Map<String, Object> sort(Map<String, Object> input, boolean project) {
+        if (input.size() > 1) throw invalid();
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : input.entrySet()) {
+            String key = entry.getKey();
+            boolean known = project ? "created_at".equals(key) :
+                Arrays.asList("created_at", "created_by", "resp_id", "status", "complete_at", "closed_at").contains(key) || key.matches("[0-9a-f]{24}");
+            if (!known) throw invalid();
+            out.put(key, choice(entry.getValue(), "asc", "desc"));
+        }
+        return out;
+    }
+    private static Object scalar(Object value) {
+        if (value instanceof String) return text(value, 500);
+        if (value instanceof Boolean) return value;
+        if (value instanceof Number && Double.isFinite(((Number) value).doubleValue())) return value;
+        throw invalid();
+    }
+    private static Map<String, Object> custom(Map<String, Object> input) {
+        if (input.size() > 20) throw invalid();
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : input.entrySet()) {
+            if (!entry.getKey().matches("[0-9a-f]{24}")) throw invalid();
+            Object value = entry.getValue();
+            if (value instanceof List) {
+                List<Object> values = new ArrayList<>();
+                for (Object item : list(value, 100)) values.add(scalar(item));
+                out.put(entry.getKey(), values);
+            } else out.put(entry.getKey(), scalar(value));
+        }
+        return out;
+    }
+    private static Map<String, Object> boards(Map<String, Object> input) {
+        if (input.size() > 30) throw invalid();
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : input.entrySet()) {
+            if (!ProfilePolicy.idKey(entry.getKey())) throw invalid();
+            Map<String, Object> board = object(entry.getValue()), clean = new LinkedHashMap<>();
+            if (board.containsKey("mode")) clean.put("mode", choice(board.get("mode"), "board", "list"));
+            if (board.containsKey("stageId")) clean.put("stageId", board.get("stageId") == null ? null : ProfilePolicy.integer(board.get("stageId"), true));
+            if (board.containsKey("states")) clean.put("states", states(board.get("states")));
+            out.put(entry.getKey(), clean);
+        }
+        return out;
+    }
+    private static Map<String, Object> drafts(Map<String, Object> input) {
+        if (input.size() > 20) throw invalid();
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : input.entrySet()) {
+            if (!ProfilePolicy.idKey(entry.getKey())) throw invalid();
+            Map<String, Object> draft = object(entry.getValue()), clean = new LinkedHashMap<>();
+            string(draft, clean, "text", 8000);
+            if (draft.containsKey("replyId")) {
+                Object reply = draft.get("replyId");
+                if (reply != null && (!(reply instanceof String) || !((String) reply).matches("[0-9a-f]{24}"))) throw invalid();
+                clean.put("replyId", reply);
+            }
+            if (draft.containsKey("updatedAt")) clean.put("updatedAt", ProfilePolicy.integer(draft.get("updatedAt"), false));
+            out.put(entry.getKey(), clean);
+        }
+        return out;
+    }
+}

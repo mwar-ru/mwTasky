@@ -1,0 +1,11 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#F5F6FA</item>
+        <!-- API 26 starting window uses light navigation buttons; the Activity sets its own bar appearance. -->
+        <item name="android:navigationBarColor">#171923</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">#4C85F5</item>
+    </style>
+</resources>

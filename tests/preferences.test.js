@@ -1,0 +1,140 @@
+'use strict';
+// Executed only in GitHub Actions. No Android or browser storage is mocked as
+// encryption: these tests exercise ordering/error semantics of UI state writes.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/ui-state.js'), 'utf8');
+const clone = value => JSON.parse(JSON.stringify(value));
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+function deferred() {
+    let resolve, reject;
+    const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+    return {promise, resolve, reject};
+}
+function harness() {
+    const context = {window:{}, TextEncoder, setTimeout, clearTimeout};
+    vm.runInNewContext(source, context, {filename:'ui-state.js'});
+    const prefs = context.window.TaskyPreferences;
+    const stored = new Map(), writes = [], errors = [];
+    let active = 'profile-a', nextGate = null;
+    prefs.configure({
+        native:async (command, payload) => {
+            assert.equal(command, 'uiState');
+            const captured = active;
+            if (payload.action === 'read') return {state:clone(stored.get(captured) || {})};
+            assert.equal(payload.action, 'write');
+            const gate = nextGate;
+            nextGate = null;
+            writes.push({profileId:captured, state:clone(payload.state)});
+            if (gate) await gate.promise;
+            stored.set(captured, clone(payload.state));
+            return {saved:true};
+        },
+        onError:message => errors.push(message)
+    });
+    return {prefs, stored, writes, errors,
+        setActive:value => {active = value;},
+        hold:() => {nextGate = deferred(); return nextGate;}};
+}
+
+test('flush drains a newer edit queued during an earlier write', async () => {
+    const h = harness();
+    try {
+        const state = await h.prefs.activate('profile-a');
+        state.tasks.query = 'первая правка';
+        const gate = h.hold();
+        h.prefs.save(state);
+        const saving = h.prefs.flush();
+        await tick();
+        const concurrentFlush = h.prefs.flush(); // Joins an in-flight write with no pending value yet.
+        state.tasks.query = 'последняя правка';
+        h.prefs.save(state);
+        gate.resolve();
+        assert.equal(await saving, true);
+        assert.equal(await concurrentFlush, true);
+        assert.equal(h.stored.get('profile-a').tasks.query, 'последняя правка');
+        assert.equal(h.prefs.status().pending, false);
+        assert.equal(h.errors.length, 0);
+    } finally { h.prefs.reset(); }
+});
+
+test('an earlier valid write cannot mark a rejected draft as saved', async () => {
+    const h = harness();
+    try {
+        const state = await h.prefs.activate('profile-a');
+        state.tasks.query = 'сохранить фильтр';
+        const gate = h.hold();
+        h.prefs.save(state);
+        const saving = h.prefs.flush();
+        await tick();
+        state.drafts['5513'] = {text:'я'.repeat(8001), replyId:null, updatedAt:1};
+        assert.equal(h.prefs.save(state), false);
+        gate.resolve();
+        assert.equal(await saving, false);
+        assert.ok(h.prefs.status().error);
+        assert.equal(h.stored.get('profile-a').drafts['5513'], undefined);
+        assert.equal(await h.prefs.flush(), false);
+    } finally { h.prefs.reset(); }
+});
+
+test('failed writes retain pending content and can be retried', async () => {
+    const h = harness();
+    try {
+        const state = await h.prefs.activate('profile-a');
+        state.drafts['5513'] = {text:'Не потерять текст', replyId:null, updatedAt:2};
+        const gate = h.hold();
+        h.prefs.save(state);
+        const saving = h.prefs.flush();
+        await tick();
+        gate.reject(Error('device storage unavailable'));
+        assert.equal(await saving, false);
+        assert.equal(h.prefs.status().pending, true);
+        assert.equal(h.stored.has('profile-a'), false);
+        assert.equal(await h.prefs.flush(), true);
+        assert.equal(h.stored.get('profile-a').drafts['5513'].text, 'Не потерять текст');
+    } finally { h.prefs.reset(); }
+});
+
+test('a late write from the previous connection cannot change the active state', async () => {
+    const h = harness();
+    try {
+        const state = await h.prefs.activate('profile-a');
+        state.tasks.query = 'только первый профиль';
+        const gate = h.hold();
+        h.prefs.save(state);
+        const oldWrite = h.prefs.flush();
+        await tick();
+        h.setActive('profile-b');
+        const next = await h.prefs.activate('profile-b');
+        assert.equal(next.tasks.query, '');
+        next.tasks.query = 'второй профиль';
+        h.prefs.save(next);
+        assert.equal(await h.prefs.flush(), true);
+        gate.resolve();
+        assert.equal(await oldWrite, false);
+        assert.equal(h.prefs.status().profileId, 'profile-b');
+        assert.equal(h.stored.get('profile-b').tasks.query, 'второй профиль');
+        assert.equal(h.stored.get('profile-a').tasks.query, 'только первый профиль');
+    } finally { h.prefs.reset(); }
+});
+
+test('draft capacity never silently evicts an existing draft', async () => {
+    const h = harness();
+    try {
+        const state = await h.prefs.activate('profile-a');
+        for (let i=1;i<=20;i++) state.drafts[String(i)] = {text:'Черновик '+i, replyId:null, updatedAt:i};
+        assert.equal(h.prefs.save(state), true);
+        assert.equal(await h.prefs.flush(), true);
+        state.drafts['21'] = {text:'Новый текст', replyId:null, updatedAt:21};
+        assert.equal(h.prefs.save(state), false);
+        assert.equal(await h.prefs.flush(), false);
+        assert.equal(Object.keys(h.stored.get('profile-a').drafts).length, 20);
+        assert.equal(h.stored.get('profile-a').drafts['1'].text, 'Черновик 1');
+        assert.ok(h.prefs.status().error);
+    } finally { h.prefs.reset(); }
+});

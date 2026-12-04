@@ -1,0 +1,460 @@
+"""CI-only mobile UI checks with a mock native bridge and no real Tasky calls."""
+import json
+import os
+import pathlib
+import re
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+assets = ROOT / 'app/src/main/assets'
+shots = pathlib.Path(os.getenv('SCREENSHOT_DIR', ROOT / 'previews'))
+shots.mkdir(parents=True, exist_ok=True)
+
+with sync_playwright() as pw:
+    chromium = os.environ.get('CHROMIUM_PATH') or (
+        '/usr/bin/chromium'
+        if not os.environ.get('CI') and pathlib.Path('/usr/bin/chromium').exists()
+        else None
+    )
+    browser = pw.chromium.launch(executable_path=chromium, args=['--no-sandbox'])
+    page = browser.new_page(
+        viewport={'width': 393, 'height': 852},
+        device_scale_factor=1,
+        is_mobile=True,
+        has_touch=True,
+        timezone_id='Europe/Moscow',
+        locale='ru-RU',
+        color_scheme='light',
+    )
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    html = (assets / 'index.html').read_text()
+    html = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', '', html)
+    html = re.sub(r'<script defer[^>]*></script>', '', html)
+    html = html.replace(
+        '<link rel="stylesheet" href="style.css">',
+        '<style>' + (assets / 'style.css').read_text() + '</style>',
+    )
+    page.set_content(html)
+    for path in [assets / 'spec.js', assets / 'api.js', ROOT / 'tests/mock-bridge.js', assets / 'avatars.js', assets / 'ui-state.js', assets / 'app.js']:
+        page.add_script_tag(content=path.read_text())
+
+    def button(name):
+        return page.get_by_role('button', name=name, exact=True)
+
+    def heading(name):
+        return page.get_by_role('heading', name=name, exact=True)
+
+    def task_title(title):
+        return page.locator('.content').get_by_text(title, exact=True)
+
+    def snapshot(name):
+        page.evaluate("document.getElementById('toast').classList.remove('visible')")
+        page.screenshot(path=str(shots / (name + '.png')), animations='disabled')
+
+    def wait_req(operation):
+        page.wait_for_function(
+            'op => window.__requests.some(request => request.operation === op)',
+            arg=operation,
+        )
+
+    def last_req(operation):
+        return page.evaluate(
+            'op => window.__requests.filter(request => request.operation === op).at(-1)',
+            operation,
+        )
+
+    def request_query(operation):
+        request = last_req(operation)
+        assert request is not None, operation
+        return parse_qs(urlsplit(request['url']).query)
+
+    def request_body(operation):
+        return json.loads(last_req(operation)['body']['text'])
+
+    def nav(name):
+        page.get_by_role('navigation', name='Разделы').get_by_role('button', name=name, exact=True).click()
+
+    def avatar_loaded(container, user_id):
+        image = container.locator(f'.avatar-media[data-user-id="{user_id}"] img').first
+        image.wait_for(state='visible')
+        expect(image).to_have_attribute('data-avatar-ready', 'true')
+        assert image.evaluate('image => image.complete && image.naturalWidth > 0')
+        assert image.get_attribute('src').startswith('data:image/'), image.get_attribute('src')
+
+    def assert_no_horizontal_overflow():
+        dimensions = page.evaluate('''() => ({
+            viewport: document.documentElement.clientWidth,
+            body: document.body.scrollWidth,
+            document: document.documentElement.scrollWidth
+        })''')
+        assert max(dimensions['body'], dimensions['document']) <= dimensions['viewport'] + 1, dimensions
+
+    # Authentication, the first task page, and responsive list screenshots.
+    page.get_by_label('API-ключ', exact=True).fill('bad-token')
+    button('Подключиться').click()
+    page.get_by_text('Некорректный API-ключ', exact=True).wait_for()
+    page.get_by_label('API-ключ', exact=True).fill('fixture-token')
+    button('Подключиться').click()
+    heading('Задачи').wait_for()
+    task_title('Подготовить договор для клиента').wait_for()
+    assert request_query('listTasks')['resp_id[]'] == ['10']
+    expect(button('Только мои')).to_have_attribute('aria-pressed', 'true')
+    avatar_loaded(page.locator('.tasks-list'), 10)
+    assert_no_horizontal_overflow()
+    snapshot('tasks')
+    page.set_viewport_size({'width': 320, 'height': 720})
+    assert_no_horizontal_overflow()
+    snapshot('tasks-narrow-320')
+    page.set_viewport_size({'width': 393, 'height': 852})
+    page.emulate_media(color_scheme='dark')
+    assert_no_horizontal_overflow()
+    snapshot('tasks-dark')
+    page.emulate_media(color_scheme='light')
+
+    button('Показать ещё').click()
+    task_title('Составить план релиза').wait_for()
+    assert request_query('listTasks')['cursor'] == ['page2']
+
+    # Start/pause in a loaded list keeps its DOM, cursor pages and scroll.
+    dock = page.locator('.timer-dock')
+    row_timer = page.locator('.task-row-timer[data-task-timer-id="5513"]')
+    expect(row_timer.locator('.task-time')).to_have_text('01:00:00')
+    expect(dock).to_have_count(0)
+    list_request_count = page.evaluate("window.__requests.filter(r => r.operation === 'listTasks').length")
+    page.evaluate("window.__taskListNode = document.querySelector('.tasks-list')")
+    start_button = button('Запустить таймер задачи #5513')
+    start_button.scroll_into_view_if_needed()
+    scroll_before = page.evaluate('window.scrollY')
+    # Two immediate taps must cause only one mutation while the bridge is busy.
+    start_button.evaluate('(button) => { button.click(); button.click(); }')
+    expect(button('Приостановить таймер задачи #5513')).to_be_enabled()
+    expect(dock).to_have_attribute('data-timer-status', 'running')
+    expect(dock).to_have_attribute('data-task-id', '5513')
+    assert page.evaluate("window.__requests.filter(r => r.operation === 'taskTimer' && JSON.parse(r.body.text).action === 'start').length") == 1
+    assert page.evaluate("window.__requests.filter(r => r.operation === 'listTasks').length") == list_request_count
+    assert page.evaluate("document.querySelector('.tasks-list') === window.__taskListNode")
+    assert abs(page.evaluate('window.scrollY') - scroll_before) <= 2
+    expect(task_title('Составить план релиза')).to_have_count(1)
+    page.wait_for_function('window.__taskyFixture.history() === 5513')
+    assert_no_horizontal_overflow()
+    snapshot('tasks-timer-running')
+    page.set_viewport_size({'width': 320, 'height': 720})
+    assert_no_horizontal_overflow()
+    layout = page.evaluate('''() => ({
+        dock: document.querySelector('.timer-dock').getBoundingClientRect().toJSON(),
+        nav: document.querySelector('.bottom-nav').getBoundingClientRect().toJSON()
+    })''')
+    assert layout['dock']['bottom'] <= layout['nav']['top'], layout
+    snapshot('timer-dock-narrow-320')
+    page.emulate_media(color_scheme='dark')
+    snapshot('timer-dock-dark')
+    page.emulate_media(color_scheme='light')
+    page.set_viewport_size({'width': 393, 'height': 852})
+
+    # The server's total_time includes the running interval exactly once.
+    page.evaluate('window.__taskyFixture.elapse(90)')
+    page.wait_for_timeout(1300)  # Deliberately pass the 1200 ms resume-event debounce.
+    page.evaluate('window.taskyResume()')
+    page.wait_for_function("(() => { const t=document.querySelector('.timer-dock-time')?.textContent.split(':').map(Number); return t?.length===3 && t[0]*3600+t[1]*60+t[2]>=3690; })()")
+    counter_error = page.evaluate('''() => {
+        const parts=document.querySelector('.timer-dock-time').textContent.split(':').map(Number);
+        const task=window.__taskyFixture.task(5513);
+        return Math.abs(parts[0]*3600+parts[1]*60+parts[2]-task.work_time-Math.max(0,Math.floor(Date.now()/1000)-task.start_stamp));
+    }''')
+    assert counter_error <= 2, counter_error
+    snapshot('tasks-timer-elapsed')
+
+    nav('Проекты')
+    expect(dock).to_have_attribute('data-task-id', '5513')
+    nav('Ещё')
+    expect(dock).to_have_count(0)
+    page.get_by_text('Сотрудники', exact=True).click()
+    expect(dock).to_have_attribute('data-task-id', '5513')
+    nav('Задачи')
+    task_title('Согласовать макеты главной страницы').click()
+    heading('Согласовать макеты главной страницы').wait_for()
+    expect(dock).to_have_attribute('data-task-id', '5513')
+    snapshot('other-task-with-timer-dock')
+    button('Открыть задачу таймера #5513').click()
+    heading('Подготовить договор для клиента').wait_for()
+    expect(dock).to_have_count(0)
+    page.get_by_role('button', name=re.compile('^Комментарии')).click()
+    expect(dock).to_have_count(0)
+    nav('Задачи')
+    button('Приостановить таймер задачи #5513').click()
+    expect(button('Запустить таймер задачи #5513')).to_be_enabled()
+    expect(dock).to_have_attribute('data-timer-status', 'paused')
+    assert request_body('taskTimer') == {'action':'pause'}
+    page.wait_for_function('window.__taskyFixture.history() === 5513')
+    frozen_time = dock.locator('.timer-dock-time').inner_text()
+    page.wait_for_timeout(1100)  # One display tick must not grow a paused timer.
+    expect(dock.locator('.timer-dock-time')).to_have_text(frozen_time)
+    snapshot('timer-dock-last-task')
+
+    # A preset preserves the explicitly selected personal scope. The review
+    # fixture belongs to another employee, so it appears only after opting out.
+    page.get_by_label('Вид задач', exact=True).select_option('review')
+    page.get_by_text('По выбранным условиям задач нет', exact=True).wait_for()
+    expect(button('Только мои')).to_have_attribute('aria-pressed', 'true')
+    query = request_query('listTasks')
+    assert query['state[]'] == ['review'] and query['resp_id[]'] == ['10'], query
+    button('Только мои').click()
+    task_title('Проверить интеграцию API').wait_for()
+    expect(button('Только мои')).to_have_attribute('aria-pressed', 'false')
+    query = request_query('listTasks')
+    assert query['state[]'] == ['review'] and 'resp_id[]' not in query, query
+
+    for preset, title in [
+        ('done', 'Передать материалы клиенту'),
+        ('deferred', 'Вернуться к плану следующего месяца'),
+    ]:
+        page.get_by_label('Вид задач', exact=True).select_option(preset)
+        task_title(title).wait_for()
+        expect(button('Только мои')).to_have_attribute('aria-pressed', 'false')
+        query = request_query('listTasks')
+        assert query['state[]'] == [preset], query
+        assert 'resp_id[]' not in query and 'cursor' not in query and 'complete_to' not in query, query
+
+    page.get_by_label('Вид задач', exact=True).select_option('overdue')
+    task_title('Согласовать доступы к рабочему пространству').wait_for()
+    expect(button('Только мои')).to_have_attribute('aria-pressed', 'false')
+    query = request_query('listTasks')
+    assert query['state[]'] == ['open'] and query['sort[complete_at]'] == ['asc'], query
+    assert 'resp_id[]' not in query, query
+    assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}', query['complete_to'][0]), query
+    expect(task_title('Передать материалы клиенту')).to_have_count(0)
+    expect(task_title('Вернуться к плану следующего месяца')).to_have_count(0)
+
+    # The project selector must read the second directory page. Applying a
+    # project filter must keep "Only mine" until the user explicitly changes it.
+    page.get_by_label('Вид задач', exact=True).select_option('mine_active')
+    task_title('Подготовить договор для клиента').wait_for()
+    button('Фильтры').click()
+    heading('Фильтры задач').wait_for()
+    project = page.get_by_role('checkbox', name='Внутренние задачи', exact=True)
+    expect(project).to_be_visible()
+    assert request_query('listProjects')['cursor'] == ['projects-page2']
+    project.check()
+    button('Применить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    page.get_by_text('По выбранным условиям задач нет', exact=True).wait_for()
+    expect(button('Только мои')).to_have_attribute('aria-pressed', 'true')
+    query = request_query('listTasks')
+    assert query['projects[]'] == ['303'] and query['resp_id[]'] == ['10'], query
+    button('Только мои').click()
+    task_title('Согласовать доступы к рабочему пространству').wait_for()
+    query = request_query('listTasks')
+    assert query['projects[]'] == ['303'] and 'resp_id[]' not in query, query
+    page.get_by_label('Вид задач', exact=True).select_option('mine_active')
+    task_title('Подготовить договор для клиента').wait_for()
+
+    # A full editor must send only changed fields, including when existing API
+    # date values contain seconds and the native datetime control uses minutes.
+    task_title('Подготовить договор для клиента').click()
+    heading('Подготовить договор для клиента').wait_for()
+    avatar_loaded(page.locator('.task-properties'), 10)
+    mention = page.locator('.markdown .user-mention').filter(has_text='Анна Смирнова')
+    mention.scroll_into_view_if_needed()
+    avatar_loaded(mention, 17)
+    author = page.locator('.detail-row').filter(has_text='Постановщик')
+    author.scroll_into_view_if_needed()
+    avatar_loaded(author, 17)
+    coworkers = page.locator('.detail-row').filter(has_text='Соисполнители')
+    coworkers.scroll_into_view_if_needed()
+    avatar_loaded(coworkers, 17)
+    page.evaluate('window.scrollTo(0,0)')
+    snapshot('task')
+    button('Изменить').first.click()
+    responsible_picker = page.locator('.user-select').first
+    responsible_picker.locator('summary').click()
+    avatar_loaded(responsible_picker.locator('.user-options'), 10)
+    responsible_picker.locator('summary').click()
+    page.get_by_label('Название', exact=True).fill('Обновлённый договор')
+    button('Сохранить изменения').click()
+    heading('Обновлённый договор').wait_for()
+    page.locator('.overlay').wait_for(state='detached')
+    assert request_body('updateTask') == {'title': 'Обновлённый договор'}, last_req('updateTask')
+
+    # Tasky accepts calendar values without a timezone. A non-UTC browser
+    # context catches accidental conversion of the chosen 18:45 into UTC.
+    button('Изменить срок выполнения').click()
+    deadline = page.get_by_label('Срок выполнения', exact=True)
+    expect(deadline).to_have_attribute('type', 'datetime-local')
+    deadline.fill('2031-07-18T18:45')
+    button('Сохранить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    assert request_body('updateTask') == {'complete_at': '2031-07-18 18:45'}, last_req('updateTask')
+    page.get_by_text('18.07.2031 18:45', exact=True).wait_for()
+
+    button('Старт').click()
+    button('Пауза').wait_for()
+    button('Пауза').click()
+    button('Старт').wait_for()
+    assert request_body('taskTimer') == {'action': 'pause'}
+
+    # Comments retain Markdown and two multipart attachments; task files retain
+    # the native download flow.
+    page.get_by_role('button', name=re.compile('^Комментарии')).click()
+    page.get_by_text('Согласовала первый вариант.', exact=False).wait_for()
+    avatar_loaded(page.locator('.content'), 17)
+    snapshot('comments')
+    button('+ Комментарий').click()
+    page.get_by_label('Комментарий (Markdown)', exact=True).fill('Проверено')
+    button('Выбрать файлы').click()
+    page.get_by_text('тест.pdf', exact=True).wait_for()
+    page.get_by_text('данные.txt', exact=True).wait_for()
+    button('Отправить').click()
+    page.get_by_text('Проверено', exact=True).wait_for()
+    request = last_req('addComment')
+    assert request['body']['type'] == 'multipart/form-data'
+    assert [field['name'] for field in request['body']['fields']].count('files[]') == 2
+    button('История').click()
+    page.get_by_text('Ответственный изменён', exact=True).wait_for()
+    avatar_loaded(page.locator('.content'), 17)
+    button('Карточка').click()
+    button('+ Файл').click()
+    button('Выбрать файл').click()
+    page.get_by_text('тест.pdf', exact=True).wait_for()
+    button('Загрузить').click()
+    page.get_by_text('тест.pdf', exact=True).wait_for()
+    wait_req('uploadTaskFile')
+    button('Скачать').first.click()
+    wait_req('downloadTaskFile')
+    page.get_by_text('Файл сохранён', exact=True).wait_for()
+
+    # Project board moves and reports keep their original API contracts.
+    nav('Проекты')
+    page.get_by_text('Редизайн сайта', exact=True).wait_for()
+    page.get_by_text('Редизайн сайта', exact=True).click()
+    heading('Редизайн сайта').wait_for()
+    heading('План').wait_for()
+    task_title('Обновлённый договор').wait_for()
+    snapshot('board')
+    button('Переместить').click()
+    page.get_by_label('Этап', exact=True).select_option('1205')
+    button('Сохранить').click()
+    page.get_by_text('Колонка пуста', exact=True).wait_for()
+    button('В работе').click()
+    task_title('Обновлённый договор').wait_for()
+    assert request_body('moveTaskStage')['stage_id'] == 1205
+    button('Статистика').click()
+    heading('Статистика проекта').last.wait_for()
+    page.get_by_text('12:00:00', exact=True).wait_for()
+    snapshot('report')
+    wait_req('getProjectReport')
+
+    nav('Лента')
+    page.get_by_text('Вас упомянули в комментарии', exact=True).wait_for()
+    avatar_loaded(page.locator('.notification-card'), 17)
+    snapshot('notifications')
+    nav('Ещё')
+    page.get_by_text('Сотрудники', exact=True).click()
+    person = page.locator('.person-card').filter(has_text='Анна Смирнова')
+    person.wait_for()
+    avatar_loaded(person, 17)
+    old_photo = person.locator('img').get_attribute('src')
+    person.click()
+    page.get_by_text('anna@example.test', exact=True).wait_for()
+    avatar_loaded(page.locator('.overlay'), 17)
+    button('Установить фото').click()
+    button('Выбрать JPEG или PNG').click()
+    page.get_by_text('фото.png', exact=True).wait_for()
+    button('Загрузить').click()
+    wait_req('setUserPhoto')
+    assert last_req('setUserPhoto')['body']['type'] == 'image/png'
+    page.locator('.overlay').wait_for(state='detached')
+
+    # Uploaded photos invalidate mounted avatars without reinstalling the app.
+    avatar_loaded(page.locator('.person-card').filter(has_text='Анна Смирнова'), 17)
+    changed_photo = page.locator('.person-card').filter(has_text='Анна Смирнова').locator('img').get_attribute('src')
+    assert changed_photo != old_photo
+    missing_photo = page.locator('.person-card').filter(has_text='Максим Орлов')
+    expect(missing_photo.locator('.avatar-media')).to_have_attribute('data-avatar-state', 'fallback')
+    expect(missing_photo.locator('img')).to_have_count(0)
+
+    # Native update checking, all 31 API operations, and logout remain covered.
+    nav('Ещё')
+    page.get_by_text('Проверить обновления', exact=True).click()
+    page.wait_for_function('window.__updateChecks === 1')
+    page.get_by_text('Все методы API', exact=True).click()
+    heading('Все методы API').wait_for()
+    expect(page.locator('.method-card')).to_have_count(31)
+    snapshot('api')
+    page.get_by_label('Поиск методов').fill('Проверка ключа')
+    page.locator('.method-card').click()
+    button('Получить').click()
+    heading('Ответ · Проверка ключа').wait_for()
+    button('Закрыть').click()
+    nav('Ещё')
+    signed_out_profile = page.evaluate('window.__taskyFixture.activeProfileId()')
+    button('Выйти из подключения').click()
+    button('Подтвердить').click()
+    page.get_by_label('API-ключ', exact=True).wait_for()
+    assert page.evaluate('window.__taskyFixture.history()') is None
+    assert page.evaluate('id => window.__taskyFixture.history(id)', signed_out_profile) == 5513
+    assert len(page.evaluate('window.__taskyFixture.profiles()')) == 1
+    expect(page.locator('.profile-item')).to_have_count(1)
+    assert not errors, errors
+
+    # A fresh UI instance restores only the persisted ID, then verifies it with
+    # getTask. Server changes and failed refreshes must not fabricate a new last task.
+    restored = browser.new_page(viewport={'width':393,'height':852}, is_mobile=True,
+                                has_touch=True, color_scheme='light')
+    restored_errors = []
+    restored.on('pageerror', lambda error: restored_errors.append(str(error)))
+    restored.set_content(html)
+    for path in [assets/'spec.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'ui-state.js']:
+        code = path.read_text()
+        restored.add_script_tag(content=code)
+    restored.evaluate('window.__taskyFixture.seedProfiles(); window.__taskyFixture.setHistory(5513)')
+    restored.add_script_tag(content=(assets/'app.js').read_text())
+    restored_dock = restored.locator('.timer-dock')
+    expect(restored_dock).to_have_attribute('data-task-id','5513')
+    expect(restored_dock).to_have_attribute('data-timer-status','paused')
+    restored.wait_for_function("window.__requests.some(r => r.operation==='getTask' && r.url.endsWith('/5513'))")
+    restored.screenshot(path=str(shots/'timer-history-restored.png'),animations='disabled')
+
+    restored.evaluate('window.__taskyFixture.remoteStart(5516,120)')
+    restored.wait_for_timeout(1300)
+    restored.evaluate('window.taskyResume()')
+    expect(restored_dock).to_have_attribute('data-task-id','5516')
+    expect(restored_dock).to_have_attribute('data-timer-status','running')
+    restored.wait_for_function('window.__taskyFixture.history() === 5516')
+
+    # A concurrent timer never silently pauses the existing one.
+    restored.get_by_role('button',name='Запустить таймер задачи #5513',exact=True).click()
+    restored.get_by_role('heading',name='Трекер занят',exact=True).wait_for()
+    assert restored.evaluate('window.__taskyFixture.task(5516).start_stamp') is not None
+    assert restored.evaluate("window.__requests.filter(r=>r.operation==='taskTimer'&&JSON.parse(r.body.text).action==='pause').length") == 0
+    restored.get_by_role('button',name='Закрыть',exact=True).click()
+    expect(restored_dock).to_have_attribute('data-task-id','5516')
+
+    restored.wait_for_timeout(1300)
+    restored.evaluate('window.__taskyFixture.failNextTimerRead(); window.taskyResume()')
+    expect(restored_dock.locator('.timer-dock-state')).to_contain_text('не удалось обновить')
+    assert restored.evaluate('window.__taskyFixture.history()') == 5516
+
+    restored.evaluate('window.__taskyFixture.remotePause()')
+    restored.wait_for_timeout(1300)
+    restored.evaluate('window.taskyResume()')
+    expect(restored_dock).to_have_attribute('data-timer-status','paused')
+    expect(restored_dock).to_have_attribute('data-task-id','5516')
+
+    restored.evaluate('window.__taskyFixture.setResponsible(5516,17)')
+    restored.wait_for_timeout(1300)
+    restored.evaluate('window.taskyResume()')
+    expect(restored_dock).to_have_count(0)
+    restored.wait_for_function('window.__taskyFixture.history() === null')
+    assert not restored_errors, restored_errors
+    restored.close()
+    print(
+        'UI smoke test passed: invalid key, login, cursor paging, responsive/dark lists, '
+        'review/done/deferred/overdue presets, explicit personal scope, project directory paging, '
+        'title-only PATCH, calendar deadline, avatars and photo replacement, in-list timer, dock visibility, '
+        'timer history, conflicts, failed refresh, multipart/files, reports, 31-method explorer, logout.'
+    )
+    browser.close()
