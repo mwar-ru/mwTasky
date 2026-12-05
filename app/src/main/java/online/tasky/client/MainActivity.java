@@ -465,28 +465,59 @@ public final class MainActivity extends Activity {
         DeviceNotifications.resume(this);
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==NOTIFICATION_PERMISSION_REQUEST){pendingNotificationApply=false;DeviceNotifications.resume(this);}}
+    // Preview only HTTPS images, without credentials on external hosts or redirects.
+    // Reject local/private destinations for a link supplied by task content.
+    private static boolean publicImageAddress(java.net.InetAddress a){
+        if(a.isAnyLocalAddress()||a.isLoopbackAddress()||a.isLinkLocalAddress()||a.isSiteLocalAddress()||a.isMulticastAddress())return false;
+        byte[] bytes=a.getAddress();int first=bytes[0]&255,second=bytes[1]&255;
+        if(bytes.length==4&&(first==0||first==100&&second>=64&&second<=127||first>=224||first==169&&second==254))return false;
+        if(bytes.length==16&&(first&0xfe)==0xfc)return false;
+        return true;
+    }
+    private final OkHttpClient imageHttp=http.newBuilder().dns(host->{
+        java.util.List<java.net.InetAddress> addresses=Dns.SYSTEM.lookup(host);
+        for(java.net.InetAddress address:addresses)if(!publicImageAddress(address))throw new java.net.UnknownHostException("non-public image host");
+        return addresses;
+    }).build();
+    private static boolean imageUrlAllowed(HttpUrl url){
+        return url!=null&&"https".equals(url.scheme())&&url.port()==443&&url.username().isEmpty()&&url.password().isEmpty();
+    }
+    private static boolean taskyImageHost(HttpUrl url){return url.host().equals("tasky.online")||url.host().endsWith(".tasky.online");}
     private JSONObject previewImage(JSONObject p,Scope scope)throws Exception{
-        final String token; final HttpUrl url; final boolean attachment=p.has("task_id");
+        final String token;HttpUrl url;final boolean attachment=p.has("task_id"),thumbnail=p.optBoolean("thumbnail");
         synchronized(sessionLock){requireCurrent(scope,false);token=vault.get();}
         if(attachment){long task=NativeDataPolicy.positiveId(p.opt("task_id")),file=NativeDataPolicy.positiveId(p.opt("file_id"));if(task==0||file==0||token.isEmpty())throw new IllegalArgumentException();url=trusted("https://api.tasky.online/v2/tasks/"+task+"/files/"+file);}
-        else{url=HttpUrl.get(p.getString("url"));if(!"https".equals(url.scheme())||url.port()!=443||!url.username().isEmpty()||!url.password().isEmpty()||!(url.host().equals("tasky.online")||url.host().endsWith(".tasky.online")))throw new IllegalArgumentException();}
-        Request.Builder request=new Request.Builder().url(url).get();if(attachment)request.header("X-Api-Key",token);
-        Call call=http.newCall(request.build());synchronized(sessionLock){requireCurrent(scope,false);activeCalls.add(call);}
-        try(Response response=call.execute()){
-            if(!response.isSuccessful()||response.body()==null)throw new IOException("image unavailable");
-            if(response.body().contentLength()>IMAGE_LIMIT)throw new IOException("file_limit");
-            byte[] bytes=readLimited(response.body().byteStream(),(int)IMAGE_LIMIT);
-            android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
-            if(options.outWidth<1||options.outHeight<1||options.outWidth>50000||options.outHeight>50000)throw new IOException("invalid image");
-            int max=p.optBoolean("thumbnail")?320:2048;int sample=1;while(Math.max(options.outWidth,options.outHeight)/sample>max)sample*=2;
-            options.inSampleSize=sample;options.inJustDecodeBounds=false;android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);if(bitmap==null)throw new IOException("invalid image");
-            try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
-                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);if(out.size()>4*1024*1024){out.reset();bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,out);}if(out.size()>4*1024*1024)throw new IOException("file_limit");
-                String mime=out.toByteArray()[0]==(byte)0x89?"image/png":"image/jpeg";
-                synchronized(sessionLock){requireCurrent(scope,false);}
-                return obj("data_url","data:"+mime+";base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP));
-            }finally{bitmap.recycle();}
-        }finally{synchronized(sessionLock){activeCalls.remove(call);}}
+        else{url=HttpUrl.get(p.getString("url"));if(!imageUrlAllowed(url)||!taskyImageHost(url)&&(thumbnail||!p.optBoolean("allowExternal")))throw new IllegalArgumentException();}
+        byte[] bytes=null;
+        for(int hop=0;hop<=3;hop++){
+            if(!imageUrlAllowed(url))throw new IOException("invalid image URL");
+            // Authentication is attached ONLY to the canonical first request.
+            Request.Builder request=new Request.Builder().url(url).header("Accept","image/*, application/octet-stream").get();
+            if(attachment&&hop==0)request.header("X-Api-Key",token);
+            Call call=imageHttp.newCall(request.build());synchronized(sessionLock){requireCurrent(scope,false);activeCalls.add(call);}
+            try(Response response=call.execute()){
+                int code=response.code();
+                if(code==301||code==302||code==303||code==307||code==308){
+                    String location=response.header("Location");HttpUrl next=location==null?null:url.resolve(location);
+                    if(hop==3||!imageUrlAllowed(next)||thumbnail&&!attachment&&!taskyImageHost(next))throw new IOException("invalid image redirect");
+                    url=next;continue;
+                }
+                if(!response.isSuccessful()||response.body()==null)throw new IOException("image unavailable");
+                if(response.body().contentLength()>IMAGE_LIMIT)throw new IOException("file_limit");
+                bytes=readLimited(response.body().byteStream(),(int)IMAGE_LIMIT);break;
+            }finally{synchronized(sessionLock){activeCalls.remove(call);}}
+        }
+        if(bytes==null)throw new IOException("image unavailable");
+        android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+        if(options.outWidth<1||options.outHeight<1||options.outWidth>50000||options.outHeight>50000)throw new IOException("invalid image");
+        int max=thumbnail?320:2048;int sample=1;while(Math.max(options.outWidth,options.outHeight)/sample>max)sample*=2;
+        options.inSampleSize=sample;options.inJustDecodeBounds=false;android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);if(bitmap==null)throw new IOException("invalid image");
+        try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);if(out.size()>4*1024*1024){out.reset();bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,out);}if(out.size()==0||out.size()>4*1024*1024)throw new IOException("file_limit");
+            String mime=out.toByteArray()[0]==(byte)0x89?"image/png":"image/jpeg";
+            synchronized(sessionLock){requireCurrent(scope,false);}
+            return obj("data_url","data:"+mime+";base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP));
+        }finally{bitmap.recycle();}
     }
     private static String safeName(String name){String n=name.replaceAll("[\\\\/\\p{Cntrl}]","_").trim();if(n.isEmpty()||n.equals(".")||n.equals(".."))n="file";return n.length()>200?n.substring(0,200):n;}
     private static long limit(String mime){return Arrays.asList("image/jpeg","image/png","image/gif","image/webp").contains(mime.toLowerCase(Locale.ROOT))?IMAGE_LIMIT:FILE_LIMIT;}

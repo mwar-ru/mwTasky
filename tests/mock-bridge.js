@@ -31,12 +31,13 @@ taskList.push(
 );
 let comments=[{id:'66f1c0a2b3e4d5f6a7b8c9d0',owner_id:17,text:'Согласовала первый вариант. **Можно проверять.**',reactions:{like:[10]},created_at:fixtureDate(-1,'14:30')}];
 taskList[0].files[9033]={id:9033,name:'скриншот.png',mime:'image/png',size:42000,owner_id:17};
-comments[0].text+='\n\n![Скриншот](https://api.tasky.online/v2/tasks/5513/files/9033)';
+comments[0].text+='\n\n![Скриншот](https://api.tasky.online/v2/tasks/5513/files/9033)\n\n[Инструкция](https://example.test/guide_(new))\n\n[Изображение по ссылке](https://example.test/picture.png)';
 let timer=null,hasToken=false,nextTask=5520,nextProject=304,nextComment=1;
 
 window.__requests=[];
 window.__avatarRequests=[];
 window.__nativeRequests=[];
+const omittedDoneRows=new Set();
 let failTimerRead=false,failCommentWrite=false,failProfileSwitch=null,contextProfileId=null;
 const PROFILE_IDS={primary:'11111111-1111-4111-8111-111111111111',secondary:'22222222-2222-4222-8222-222222222222',readonly:'33333333-3333-4333-8333-333333333333'};
 const clone=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value));
@@ -138,7 +139,7 @@ function sanitizeState(value){
  function readSort(value,project){const source=object(value),entries=Object.entries(source),result={};if(entries.length>1)fail();for(const [key,direction]of entries){if(!(project?key==='created_at':['created_at','created_by','resp_id','status','complete_at','closed_at'].includes(key)||/^[a-f0-9]{24}$/.test(key)))fail();result[key]=choice(direction,['asc','desc']);}return result;}
  function scalar(value){if(typeof value==='string')return string(value,500);if(typeof value==='number'&&Number.isFinite(value)||typeof value==='boolean')return value;return fail();}
  function fields(value){const source=object(value),result={};if(Object.keys(source).length>20)fail();for(const [key,entry]of Object.entries(source)){if(!/^[a-f0-9]{24}$/.test(key))fail();result[key]=Array.isArray(entry)?array(entry,100,scalar):scalar(entry);}return result;}
- function filters(value,project){const source=object(value),result={};if(project){if(own(source,'id'))result.id=integer(source.id);if(own(source,'favorite'))result.favorite=choice(source.favorite,[0,1]);if(own(source,'users[]'))result['users[]']=idArray(source['users[]']);}else{for(const key of ['id[]','resp_id[]','created_by[]','projects[]'])if(own(source,key))result[key]=idArray(source[key]);if(own(source,'state[]'))result['state[]']=stateArray(source['state[]']);for(const key of dates)if(own(source,key))result[key]=string(source[key],32);if(own(source,'cfields'))result.cfields=fields(source.cfields);}if(own(source,'sort'))result.sort=readSort(source.sort,project);return result;}
+ function filters(value,project){const source=object(value),result={};if(project){if(own(source,'id'))result.id=integer(source.id);if(own(source,'favorite'))result.favorite=choice(source.favorite,[0,1]);if(own(source,'users[]'))result['users[]']=idArray(source['users[]']);}else{for(const key of ['id[]','resp_id[]','created_by[]','projects[]', 'resp_group_ids', 'author_group_ids'])if(own(source,key))result[key]=idArray(source[key]);if(own(source,'state[]'))result['state[]']=stateArray(source['state[]']);for(const key of dates)if(own(source,key))result[key]=string(source[key],32);if(own(source,'cfields'))result.cfields=fields(source.cfields);}if(own(source,'sort'))result.sort=readSort(source.sort,project);return result;}
  object(value);if(new TextEncoder().encode(JSON.stringify(value)).length>256*1024)throw Error('Настройки превышают 256 КиБ');
  const out={};if(own(value,'version'))out.version=choice(value.version,[1]);if(own(value,'recentDoneHours')){const hours=integer(value.recentDoneHours,0);if(hours>168)fail();out.recentDoneHours=hours;}
  if(own(value,'tasks')){const source=object(value.tasks),result={};if(own(source,'mine')){if(typeof source.mine!=='boolean')fail();result.mine=source.mine;}if(own(source,'preset'))result.preset=choice(source.preset,['all','mine_active','overdue','review','done','deferred','custom']);if(own(source,'query'))result.query=string(source.query,200);if(own(source,'filters'))result.filters=filters(source.filters,false);out.tasks=result;}
@@ -200,6 +201,7 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
   const items=taskList.filter(task=>{
    const state=u.searchParams.getAll('state[]'),resp=u.searchParams.getAll('resp_id[]'),ids=u.searchParams.getAll('id[]'),authors=u.searchParams.getAll('created_by[]'),projectIds=u.searchParams.getAll('projects[]'),query=u.searchParams.get('query');
    if(search)return !query||task.title.toLowerCase().includes(query.toLowerCase())||String(task.id).includes(query);
+   if(task.state==='done'&&state.includes('done')&&omittedDoneRows.has(contextProfileId+':'+task.id))return false;
    if(state.length&&!state.includes(task.state)||resp.length&&!resp.includes(String(task.resp_id))||ids.length&&!ids.includes(String(task.id))||authors.length&&!authors.includes(String(task.created_by)))return false;
    if(projectIds.length&&!task.projects?.some(link=>projectIds.includes(String(link.project_id))))return false;
    for(const [filter,field] of [['complete','complete_at'],['created','created_at'],['closed','closed_at']]){
@@ -384,6 +386,7 @@ window.__taskyFixture={
  remotePause(profileId=local.activeProfileId){return activeFixture(()=>{if(timer){const task=taskList.find(item=>item.id===timer.task_id);if(task)pauseFixtureTask(task);}},profileId);},
  elapse(seconds,profileId=local.activeProfileId){return activeFixture(()=>{if(timer){const task=taskList.find(item=>item.id===timer.task_id);if(task)task.start_stamp-=seconds;}},profileId);},
  failNextTimerRead(profileId=local.activeProfileId){return activeFixture(()=>{failTimerRead=true;},profileId);},
+ omitDoneRow(id,hidden=true,profileId=local.activeProfileId){const key=profileId+':'+Number(id);if(hidden)omittedDoneRows.add(key);else omittedDoneRows.delete(key);},
  remoteState(id,state,closedAt=null,profileId=local.activeProfileId){return activeFixture(()=>{const t=taskList.find(item=>item.id===Number(id));if(!t)throw Error('Unknown fixture task');t.state=state;t.closed_at=state==='done'?(closedAt||new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' ')):null;if(state==='done')pauseFixtureTask(t);},profileId);},
  setResponsible(id,userId,profileId=local.activeProfileId){return activeFixture(()=>{const task=taskList.find(item=>item.id===Number(id));if(task){if(task.resp_id!==userId)pauseFixtureTask(task);task.resp_id=userId;}},profileId);},
  deleteTask(id,profileId=local.activeProfileId){return activeFixture(()=>{taskList=taskList.filter(item=>item.id!==Number(id));},profileId);},

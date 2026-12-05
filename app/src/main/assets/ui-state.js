@@ -38,7 +38,7 @@
             if (source.favorite === 0 || source.favorite === 1) result.favorite = source.favorite;
             if (Array.isArray(source['users[]'])) result['users[]'] = ids(source['users[]'], 100);
         } else {
-            for (const key of ['id[]', 'resp_id[]', 'created_by[]', 'projects[]']) {
+            for (const key of ['id[]', 'resp_id[]', 'created_by[]', 'projects[]', 'resp_group_ids', 'author_group_ids']) {
                 if (Array.isArray(source[key])) result[key] = ids(source[key], 100);
             }
             if (Array.isArray(source['state[]'])) result['state[]'] = [...new Set(source['state[]'].filter(value => states.includes(value)))];

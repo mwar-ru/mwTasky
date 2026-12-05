@@ -624,3 +624,7 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 .animated-list { position:relative; overflow-anchor:none; }
 .animated-list > .list-exit-ghost { position:absolute !important; pointer-events:none !important; margin:0!important; z-index:1; overflow:hidden; }
 @media (max-width:359px) { .task-row {padding-inline:0;grid-template-columns:44px minmax(0,1fr) 62px;} .task-row > .task-row-meta {padding-left:6px;padding-right:3px;} }
+
+/* v0.5.2: the compact dock always identifies its task. */
+.dock-mini{min-width:0;gap:6px}.dock-mini .icon-svg{flex:none}.dock-mini-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.35;font-weight:550}.dock-mini .timer-dock-time{flex:none;font-size:13px;font-variant-numeric:tabular-nums}.timer-dock.is-paused .dock-mini .timer-digits{color:var(--muted)}
+.markdown .md-link{overflow-wrap:anywhere;white-space:normal;text-decoration:underline}.markdown .attachment-image{vertical-align:middle}

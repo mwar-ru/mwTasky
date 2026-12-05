@@ -208,6 +208,12 @@ with sync_playwright() as pw:
     page.wait_for_timeout(1100)  # One display tick must not grow a paused timer.
     expect(dock.locator('.timer-dock-time')).to_have_text(frozen_time)
     snapshot('timer-dock-last-task')
+    button('Свернуть таймер').click()
+    expect(dock).to_have_class(re.compile('collapsed'))
+    expect(dock.locator('.dock-mini-title')).not_to_have_text('')
+    assert dock.locator('.timer-dock-time').evaluate("el => { const c=getComputedStyle(el); const probe=document.createElement('span');probe.style.color='var(--muted)';el.append(probe);const ok=c.color===getComputedStyle(probe).color;probe.remove();return ok; }")
+    snapshot('timer-dock-collapsed')
+    button('Развернуть таймер').click()
 
     # A preset preserves the explicitly selected personal scope. The review
     # fixture belongs to another employee, so it appears only after opting out.
@@ -263,6 +269,24 @@ with sync_playwright() as pw:
     task_title('Согласовать доступы к рабочему пространству').wait_for()
     query = request_query('listTasks')
     assert query['projects[]'] == ['303'] and 'resp_id[]' not in query, query
+    page.get_by_label('Вид задач', exact=True).select_option('mine_active')
+    task_title('Подготовить договор для клиента').wait_for()
+
+    # Departments are expanded into API author/assignee filters, never sent as unknown API parameters.
+    page.get_by_label('Вид задач', exact=True).select_option('all')
+    button('Фильтры').click()
+    heading('Фильтры задач').wait_for()
+    def filter_field(name):
+        return page.locator('.overlay .field').filter(has=page.get_by_text(name,exact=True))
+    filter_field('Ответственные').get_by_role('checkbox',name='Иван Петров',exact=True).check()
+    filter_field('Отделы ответственных').get_by_role('checkbox',name='Дизайн',exact=True).check()
+    filter_field('Отделы авторов').get_by_role('checkbox',name='Дизайн',exact=True).check()
+    button('Применить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    page.wait_for_function("window.__requests.some(r=>r.operation==='listTasks'&&new URL(r.url).searchParams.getAll('created_by[]').includes('17')&&new URL(r.url).searchParams.getAll('resp_id[]').includes('10'))")
+    task_title('Подготовить договор для клиента').wait_for()
+    query=request_query('listTasks')
+    assert 'resp_group_ids' not in query and 'author_group_ids' not in query,query
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title('Подготовить договор для клиента').wait_for()
 
@@ -324,6 +348,14 @@ with sync_playwright() as pw:
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
     page.get_by_text('Согласовала первый вариант.', exact=False).wait_for()
     avatar_loaded(page.locator('.content'), 17)
+    expect(page.locator('.markdown a.md-link').filter(has_text='Инструкция')).to_have_attribute('href','https://example.test/guide_(new)')
+    button('Просмотр Скриншот').click()
+    expect(page.locator('.image-viewer img')).to_be_visible()
+    snapshot('image-viewer')
+    button('Закрыть').click()
+    button('Просмотр Изображение по ссылке').click()
+    expect(page.locator('.image-viewer img')).to_be_visible()
+    button('Закрыть').click()
     snapshot('comments')
     button('+ Комментарий').click()
     editor = page.get_by_label('Комментарий (Markdown)', exact=True)

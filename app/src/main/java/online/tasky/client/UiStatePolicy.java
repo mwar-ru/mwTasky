@@ -91,7 +91,7 @@ final class UiStatePolicy {
         if (input.containsKey("filters")) {
             Map<String, Object> filter = object(input.get("filters")), clean = new LinkedHashMap<>();
             if (filter.containsKey("state[]")) clean.put("state[]", states(filter.get("state[]")));
-            for (String key : new String[]{"id[]", "resp_id[]", "created_by[]", "projects[]"}) idList(filter, clean, key);
+            for (String key : new String[]{"id[]", "resp_id[]", "created_by[]", "projects[]", "resp_group_ids", "author_group_ids"}) idList(filter, clean, key);
             for (String key : new String[]{"complete_from", "complete_to", "created_from", "created_to", "closed_from", "closed_to"}) string(filter, clean, key, 32);
             if (filter.containsKey("sort")) clean.put("sort", sort(object(filter.get("sort")), false));
             if (filter.containsKey("cfields")) clean.put("cfields", custom(object(filter.get("cfields"))));

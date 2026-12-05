@@ -4,6 +4,9 @@ const A=window.TaskyAPI, app=document.getElementById('app');
 let sequence=0, pending=new Map(), session=0, dataRevision=0, me=null, route={name:'tasks'}, history=[], screenEpoch=0, activeModal=null, busy=false, loadingLogin=false;
 const cache=new Map(), inflight=new Map(), users=new Map(), groups=new Map(), projects=new Map(), stages=new Map();let customFields=[], activeTimer=null, timerLoadedAt=0;
 const timerTasks = new Map(), timerStates = new Map();
+// Session-local successful state changes bridge eventual consistency in the task list.
+const recentTransitions = new Map();
+let closedClockOffset = null;
 let lastTimerTaskId = null, lastTimerTask = null, timerHistoryLoaded = false, timerSavedId = null;
 let timerHistoryQueue = Promise.resolve(), timerHistoryVersion = 0;
 let timerSyncPending = null, timerSyncAgain = false, timerBusy = false, timerGeneration = 0;
@@ -85,7 +88,11 @@ async function call(id, args = {}, force = false) {
             dataRevision++;
             cache.clear();
             inflight.clear();
+            const previousTask=id==='updateTask'&&result.task?timerTasks.get(String(result.task.id)):null;
             remember(result, id, timerVersion);
+            if(id==='updateTask'&&args.body?.state&&result.task)rememberRecentTransition(result.task,previousTask);
+            else if(id==='updateTask'&&result.task&&!isMyTimerTask(result.task))recentTransitions.delete(String(result.task.id));
+            if(id==='deleteTask')recentTransitions.delete(String(args.path?.task_id));
             applyMutationToViews(id, args, result);
         }
         return result;
@@ -124,6 +131,7 @@ function clearSession() {
     activeTimer = null;
     timerLoadedAt = 0;
     timerTasks.clear();
+    recentTransitions.clear();closedClockOffset=null;
     timerStates.clear();
     lastTimerTaskId = null;
     lastTimerTask = null;
@@ -658,7 +666,7 @@ function applyMutationToViews(operation, args, result) {
     if (taskChanges.includes(operation)) {
         for (const view of allViews()) {
             if (['tasks','board','projects','reports','reportProject'].includes(view.route.name)) {
-                if(operation==='updateTask'&&Object.keys(args.body||{}).every(k=>k==='state')&&view===currentView&&view.route.name==='tasks'&&view.refreshers?.length)continue;
+                if(operation==='updateTask'&&Object.keys(args.body||{}).every(k=>k==='state')&&view===currentView&&view.route.name==='tasks'&&view.refreshers?.length){view.renderRecentState?.();continue;}
                 invalidateView(view);
             }
         }
@@ -750,24 +758,36 @@ function presentTaskLink() {
     if(!dialog)presentedLink=null;
 }
 function openTaskLinkForm(){form('Открыть ссылку на задачу',[textField('url','Ссылка Tasky',undefined,{required:true,placeholder:'https://domain.tasky.online/tasks/393094'})],v=>{if(!parseTaskLink(v.url))throw Error('Это не ссылка на задачу Tasky.');closeModal();queueTaskLink(v.url);return false;},{submit:'Открыть'});}
-function safeWebLink(value){try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)&&u.hostname&&!u.username&&!u.password?u.href:null;}catch{return null;}}
-function openMarkdownLink(value){const url=safeWebLink(value);if(!url)return;if(parseTaskLink(url)){queueTaskLink(url);return;}native('openWeb',{url}).catch(e=>toast(errText(e)));}
-// Markdown is rendered with DOM nodes, not HTML; remote images and unsafe schemes are not loaded.
-function fileIsImage(file){return /^image\/(jpeg|png|gif|webp)$/i.test(file?.mime||'')||/\.(png|jpe?g|gif|webp)$/i.test(file?.name||'');}
-function attachmentFor(task,url,title){
-    if(!task||!url)return null;
-    const entries=Object.entries(task.files||{}).map(([id,f])=>({...f,id:Number(f.id??id)}));
-    let u;try{u=new URL(url,'https://api.tasky.online');}catch{return null;}
-    if(u.protocol!=='https:'||u.username||u.password)return null;const trusted=u.hostname==='tasky.online'||u.hostname.endsWith('.tasky.online');
-    const api=/^\/v2\/tasks\/(\d+)\/files\/(\d+)$/.exec(u.pathname);
-    if(api&&u.hostname==='api.tasky.online'&&Number(api[1])===Number(task.id))return entries.find(f=>f.id===Number(api[2]))||null;
-    let path;try{path=decodeURIComponent(u.pathname);}catch{return null;}
-    const segments=path.split('/').filter(Boolean);
-    const matches=entries.filter(f=>f.remote_hash&&segments.includes(String(f.remote_hash))||f.remote_id&&segments.includes(String(f.remote_id))||trusted&&f.cdn_id&&segments.includes(String(f.cdn_id)));
-    if(matches.length===1)return matches[0];
-    const names=entries.filter(f=>f.name&&(f.name===segments[segments.length-1]||trusted&&f.name===title));return names.length===1?names[0]:null;
+function safeWebLink(value){try{const u=new URL(String(value).trim());return ['https:','http:'].includes(u.protocol)&&u.hostname&&!u.username&&!u.password?u.href:null;}catch{return null;}}
+function markdownUrl(value){
+    const raw=String(value||'').trim().replace(/&amp;/gi,'&');
+    if(raw.startsWith('/')&&!raw.startsWith('//')){const domain=workspaceDomain(me?.account?.domain);if(domain)return safeWebLink('https://'+domain+'.tasky.online'+raw);}
+    if(raw.startsWith('//'))return safeWebLink('https:'+raw);
+    return safeWebLink(raw);
 }
-function previewRequest(task,file,url,thumbnail){return file?{task_id:task.id,file_id:file.id,thumbnail}:{url,thumbnail};}
+function openMarkdownLink(value){const url=markdownUrl(value);if(!url)return;if(parseTaskLink(url)){queueTaskLink(url);return;}native('openWeb',{url}).catch(e=>toast(errText(e)));}
+// Never insert untrusted HTML or fetch third-party images automatically.
+function fileIsImage(file){return /^image\/(?:jpeg|png|gif|webp|bmp|heic|heif|avif|x-ms-bmp)(?:;|$)/i.test(file?.mime||'')||/\.(?:png|jpe?g|gif|webp|bmp|heic|heif|avif)$/i.test(file?.name||'');}
+function imageUrl(url){try{const u=new URL(url);return /\.(?:png|jpe?g|gif|webp|bmp|heic|heif|avif)$/i.test(decodeURIComponent(u.pathname))||['filename','file','name'].some(k=>fileIsImage({name:u.searchParams.get(k)}));}catch{return false;}}
+function trustedTaskyUrl(url){try{const u=new URL(url);return u.protocol==='https:'&&(!u.port||u.port==='443')&&(u.hostname==='tasky.online'||u.hostname.endsWith('.tasky.online'));}catch{return false;}}
+function attachmentFor(task,url,title,isImage=false){
+    if(!task||!url)return null;
+    const current=timerTasks.get(String(task.id));
+    const entries=Object.entries(current?.files||task.files||{}).map(([id,f])=>({...f,id:Number(f.id??id)})).filter(f=>Number.isSafeInteger(f.id)&&f.id>0);
+    let u;try{u=new URL(markdownUrl(url)||url,'https://api.tasky.online');}catch{return null;}
+    if(u.protocol!=='https:'||u.username||u.password)return null;const trusted=trustedTaskyUrl(u.href);
+    const api=/^\/v2\/tasks\/(\d+)\/files\/(\d+)\/?$/.exec(u.pathname);
+    if(api&&u.hostname==='api.tasky.online'&&Number(api[1])===Number(task.id)&&Number.isSafeInteger(Number(api[2]))&&Number(api[2])>0)return entries.find(f=>f.id===Number(api[2]))||{id:Number(api[2]),name:title||'Вложение'};
+    let path;try{path=decodeURIComponent(u.pathname);}catch{return null;}
+    const segments=path.split('/').filter(Boolean),last=segments[segments.length-1]||'',values=[...segments,...u.searchParams.values()];
+    const matches=entries.filter(f=>[f.remote_hash,f.remote_id].filter(Boolean).some(value=>values.includes(String(value))||String(value).length>=8&&values.some(part=>part.startsWith(String(value)+'.')))||trusted&&f.cdn_id&&values.includes(String(f.cdn_id)));
+    if(matches.length===1)return matches[0];
+    // Filenames alone are accepted only from Tasky URLs. On external hosts use
+    // exact remote identifiers or display the explicitly selected remote image.
+    if(trusted){const names=entries.filter(f=>f.name&&(f.name===last||f.name===title||values.includes(f.name)));if(names.length===1)return names[0];}
+    return null;
+}
+function previewRequest(task,file,url,thumbnail){return file?{task_id:task.id,file_id:file.id,thumbnail}:{url,thumbnail,allowExternal:!thumbnail};}
 function previewData(task,file,url,thumbnail){
     const params=previewRequest(task,file,url,thumbnail),key=JSON.stringify(params),epoch=session;
     if(thumbnail&&previewCache.has(key))return previewCache.get(key);
@@ -776,42 +796,66 @@ function previewData(task,file,url,thumbnail){
 }
 function imageViewer(task,file,url,title){
     const epoch=session,body=div('image-viewer',busyBox()),zoom=h('input',{type:'range',min:100,max:300,value:100,step:25,'aria-label':'Масштаб изображения'}),tools=row(label('Масштаб'),zoom);
-    const sheet=modal(title||'Изображение',stack(body,tools,file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary full'):b('Открыть в браузере',()=>openMarkdownLink(url),'secondary full')));
-    if(!sheet)return;sheet.classList.add('image-sheet');
-    previewData(task,file,url,false).then(src=>{if(epoch!==session||!sheet.isConnected)return;const img=h('img',{src,alt:title||'Изображение'});replace(body,img);zoom.addEventListener('input',()=>{img.style.width=zoom.value+'%';img.style.maxWidth='none';});}).catch(e=>{if(sheet.isConnected)replace(body,info('Не удалось показать изображение: '+errText(e)));});
+    const sheet=modal(title||'Изображение',stack(body,tools,file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary full'):b('Копировать ссылку',()=>native('copy',{text:url}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'secondary full')));
+    if(!sheet)return;sheet.classList.add('image-sheet');let image=null;
+    zoom.addEventListener('input',()=>{if(image){image.style.width=zoom.value+'%';image.style.maxWidth='none';}});
+    function load(){replace(body,busyBox());previewData(task,file,url,false).then(src=>{if(epoch!==session||!sheet.isConnected)return;image=h('img',{src,alt:title||'Изображение'});replace(body,image);zoom.value=100;}).catch(e=>{if(sheet.isConnected)replace(body,info('Не удалось показать изображение: '+errText(e)),b('Повторить',load,'secondary'));});}load();
 }
 function imageTile(task,file,url,title){
     const preview=div('attachment-preview',ico('image'),h('span',{text:'Изображение'}));
     const tile=b([preview,h('span',{class:'attachment-name',text:title||file?.name||'Изображение'})],()=>imageViewer(task,file,url,title),'attachment-image',{'aria-label':'Просмотр '+(title||file?.name||'изображения')});
-    const epoch=session;previewData(task,file,url,true).then(src=>{if(epoch===session)replace(preview,h('img',{src,alt:title||'Изображение',loading:'lazy'}));}).catch(()=>{if(epoch===session)replace(preview,ico('image'),h('span',{text:'Нажмите для просмотра'}));});return tile;
+    const epoch=session;if(file||trustedTaskyUrl(url))previewData(task,file,url,true).then(src=>{if(epoch===session)replace(preview,h('img',{src,alt:title||'Изображение',loading:'lazy'}));}).catch(()=>{if(epoch===session)replace(preview,ico('image'),h('span',{text:'Нажмите для просмотра'}));});
+    else replace(preview,ico('image'),h('span',{text:'Нажмите для просмотра'}));return tile;
 }
 function fileTile(task,file){const ext=(file.name||'').split('.').pop().toUpperCase().slice(0,5);return b([h('span',{class:'file-type'},ico('file'),h('small',{text:ext||'ФАЙЛ'})),div('grow',h('strong',{text:file.name||'Вложение'}),p(file.size? (file.size/1048576).toFixed(2)+' МБ':'Скачать файл','muted'))],()=>downloadFile(task.id,file),'attachment-file',{'aria-label':'Скачать '+(file.name||'файл')});}
-function mdInline(text,links=true,depth=0,task=null){
-    const out=document.createDocumentFragment();if(depth>6){out.append(String(text));return out;}
-    const pattern=/(`[^`\n]+`|!?\[[^\]\n]*\]\([^)\n]+\)|\*\*\*[^*\n]+\*\*\*|\*\*[^\n]+?\*\*|__[^\n]+?__|~~[^\n]+?~~|\*[^*\n]+\*|_[^_\n]+_|https?:\/\/[^\s<>]+)/g;
-    let cursor=0;for(const m of String(text).matchAll(pattern)){
-        out.append(text.slice(cursor,m.index));const token=m[0];let node;
-        const parsed=/^!?\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
-        if(token.startsWith('`'))node=h('code',{text:token.slice(1,-1)});
-        else if(parsed||/^https?:/.test(token)){
-            const title=parsed?parsed[1]:token,url=parsed?parsed[2]:token;
-            const mention=/^user:([1-9]\d*)$/.exec(url);
-            const attached=links?attachmentFor(task,url,title):null;
-            const image=token.startsWith('![');
-            let trustedImage=false;try{const u=new URL(url);trustedImage=u.protocol==='https:'&&(u.hostname==='tasky.online'||u.hostname.endsWith('.tasky.online'));}catch{}
-            if(links&&image&&(attached||trustedImage))node=imageTile(task,attached,url,title);
-            else if(links&&attached)node=fileIsImage(attached)?imageTile(task,attached,url,title):fileTile(task,attached);
-            else if(image&&links&&safeWebLink(url))node=b([ico('image'),title||'Изображение'],()=>openMarkdownLink(url),'secondary');
-            else if(mention&&Number.isSafeInteger(Number(mention[1]))){node=userBadge(Number(mention[1]),{name:title.replace(/^@/,'')});node.classList.add('user-mention');}
-            else if(links&&safeWebLink(url))node=h('a',{class:'md-link',href:safeWebLink(url),onclick:e=>{e.preventDefault();e.stopPropagation();openMarkdownLink(url);}},title);
-            else node=h('span',{class:'md-link',text:title});
-        }else{
-            const marker=token.startsWith('***')?'***':token.startsWith('**')?'**':token.startsWith('__')?'__':token.startsWith('~~')?'~~':token[0];
-            const inner=mdInline(token.slice(marker.length,-marker.length),links,depth+1,task);
-            node=marker==='***'?h('strong',{},h('em',{},inner)):h(marker==='~~'?'s':marker.length===2?'strong':'em',{},inner);
-        }
-        out.append(node);cursor=m.index+token.length;
-    }out.append(text.slice(cursor));return out;
+function unescapeMd(text){return String(text).replace(/\\([\\`*_{}\[\]()#+.!<>~|-])/g,'$1');}
+function readMdLink(text,start){
+    const image=text[start]==='!'&&text[start+1]==='[',open=start+(image?1:0);
+    if(text[open]!=='[')return null;
+    let depth=1,i=open+1;
+    for(;i<text.length;i++){if(text[i]==='\\'){i++;continue;}if(text[i]==='[')depth++;else if(text[i]===']'&&!--depth)break;}
+    if(depth)return null;const title=text.slice(open+1,i);i++;
+    while(/[ \t]/.test(text[i]||'')&&i<text.length)i++;
+    if(text[i]!=='(')return null;i++;
+    while(/[ \t]/.test(text[i]||'')&&i<text.length)i++;
+    let raw='',balance=0;
+    if(text[i]==='<'){
+        const begin=++i;for(;i<text.length;i++){if(text[i]==='\\'){i++;continue;}if(text[i]==='>')break;}
+        if(i>=text.length)return null;raw=text.slice(begin,i++);
+    }else{
+        const begin=i;
+        for(;i<text.length;i++){const ch=text[i];if(ch==='\\'){i++;continue;}if(ch==='(')balance++;else if(ch===')'){if(!balance)break;balance--;}else if(/\s/.test(ch)&&!balance)break;}
+        if(balance)return null;raw=text.slice(begin,i);
+    }
+    while(/[ \t]/.test(text[i]||'')&&i<text.length)i++;
+    if(text[i]==='"'||text[i]==="'"||text[i]==='('){const close=text[i]==='('?')':text[i];i++;for(;i<text.length;i++){if(text[i]==='\\'){i++;continue;}if(text[i]===close)break;}if(text[i]!==close)return null;i++;while(/[ \t]/.test(text[i]||'')&&i<text.length)i++;}
+    if(text[i]!==')'||!raw)return null;return {end:i+1,title:unescapeMd(title),url:unescapeMd(raw),image};
+}
+function mdLinkNode(link,links,depth,task){
+    const {title,image}=link,raw=link.url,mention=/^user:([1-9]\d*)$/.exec(raw);
+    const url=markdownUrl(raw),attached=links?attachmentFor(task,url||raw,title,image):null;
+    if(links&&attached)return (image||fileIsImage(attached)||imageUrl(url))?imageTile(task,attached,url,title):fileTile(task,attached);
+    if(links&&(image||imageUrl(url))&&url)return imageTile(task,null,url,title||'Изображение');
+    if(mention&&Number.isSafeInteger(Number(mention[1]))){const node=userBadge(Number(mention[1]),{name:title.replace(/^@/,'')});node.classList.add('user-mention');return node;}
+    if(links&&url)return h('a',{class:'md-link',href:url,onclick:e=>{e.preventDefault();e.stopPropagation();openMarkdownLink(url);}},mdInline(title||url,false,depth+1,task));
+    return h('span',{class:'md-link',text:title||raw});
+}
+function mdInline(value,links=true,depth=0,task=null){
+    const text=String(value),out=document.createDocumentFragment();if(depth>6){out.append(text);return out;}
+    // Some serialized editor text escapes every delimiter in an otherwise valid URL link.
+    const source=text.replace(/\\(!)?\\?\[([^\]\n]+?)\\\]\\\((https?:\/\/[^\n]+?)\\\)/g,(_,bang,label,url)=>(bang||'')+'['+label+']('+url+')');
+    let plain='';const flush=()=>{if(plain){out.append(plain);plain='';}};
+    for(let i=0;i<source.length;){
+        const rest=source.slice(i);let match,node,end;
+        if(source[i]==='\\'&&i+1<source.length&&/[\\`*_{}\[\]()#+.!<>~|-]/.test(source[i+1])){plain+=source[i+1];i+=2;continue;}
+        if((match=/^(`+)([\s\S]*?)\1(?!`)/.exec(rest))&&match[2]){node=h('code',{text:match[2]});end=i+match[0].length;}
+        else if((source[i]==='['||rest.startsWith('!['))&&(match=readMdLink(source,i))){node=mdLinkNode(match,links,depth,task);end=match.end;}
+        else if((match=/^(?:<(https?:\/\/[^<>\s]+)>|(https?:\/\/[^\s<>]+))/.exec(rest))){
+            let url=match[1]||match[2];if(!match[1]){url=url.replace(/[.,!?;:]+$/,'');while(url.endsWith(')')&&(url.match(/\)/g)||[]).length>(url.match(/\(/g)||[]).length)url=url.slice(0,-1);}
+            if(url){node=links?mdLinkNode({title:url,url,image:false},links,depth,task):h('span',{text:url});end=i+(match[1]?match[0].length:url.length);}
+        }else if((match=/^(\*\*\*|\*\*|__|~~|\*|_)([^\n]+?)\1/.exec(rest))){const marker=match[1],inner=mdInline(match[2],links,depth+1,task);node=marker==='***'?h('strong',{},h('em',{},inner)):h(marker==='~~'?'s':marker.length===2?'strong':'em',{},inner);end=i+match[0].length;}
+        if(node){flush();out.append(node);i=end;}else{plain+=source[i];i++;}
+    }flush();return out;
 }
 function markdown(text,links=true,contextTask=null){
     const root=div('markdown'),lines=String(text||'').replace(/\r\n?/g,'\n').split('\n');
@@ -1125,7 +1169,7 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
 function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     const owner=currentView, owned=!!(owner&&owner.valid&&owner.node.contains(host));
     const firstQuery=()=>opts.queryFactory?opts.queryFactory():{...(args.query||{})};
-    const configs=[{name:'main',query:firstQuery},...(opts.extra?[opts.extra]:[])];
+    const configs=[{name:'main',query:firstQuery,accept:opts.accept},...(opts.extra?[opts.extra]:[])];
     let streams=configs.map(config=>({config,pages:[],depth:0,query:config.query(),total:null}));
     let pending=null;
     const list=div('list animated-list'+(opts.listClass?' '+opts.listClass:'')),footer=div('page-footer'),summary=div('list-summary');
@@ -1144,14 +1188,17 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         for(const id of [item.resp_id,item.owner_id,item.created_by])if(id!=null){const user=users.get(String(id));related.push([id,user?.name,user?.photo]);}
         return JSON.stringify([item,related]);
     }
-    function show(){
+    function show(confirmServer=true){
         const seen=new Set(), entries=[];
+        const bridging=id==='listTasks'&&opts.extra?.name==='recent';
+        if(bridging&&confirmServer)reconcileRecentTransitions(streams);
         let total=0,allTotals=true;
         for(const stream of streams){
             if(stream.total===null)allTotals=false;else total+=stream.total;
             const section=[];
             for(const [pageIndex,page] of stream.pages.entries()){
                 for(const [index,item] of page.items.entries()){
+                    if(bridging&&recentTransitionBlocks(item,stream.config.name))continue;
                     if(stream.config.accept&&!stream.config.accept(item))continue;
                     const itemId=item.id==null?null:String(item.id);
                     if(itemId!==null&&seen.has(itemId))continue;
@@ -1160,13 +1207,21 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                         fingerprint:fingerprint(item),item,result:page.result});
                 }
             }
+            if(bridging){
+                const target=stream.config.name==='recent'?'done':'open';
+                for(const [itemId,record] of recentTransitions){
+                    const item=record.task;
+                    if(!record.pending||record.until<Date.now()||item.state!==target||seen.has(itemId)||!isMyTimerTask(item)||stream.config.accept&&!stream.config.accept(item))continue;
+                    seen.add(itemId);section.unshift({key:'item:'+itemId,fingerprint:fingerprint(item),item,result:{}});
+                }
+            }
             if(stream.config.heading&&section.length)entries.push({key:'heading:'+stream.config.name,fingerprint:stream.config.heading,node:()=>h('h3',{class:'recent-done-heading',text:stream.config.heading})});
             entries.push(...section);
         }
-        if(!entries.length)entries.push({key:'empty',fingerprint:'empty',node:()=>empty(opts.empty||'Ничего не найдено')});
+        if(!entries.length)entries.push({key:'empty',fingerprint:'empty:'+String(streams.some(st=>st.query)),node:()=>empty(opts.accept&&streams.some(st=>st.query)?'На загруженных страницах совпадений нет. Нажмите «Показать ещё».':opts.empty||'Ничего не найдено')});
         reconcileList(list,entries,renderItem,owned&&currentView===owner&&list.isConnected);
         const count=entries.filter(e=>e.item).length;
-        summary.textContent=allTotals?'Найдено: '+total+' · показано: '+count:count?'Загружено: '+count:'';
+        summary.textContent=allTotals&&!opts.accept?'Найдено: '+total+' · показано: '+count:count?'Загружено: '+count:'';
         const hasMore=streams.some(stream=>stream.query);
         if(hasMore){if(!footer.querySelector('[data-list-more]'))replace(footer,b('Показать ещё',next,'secondary full',{'data-list-more':'true'}));}
         else if(footer.childElementCount||opts.end)replace(footer,opts.end?p(opts.end,'muted'):null);
@@ -1211,10 +1266,12 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                 updated.push({...stream,pages,query,total,depth:Math.max(1,stream.depth)});
             }
             if(!alive()||currentView!==owner||dataRevision!==revision)return;
+            if(opts.extra?.name==='recent')await verifyMissingRecent(updated,()=>alive()&&currentView===owner&&dataRevision===revision);
+            if(!alive()||currentView!==owner||dataRevision!==revision)return;
             streams=updated;if(owned)owner.listDepth=Math.max(...streams.map(st=>st.depth));show();if(list.isConnected)refreshTimerDock();
         });
     }
-    if(owned){owner.refreshers.push(refresh);if(!owner.initialLoads)owner.initialLoads=[];}
+    if(owned){owner.refreshers.push(refresh);if(!owner.initialLoads)owner.initialLoads=[];if(opts.extra?.name==='recent')owner.renderRecentState=()=>show(false);}
     const depth=owned?Math.max(1,owner.listDepth||1):1;
     const initial=(async()=>{for(let i=0;i<depth&&streams.some(st=>st.query);i++){await next();if(!alive()||!streams.some(st=>st.pages.length>i))break;}})();
     if(owned)owner.initialLoads.push(initial);
@@ -1227,7 +1284,7 @@ function taskCard(task) {
     return b(h('strong',{class:'task-title',text:task.title||'Без названия'}),()=>go('task',{id:task.id}),'task-card task-row-main',{'aria-label':'Открыть задачу: '+(task.title||'#'+task.id)});
 }
 function taskRow(task) {
-    task={...task,...(timerTasks.get(String(task.id))||{})};
+    task={...(timerTasks.get(String(task.id))||{}),...task};
     const canChange=can('tasks:write')&&(task.state!=='review'||canReviewTask(task));
     const action=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
     const marker=h('span',{class:'status-dot state-'+task.state,'aria-hidden':'true'},task.state==='done'?'✓':'');
@@ -1312,6 +1369,8 @@ function rememberTimerData(data, operation, version) {
     for (const item of items) {
         if (!item || !Number.isSafeInteger(Number(item.id)) || Number(item.id) < 1) continue;
         const key = String(item.id), metadata = {...item};
+        const recent=recentTransitions.get(key);
+        if(operation!=='updateTask'&&recent?.pending&&recent.until>Date.now()&&item.state!==recent.task.state&&['listTasks','listStageTasks','searchTasks'].includes(operation))continue;
         if (version !== timerGeneration) { delete metadata.work_time; delete metadata.start_stamp; }
         const task = {...(timerTasks.get(key) || {}), ...metadata};
         timerTasks.set(key, task);
@@ -1424,7 +1483,7 @@ function refreshTimerDock() {
         'aria-label':'Таймер задачи',
         'data-task-id':String(model.id),
         'data-timer-status':model.running ? 'running' : 'paused'
-    }, collapsed?b([ico('clock'),timerCounter(model)],()=>{changeDock(null);refreshTimerDock();},'dock-mini',{'aria-label':'Развернуть плашку таймера'}):main, collapsed?null:timerControl(model, 'dock'),toggle);
+    }, collapsed?b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),timerCounter(model,'timer-dock-time timer-digits')],()=>{changeDock(null);refreshTimerDock();},'dock-mini',{'aria-label':'Развернуть плашку таймера'}):main, collapsed?null:timerControl(model, 'dock'),toggle);
     if (previous) previous.replaceWith(dock);
     else app.append(dock);
 }
@@ -1630,12 +1689,32 @@ function applyTaskPreset(preset) {
     if (preset === 'overdue') taskFilters.filters.sort = {complete_at:'asc'};
     draw();
 }
-function taskListQuery() {
-    const query = {...taskFilters.filters};
-    if (taskFilters.preset === 'overdue') query.complete_to = localCalendarTime();
-    if (taskFilters.preset === 'mine_active') query['state[]']=['open'];
-    if (taskFilters.mine) query['resp_id[]'] = [me.user.id];
-    return query;
+const departmentKeys=[['resp_group_ids','resp_id[]','resp_id'],['author_group_ids','created_by[]','created_by']];
+function hasDepartmentFilter(filters=taskFilters.filters){return departmentKeys.some(([key])=>filters[key]?.length);}
+function taskFilterPlan(directoryUsers=[]){
+    const query={...taskFilters.filters},local=[];
+    if(taskFilters.preset==='overdue')query.complete_to=localCalendarTime();
+    if(taskFilters.preset==='mine_active')query['state[]']=['open'];
+    if(taskFilters.mine)query['resp_id[]']=[me.user.id];
+    let none=false;
+    for(const [key,apiKey,field] of departmentKeys){
+        const selected=query[key]||[];delete query[key];
+        if(!selected.length)continue;
+        const departments=new Set(selected.map(String));
+        const allowed=new Set(directoryUsers.filter(u=>departments.has(String(u.group_id))).map(u=>String(u.id)));
+        const explicit=query[apiKey]||[];
+        const ids=explicit.length?explicit.filter(id=>allowed.has(String(id))):[...allowed].map(Number);
+        if(!ids.length){none=true;continue;}
+        if(ids.length<=100)query[apiKey]=ids;
+        else{delete query[apiKey];local.push(item=>allowed.has(String(item[field])));}
+    }
+    return {query,none,accept:local.length?item=>local.every(check=>check(item)):undefined};
+}
+async function loadTaskFilterDirectory(){
+    if(!can('account:read'))throw Error('Для фильтров по отделам нужно разрешение account:read.');
+    const data=await call('listUsers');
+    if(!Array.isArray(data.users)||!Array.isArray(data.groups))throw Error('Tasky не вернул справочник отделов и сотрудников.');
+    return data;
 }
 function recentDoneLabel(hours){return hours===0?'скрывать сразу':hours===24?'24 часа':hours%24===0?hours/24+' дн.':hours+' ч.';}
 function recentDoneSettings(){
@@ -1649,13 +1728,74 @@ function recentDoneSettings(){
         toast(saved?'Период изменён':'Период изменён, но настройки не сохранены');
     },{submit:'Сохранить',intro:'Настройка действует только в «Мои активные» и сохраняется для этого подключения.'});
 }
-function recentDoneQuery(hours, userId, now=new Date()){
-    const cutoff=new Date(now.getTime()-hours*3600000);
-    return {'state[]':['done'],'resp_id[]':[userId],closed_from:localCalendarTime(cutoff)+':'+String(cutoff.getSeconds()).padStart(2,'0'),sort:{closed_at:'desc'},limit:30};
+// The API uses zone-less calendar strings. Infer its clock only from our own
+// confirmed open->done transition. For explicit offsets use absolute timestamps.
+function parseClosedTime(value){
+    const text=String(value||'').trim().replace(' ','T');
+    if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text))return NaN;
+    if(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(text))return Date.parse(text);
+    const naive=Date.parse(text+'Z');
+    return closedClockOffset===null?Date.parse(text):naive-closedClockOffset;
+}
+function rememberRecentTransition(task,previous){
+    if(!Number.isSafeInteger(Number(task.id)))return;
+    const now=Date.now(),key=String(task.id),old=recentTransitions.get(key);
+    if(!['done','open'].includes(task.state)||!isMyTimerTask(task)){recentTransitions.delete(key);return;}
+    if(task.state==='done'&&previous?.state==='done'&&!old)return;
+    if(task.state==='done'&&previous?.state!=='done'){
+        const stamp=String(task.closed_at||'').trim().replace(' ','T');
+        if(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(stamp)){
+            const delta=Date.parse(stamp+'Z')-now,quarter=900000,offset=Math.round(delta/quarter)*quarter;
+            if(Number.isFinite(delta)&&Math.abs(offset)<=14*3600000&&Math.abs(delta-offset)<120000)closedClockOffset=offset;
+        }
+    }
+    if(recentTransitions.size>=200&&!recentTransitions.has(key))recentTransitions.delete(recentTransitions.keys().next().value);
+    recentTransitions.set(key,{task:{...(previous||{}),...task},at:task.state==='done'?(previous?.state==='done'&&old?.at?old.at:now):now,until:now+(task.state==='done'?7*86400000:120000),verifiedAt:now,pending:true});
+}
+function reconcileRecentTransitions(streams){
+    const now=Date.now();
+    for(const [key,record] of recentTransitions){
+        if(record.at<now-7*86400000){recentTransitions.delete(key);continue;}
+        const target=record.task.state==='done'?'recent':'main';
+        const confirmed=streams.find(st=>st.config.name===target)?.pages.some(page=>page.items.some(item=>String(item.id)===key&&item.state===record.task.state&&(!record.task.closed_at||!item.closed_at||item.closed_at===record.task.closed_at)));
+        const contradictory=streams.some(st=>st.pages.some(page=>page.items.some(item=>String(item.id)===key&&item.state!==record.task.state)));
+        if(confirmed&&!contradictory||now>=record.until)record.pending=false;
+        if(!record.pending&&record.task.state==='open')recentTransitions.delete(key);
+    }
+}
+async function verifyMissingRecent(streams,alive){
+    const now=Date.now(),epoch=session;
+    const candidates=[...recentTransitions.entries()].filter(([key,record])=>record.pending&&record.task.state==='done'&&record.at>=now-preferences.recentDoneHours*3600000&&now-record.verifiedAt>=30000&&!streams.some(st=>st.config.name==='recent'&&st.pages.some(page=>page.items.some(item=>String(item.id)===key&&item.state==='done'&&(!record.task.closed_at||!item.closed_at||item.closed_at===record.task.closed_at))))).slice(0,4);
+    for(const [key,record] of candidates){
+        if(epoch!==session||!alive())return;
+        record.verifiedAt=now;
+        try{
+            const result=await call('getTask',{path:{task_id:Number(key)}},true);
+            if(epoch!==session||!alive()||recentTransitions.get(key)!==record)continue;
+            const task=result.task;
+            if(!task||task.state!=='done'||!isMyTimerTask(task)){recentTransitions.delete(key);continue;}
+            if(task.closed_at&&record.task.closed_at&&task.closed_at!==record.task.closed_at){const stamp=parseClosedTime(task.closed_at);if(Number.isFinite(stamp))record.at=stamp;}
+            record.task={...record.task,...task};
+        }catch(e){if(epoch===session&&recentTransitions.get(key)===record&&[403,404].includes(e.status))recentTransitions.delete(key);}
+    }
+}
+function recentTransitionBlocks(item,stream){
+    const record=recentTransitions.get(String(item.id));
+    return !!(record?.pending&&record.until>Date.now()&&(record.task.state!==item.state||item.state==='done'&&record.task.closed_at&&item.closed_at&&record.task.closed_at!==item.closed_at));
+}
+function recentDoneQuery(hours,userId,now=new Date()){
+    // Query a slightly wider server calendar range; the precise rolling window is checked locally.
+    const cutoff=new Date(now.getTime()-hours*3600000-26*3600000);
+    return {'state[]':['done'],'resp_id[]':[userId],closed_from:localCalendarTime(cutoff).slice(0,10),sort:{closed_at:'desc'},limit:30};
 }
 function recentDoneAccept(task,hours,userId,now=Date.now()){
-    const closed=Date.parse(String(task.closed_at||'').replace(' ','T'));
-    return task.state==='done'&&String(task.resp_id)===String(userId)&&Number.isFinite(closed)&&closed>=Math.floor((now-hours*3600000)/1000)*1000&&closed<=now;
+    if(hours<=0||task.state!=='done'||String(task.resp_id)!==String(userId))return false;
+    const record=recentTransitions.get(String(task.id));
+    const observed=record?.task.state==='done'&&(!task.closed_at||task.closed_at===record.task.closed_at)?record.at:NaN;
+    const closed=Number.isFinite(observed)?observed:parseClosedTime(task.closed_at);
+    // Zone-less timestamps may be ahead of the phone's clock. Do not drop a just-closed task.
+    const absolute=/(?:Z|[+-]\d{2}:?\d{2})$/i.test(String(task.closed_at||''));
+    return Number.isFinite(closed)&&closed>=Math.floor((now-hours*3600000)/1000)*1000&&(!absolute||closed<=now+120000);
 }
 function rememberRecentTask(id) {
     const next = [Number(id), ...preferences.recentTaskIds.filter(value => Number(value) !== Number(id))].slice(0, 12);
@@ -1705,7 +1845,7 @@ function favoriteProjects() {
         return item;
     }, {empty:'В Tasky пока нет избранных проектов.'});
 }
-function tasksScreen(host, alive) {
+async function tasksScreen(host, alive) {
     const filters = taskFilters;
     const choices = filters.preset === 'custom' ? [['custom','Свой фильтр'], ...taskPresets] : taskPresets;
     const preset = h('select', {class:'task-preset-select', 'aria-label':'Вид задач'},
@@ -1737,10 +1877,19 @@ function tasksScreen(host, alive) {
     const mineActive=!filters.query&&filters.preset==='mine_active'&&filters.mine;
     const hours=preferences.recentDoneHours, userId=me.user.id;
     if(mineActive)add(host,b('Завершённые: '+recentDoneLabel(hours),recentDoneSettings,'quiet recent-done-setting',{'aria-label':'Период показа завершённых задач'}));
-    const query = filters.query ? {query:filters.query, limit:20} : taskListQuery();
+    let directoryUsers=[],directoryData=null;
+    if(!filters.query&&hasDepartmentFilter(filters.filters)){
+        const loading=busyBox();add(host,loading);
+        try{directoryData=await loadTaskFilterDirectory();directoryUsers=directoryData.users;}catch(e){if(alive())replace(loading,div('error',errText(e)),b('Повторить',()=>draw(),'secondary'));return;}
+        if(!alive())return;loading.remove();
+    }
+    if(directoryData&&currentView?.node===host)currentView.watches.push({id:'listUsers',args:{},value:JSON.stringify(directoryData)});
+    let plan=taskFilterPlan(directoryUsers);
+    if(!filters.query&&plan.none){add(host,empty('Нет сотрудников, соответствующих выбранным отделам и ответственным.'));return;}
+    const query = filters.query ? {query:filters.query, limit:20} : plan.query;
     const extra=mineActive&&hours>0?{name:'recent',heading:'Недавно завершённые',query:()=>recentDoneQuery(hours,userId),accept:task=>recentDoneAccept(task,hours,userId)}:null;
     listPage(host, alive, filters.query ? 'searchTasks' : 'listTasks', {query}, 'tasks', taskRow,
-        {empty:'По выбранным условиям задач нет',listClass:'tasks-list',extra,queryFactory:!filters.query&&filters.preset==='overdue'?()=>({...query,complete_to:localCalendarTime()}):undefined});
+        {empty:'По выбранным условиям задач нет',listClass:'tasks-list',extra,accept:filters.query?undefined:plan.accept,queryFactory:!filters.query&&filters.preset==='overdue'?()=>({...query,complete_to:localCalendarTime()}):undefined});
 }
 async function taskFilterForm() {
     const epoch = session, view = screenEpoch;
@@ -1753,17 +1902,23 @@ async function taskFilterForm() {
             ['status','Статус'], ['complete_at','Срок'], ['closed_at','Закрыта'], ...customFields.map(field => [field.id, field.name])];
         const fields = [
             {key:'state[]', label:'Статусы', type:'multi', options:states, value:filters['state[]'] || []},
-            ...(!taskFilters.mine ? [idsField('resp_id[]', 'Ответственные', filters['resp_id[]'], userOpts())] : []),
+            idsField('resp_id[]', 'Ответственные', taskFilters.mine?[me.user.id]:filters['resp_id[]'], userOpts()),
+            idsField('resp_group_ids','Отделы ответственных',filters.resp_group_ids,optionsFor([...groups.values()]),{help:'Отделы из справочника Tasky'}),
             idsField('created_by[]', 'Авторы', filters['created_by[]'], userOpts()),
+            idsField('author_group_ids','Отделы авторов',filters.author_group_ids,optionsFor([...groups.values()])) ,
             idsField('projects[]', 'Проекты', filters['projects[]'], projectOpts()),
             ...dateFields(['complete','created','closed'], filters),
             selectField('sortKey', 'Сортировать по', sorts, Object.keys(filters.sort || {})[0]),
             selectField('sortDir', 'Направление', [['asc','По возрастанию'],['desc','По убыванию']], Object.values(filters.sort || {})[0] || 'desc'),
             ...customControls(customFields, filters.cfields || {}, 'filter')
         ];
-        form('Фильтры задач', fields, values => {
+        form('Фильтры задач', fields, async values => {
             const {sortKey, sortDir, ...rest} = values;
             const cfields = collectCustom(rest);
+            if(rest.resp_group_ids?.length||rest.author_group_ids?.length)await loadTaskFilterDirectory();
+            if([rest['resp_id[]'],rest['created_by[]'],rest.resp_group_ids,rest.author_group_ids].some(items=>(items||[]).length>100))throw Error('Выберите не более 100 сотрудников или отделов в каждом фильтре; для больших групп используйте отделы.');
+            taskFilters.mine=(rest['resp_id[]']||[]).length===1&&String(rest['resp_id[]'][0])===String(me.user.id);
+            if(taskFilters.mine)delete rest['resp_id[]'];
             taskFilters.filters = {...rest, limit:30};
             if (Object.keys(cfields).length) taskFilters.filters.cfields = cfields;
             if (sortKey) taskFilters.filters.sort = {[sortKey]:sortDir || 'desc'};
@@ -1771,8 +1926,7 @@ async function taskFilterForm() {
             taskFilters.preset = 'custom';
             // Preserve the explicit personal/all scope instead of silently switching it.
             draw();
-        }, {submit:'Применить', intro:(taskFilters.mine ? 'Сохраняется режим «Только мои». ' : '') +
-            'Условия применяются вместе. Сортировка по своему полю ограничена первыми 1000 задачами.'});
+        }, {submit:'Применить', intro:'Снимите отметку с себя, чтобы выбрать других ответственных или весь отдел. Условия применяются вместе. Для фильтров по отделам нужен доступ к справочнику сотрудников. Сортировка по своему полю ограничена первыми 1000 задачами.'});
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }
 function dateFields(prefixes, values) {
@@ -1955,7 +2109,7 @@ async function taskScreen(host, alive, currentRoute) {
             can('projects:read') ? b('Доска', () => go('board', {id:link.project_id, stageId:link.stage_id}), 'quiet') : null,
             writable ? b('Переместить', () => moveStageForm(task, link, result.linked?.stages?.[link.project_id]), 'secondary') : null
         )) : p('Нет проектов', 'muted')));
-    add(main, card(H('Описание'), task.body_markdown ? markdown(task.body_markdown,true,task) : task.body_text ? p(task.body_text,'plain-description') : p('Нет описания', 'muted')));
+    add(main, card(H('Описание'), task.body_markdown ? markdown(task.body_markdown,true,task) : task.body_text ? markdown(task.body_text,true,task) : p('Нет описания', 'muted')));
     const subtasks = new Map((result.linked?.subtasks || []).map(item => [String(item.id), item]));
     add(main, card(section('Подзадачи', writable ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
         (task.subtasks || []).length ? task.subtasks.map(id => b([
@@ -2355,7 +2509,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky','Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.5.1 · API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.5.2 · API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}
