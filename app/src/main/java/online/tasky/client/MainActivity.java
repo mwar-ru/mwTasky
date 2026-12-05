@@ -27,6 +27,7 @@ public final class MainActivity extends Activity {
     private static final int JSON_LIMIT = 16 * 1024 * 1024;
     private static final long FILE_LIMIT = 100L * 1024 * 1024, IMAGE_LIMIT = 15L * 1024 * 1024;
     private WebView web;
+    private final java.util.concurrent.atomic.AtomicReference<String> pendingTaskLink = new java.util.concurrent.atomic.AtomicReference<>();
     private TokenVault vault;
     private AppUpdater updater;
     private TimerHistoryStore timerHistory;
@@ -53,7 +54,7 @@ public final class MainActivity extends Activity {
         SelectedFile(Uri uri,String name,String mime,long size) { this.uri=uri;this.name=name;this.mime=mime;this.size=size; }
     }
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state); vault = new TokenVault(this); updater = new AppUpdater(this);
+        super.onCreate(state); captureTaskLink(getIntent()); vault = new TokenVault(this); updater = new AppUpdater(this);
         timerHistory = new TimerHistoryStore(this, vault);
         File[] leftovers = getCacheDir().listFiles((dir,name)->name.startsWith("tasky-download-"));
         if(leftovers!=null)for(File f:leftovers)f.delete();
@@ -70,6 +71,17 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){String url=r.getUrl().toString();if(url.startsWith("https://appassets.androidplatform.net/assets/")&&!url.contains("..")){WebResourceResponse a=loader.shouldInterceptRequest(r.getUrl());if(a!=null)return a;}return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));}
         });
         web.addJavascriptInterface(new Bridge(),"TaskyNative");web.loadUrl(HOME);
+    }
+    private void captureTaskLink(Intent intent) {
+        if (intent == null) return;
+        String value = Intent.ACTION_VIEW.equals(intent.getAction()) ? intent.getDataString() :
+            Intent.ACTION_SEND.equals(intent.getAction()) && "text/plain".equals(intent.getType()) ? intent.getStringExtra(Intent.EXTRA_TEXT) : null;
+        String url = TaskLinkPolicy.taskUrl(value);
+        if (url != null) pendingTaskLink.set(url);
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent); setIntent(intent); captureTaskLink(intent);
+        if (web != null && !destroyed) web.evaluateJavascript("if(typeof window.taskyLinkAvailable==='function'){window.taskyLinkAvailable();}", null);
     }
     @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyResume==='function'){window.taskyResume();}",null);}
     @Override protected void onPause(){if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyPersist==='function'){window.taskyPersist();}",null);if(updater!=null)updater.onPause();super.onPause();}
@@ -149,6 +161,20 @@ public final class MainActivity extends Activity {
     private final class Bridge {
         @JavascriptInterface public void call(String id,String command,String payload){
             if(id==null||!id.matches("[0-9]{1,12}")||payload==null||payload.length()>2*1024*1024||destroyed)return;
+            if("takeTaskLink".equals(command)){
+                String url=pendingTaskLink.getAndSet(null);reply(id,true,obj("url",url==null?JSONObject.NULL:url));return;
+            }
+            if("linkSettings".equals(command)){
+                runOnUiThread(()->{try{
+                    Intent settings=new Intent(android.os.Build.VERSION.SDK_INT>=31 ? "android.settings.APP_OPEN_BY_DEFAULT_SETTINGS" : android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()));
+                    try{startActivity(settings);}catch(ActivityNotFoundException e){startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));}reply(id,true,obj("done",true));
+                }catch(Exception e){reply(id,false,"Откройте настройки приложения в Android.");}});return;
+            }
+            if("openWeb".equals(command)){
+                try{String url=new JSONObject(payload).getString("url");if(!TaskLinkPolicy.webUrl(url))throw new IllegalArgumentException();
+                    runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));reply(id,true,obj("done",true));}catch(Exception e){reply(id,false,"Не удалось открыть ссылку");}});
+                }catch(Exception e){reply(id,false,"Недопустимая ссылка");}return;
+            }
             if("updates".equals(command)){runOnUiThread(()->updater.check(true));reply(id,true,obj("done",true));return;}
             final Scope scope;
             try{scope=captureScope();}catch(Exception error){reply(id,false,bridgeError(error));return;}

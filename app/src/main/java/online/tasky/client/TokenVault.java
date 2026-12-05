@@ -171,7 +171,7 @@ final class TokenVault {
         JSONArray summaries = new JSONArray();
         for (JSONObject profile : ordered) {
             JSONObject summary = new JSONObject();
-            for (String key : new String[]{"id", "accountId", "accountName", "userId", "userName", "keyId", "lastUsedAt"}) summary.put(key, profile.opt(key));
+            for (String key : new String[]{"id", "accountId", "accountName", "accountDomain", "userId", "userName", "keyId", "lastUsedAt"}) summary.put(key, profile.opt(key));
             summary.put("avatarDataUrl", profile.opt("avatarDataUrl") == null ? JSONObject.NULL : profile.opt("avatarDataUrl"));
             summaries.put(summary);
         }
@@ -188,6 +188,7 @@ final class TokenVault {
         }
         profile.put("accountId", accountId).put("userId", userId)
             .put("accountName", ProfilePolicy.label(account.opt("name"), 512, "Рабочее пространство #" + accountId))
+            .put("accountDomain", ProfilePolicy.label(account.opt("domain"), 253, ""))
             .put("userName", ProfilePolicy.label(user.opt("name"), 512, "Сотрудник #" + userId))
             .put("keyId", ProfilePolicy.label(apikey.opt("id"), 128, ""));
         updateUser(profile, user, false);

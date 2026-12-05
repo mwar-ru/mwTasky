@@ -309,16 +309,22 @@ with sync_playwright() as pw:
     # An unexpected identity change is never applied to the live UI session.
     old_profile = legacy.evaluate('window.__taskyFixture.activeProfileId()')
     nav(legacy, 'Ещё')
-    legacy.get_by_text('Все методы API', exact=True).click()
-    legacy.get_by_label('Поиск методов').fill('Проверка ключа')
-    legacy.locator('.method-card').click()
+    legacy.get_by_text('Аккаунт', exact=True).click()
+    btn(legacy, 'Проверить подключение').wait_for()
     legacy.evaluate('window.__taskyFixture.changeIdentityOnNextMe({accountId:9999})')
-    btn(legacy, 'Получить').click()
+    btn(legacy, 'Проверить подключение').click()
     legacy.get_by_label('API-ключ', exact=True).wait_for()
     assert legacy.evaluate('window.__taskyFixture.activeProfileId()') is None
     assert next(p for p in profiles(legacy) if p['id'] == old_profile)['accountId'] == 2118
     expect(legacy.locator('.bottom-nav')).to_have_count(0)
     switch(legacy, old_profile, 'Студия Север')
+    # A task URL from another domain must not query that task under the current key.
+    legacy.evaluate("window.__taskyFixture.openLink('https://d4317.tasky.online/tasks/8811')")
+    legacy.get_by_role('heading', name='Задача в другом пространстве', exact=True).wait_for()
+    assert legacy.evaluate("window.__requests.filter(r=>r.operation==='getTask'&&r.url.endsWith('/8811')&&r.accountId===2118).length") == 0
+    legacy.locator('.overlay').get_by_text('Команда Восток', exact=True).click()
+    legacy.get_by_role('heading', name='Провести интервью с клиентами', exact=True).wait_for()
+    expect(legacy.locator('.top-account')).to_have_text('Команда Восток')
     assert not legacy_errors, legacy_errors
     legacy.close()
     browser.close()

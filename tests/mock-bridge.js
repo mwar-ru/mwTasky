@@ -34,6 +34,9 @@ const PROFILE_IDS={primary:'11111111-1111-4111-8111-111111111111',secondary:'222
 const clone=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value));
 function captureData(){return {users,groups,fields,projects,taskList,comments,timer,nextTask,nextProject,nextComment,failTimerRead};}
 function useData(data){({users,groups,fields,projects,taskList,comments,timer,nextTask,nextProject,nextComment,failTimerRead}=data);}
+const fixtureColors=['#2563eb','#d97706','#16a34a'];
+function colorProjects(items){items.forEach((project,i)=>{project.color=fixtureColors[i%3];project.icon=41+i;project.stages?.forEach((stage,j)=>stage.color=fixtureColors[(j+1)%3]);});}
+colorProjects(projects);
 const primaryData=captureData();
 const secondaryData={
  users:[
@@ -55,6 +58,7 @@ const secondaryData={
  comments:[{id:'76f1c0a2b3e4d5f6a7b8c9d0',owner_id:83,text:'Вопросы для интервью готовы.',reactions:{like:[71]},created_at:fixtureDate(-1,'14:00')}],
  timer:null,nextTask:8814,nextProject:703,nextComment:100,failTimerRead:false
 };
+colorProjects(secondaryData.projects);
 const fixtures={
  primary:{id:PROFILE_IDS.primary,me:clone(me),data:primaryData,avatarIndex:0},
  secondary:{id:PROFILE_IDS.secondary,me:{apikey:{id:'4f9a1c02b7e45d18',scopes:[...scopes]},account:{id:4317,domain:'d4317',name:'Команда Восток'},user:{id:71,name:'Мария Волкова',role:'admin',group_id:8}},data:secondaryData,avatarIndex:2},
@@ -82,7 +86,7 @@ function avatarFor(fixture,userId){
 }
 function summaryFor(record){
  const fixture=fixtures[record.fixture],user=fixture.data.users.find(item=>item.id===fixture.me.user.id)||fixture.me.user;
- return {id:record.id,accountId:fixture.me.account.id,accountName:fixture.me.account.name,userId:user.id,userName:user.name,keyId:fixture.me.apikey.id,avatarDataUrl:avatarFor(fixture,user.id),lastUsedAt:record.lastUsedAt};
+ return {id:record.id,accountId:fixture.me.account.id,accountName:fixture.me.account.name,accountDomain:fixture.me.account.domain,userId:user.id,userName:user.name,keyId:fixture.me.apikey.id,avatarDataUrl:avatarFor(fixture,user.id),lastUsedAt:record.lastUsedAt};
 }
 function summaries(){return Object.values(local.profiles).map(record=>clone(record.summary)).sort((a,b)=>b.lastUsedAt-a.lastUsedAt||a.id.localeCompare(b.id));}
 function refreshSummaryPhotos(accountId,userId){for(const record of Object.values(local.profiles)){const f=fixtures[record.fixture];if(f.me.account.id===accountId&&f.me.user.id===userId)record.summary=summaryFor(record);}}
@@ -176,7 +180,7 @@ function listItem(task) {
 function dateBound(value, end) {
  return value && value.length===10 ? value+(end?' 23:59:59':' 00:00:00') : value;
 }
-const linked=()=>({projects:projects.map(({id,name,color})=>({id,name,color})),stages:projects.flatMap(p=>p.stages.map(s=>({...s,project_id:p.id})))});
+const linked=()=>({projects:projects.map(({id,name,color,icon})=>({id,name,color,icon})),stages:projects.flatMap(p=>p.stages.map(s=>({...s,project_id:p.id})))});
 const linkedTask=t=>({projects:linked().projects,stages:Object.fromEntries(projects.map(p=>[p.id,p.stages])),subtasks:(t.subtasks||[]).map(id=>taskList.find(t=>t.id===id)).filter(Boolean)});
 const response=(data,status=200)=>({status,text:JSON.stringify(data),ms:15});
 function execute(p){window.__requests.push({...p,profileId:contextProfileId,accountId:me.account.id});const scope=window.TaskyAPI?.operations?.[p.operation]?.scope;if(scope&&!me.apikey.scopes.includes(scope))return response({error:{code:'forbidden',message:'Недостаточно прав ключа'}},403);if(p.operation==='addComment'&&failCommentWrite){failCommentWrite=false;return response({error:{code:'unavailable',message:'Не удалось отправить комментарий. Попробуйте ещё раз.'}},503);}const u=new URL(p.url),id=p.operation||'getMe',taskId=Number(u.pathname.split('/')[3]),t=taskList.find(t=>t.id===taskId);const body=p.body?.text?JSON.parse(p.body.text):{};
@@ -319,12 +323,17 @@ function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  }
  case 'pick':{const selected=[{id:'file-1',name:p.photo?'фото.png':'тест.pdf',mime:p.photo?'image/png':'application/pdf',size:17000}];if(p.multiple)selected.push({id:'file-2',name:'данные.txt',mime:'text/plain',size:12});return selected;}
  case 'updates':window.__updateChecks=(window.__updateChecks||0)+1;return {done:true};
- case 'release':case 'copy':return {done:true};
+ case 'copy':window.__lastCopiedText=p.text;return {done:true};
+ case 'takeTaskLink':{const url=window.__pendingTaskLink||null;window.__pendingTaskLink=null;return {url};}
+ case 'openWeb':window.__lastOpenedWeb=p.url;return {done:true};
+ case 'linkSettings':window.__linkSettingsOpened=true;return {done:true};
+ case 'release':return {done:true};
  default:throw Error('Unknown '+command);
  }
 }
 window.__taskyFixture={
  profileIds:clone(PROFILE_IDS),
+ openLink(url){window.__pendingTaskLink=url;window.taskyLinkAvailable?.();},
  seedProfiles(options={}){importLocalState({});saveProfile('secondary');if(options.includeReadonly)saveProfile('readonly');saveProfile('primary');return profileSnapshot();},
  seedLegacy(options={}){
   const fixture=options.fixture||'primary';if(!fixtures[fixture])throw Error('Unknown legacy fixture');

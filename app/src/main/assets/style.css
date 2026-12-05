@@ -544,3 +544,55 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Compact task list: the metadata and timer share one wrapping row. */
+.task-row { grid-template-columns:44px minmax(0,1fr) 44px; grid-template-rows:auto auto; align-items:start; min-height:0; padding-block:2px 6px; }
+.task-row > .task-row-main { grid-column:2; grid-row:1; }
+.task-row > .task-row-menu { grid-column:3; grid-row:1; }
+.task-row-main.task-card { min-height:44px; padding:7px 2px 4px; justify-content:center; gap:0; }
+.task-row-meta { grid-column:2 / -1; grid-row:2; display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; min-width:0; padding-right:4px; }
+.task-row-meta .task-subline { flex:1 1 110px; align-items:center; gap:4px 8px; min-width:0; }
+.task-row-meta .task-row-timer { flex:0 0 auto; margin:0 0 0 auto; min-height:0; padding:0; gap:5px; }
+.task-row-meta .task-row-timer.has-control { min-height:44px; }
+.task-row-meta .task-time.timer-digits { font-size:12px; font-variant-numeric:tabular-nums; }
+.task-timer-action,.timer-dock-action,.timer-icon-action { min-width:44px; width:44px; height:44px; min-height:44px; padding:0; flex:none; }
+.task-timer-action .icon-svg,.timer-dock-action .icon-svg,.timer-icon-action .icon-svg { width:20px; height:20px; }
+.task-inline-timer { flex:0 1 auto; margin-left:auto; padding-top:0; gap:6px; }
+.task-inline-timer > button { margin-left:0; }
+.task-project { display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px; background:var(--surface2); color:var(--text); padding:2px 5px; min-width:0; }
+.task-project > span { min-width:0; overflow-wrap:anywhere; }
+.task-stage,.stage-label { display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.task-stage { color:var(--muted); font-size:.95em; }
+.color-dot { width:12px; height:12px; flex:none; }
+.project-icon .icon-svg { width:24px; height:24px; }
+.project-icon-small { width:16px; height:16px; border-radius:3px; background:transparent; }
+.project-icon-small .icon-svg { width:15px; height:15px; }
+.task-subline .project-icon-small .icon-svg { width:15px; height:15px; }
+.project-banner > .row h2 { min-width:0; flex:1; overflow-wrap:anywhere; }
+.project-banner p:empty,.project-card p:empty,.card p:empty,.page-footer:empty,.page-footer p:empty { display:none; }
+.linked-row > .grow,.detail-row > strong,.task-title-row > .grow { min-width:0; overflow-wrap:anywhere; }
+.plain-description { white-space:pre-wrap; overflow-wrap:anywhere; }
+.markdown { overflow-wrap:anywhere; line-height:1.55; }
+.markdown p,.markdown ul,.markdown ol,.markdown blockquote,.markdown pre,.markdown h3,.markdown h4,.markdown h5,.markdown h6 { margin:0 0 8px; }
+.markdown > :last-child { margin-bottom:0; }
+.markdown ul,.markdown ol { padding-inline-start:22px; }
+.markdown li + li { margin-top:3px; }
+.markdown blockquote { border-inline-start:3px solid var(--line); padding-inline-start:10px; color:var(--muted); }
+.markdown pre { padding:9px; border-radius:5px; background:var(--surface2); white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; }
+.markdown pre code { padding:0; background:none; }
+.markdown hr { border:0; border-top:1px solid var(--line); margin:10px 0; }
+.markdown a { color:var(--accent-ink); text-decoration:underline; }
+.md-check { margin-right:5px; }
+.markdown-editor { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.format-toolbar { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+.format-button { min-width:44px; min-height:44px; padding:6px 9px; background:var(--surface2); color:var(--text); border-radius:5px; font-weight:600; }
+.format-button[aria-pressed=true] { color:var(--accent-ink); background:var(--tint); }
+.markdown-preview { border:1px solid var(--line); padding:10px; border-radius:6px; min-width:0; }
+.picker-selected { padding:8px; color:var(--muted); overflow-wrap:anywhere; }
+@media (min-width:650px) {
+  .task-row { grid-template-columns:44px minmax(0,1fr) 44px; }
+  .task-row > .task-row-menu { grid-column:3; }
+}
+
+.format-insert { display:flex; flex-direction:column; gap:6px; min-width:0; border:1px solid var(--line); padding:8px; border-radius:6px; }
+.format-insert.hidden { display:none; }
