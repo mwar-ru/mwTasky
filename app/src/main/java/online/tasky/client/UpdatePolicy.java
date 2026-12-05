@@ -18,6 +18,15 @@ final class UpdatePolicy {
     static boolean validMetadata(int schema, String appId, String expectedId, long code, String tag, String version, String apk, long size, String hash, String cert, String currentCert) {
         return schema == 1 && expectedId.equals(appId) && code > 0 && validVersion(tag,version) && "mwTaskyAndroid.apk".equals(apk) && size > 0 && size <= MAX_APK && digest(hash) && sameDigest(cert,currentCert);
     }
+    /** Treat GitHub release notes as plain text, never executable HTML. */
+    static String releaseNotes(String notes) {
+        if (notes == null || notes.trim().isEmpty()) return "В описании релиза нет списка изменений.";
+        return notes.replace("\r\n", "\n").replace('\r', '\n').trim();
+    }
+    static String noUpdateMessage(String installed, String latest, String notes) {
+        return "Установлена версия: " + installed + "\nПоследний стабильный релиз: " + latest
+            + "\n\nЧто нового\n\n" + releaseNotes(notes);
+    }
     static boolean newer(long installed, long candidate) { return candidate > installed; }
     static boolean validArchive(String expectedId, String actualId, long expectedCode, long actualCode, long installed, String installedCert, String archiveCert) {
         return expectedId.equals(actualId) && expectedCode == actualCode && newer(installed,actualCode) && sameDigest(installedCert,archiveCert);

@@ -1,6 +1,11 @@
 /* Fake Tasky contract server for GitHub Actions checks and the isolated demo. No live network. */
 (() => {
 const S=window.TaskySpec||null;
+// Synthetic vectors for renderer tests and demo only; these are not Tasky's icon mappings.
+if(window.createTaskyProjectIconRenderer){window.TaskyProjectIcons=window.createTaskyProjectIconRenderer({
+ 41:{viewBox:[0,0,24,24],paths:[{d:'M3 4H21V17H3ZM7 20H17V22H7Z'}]},
+ 42:{viewBox:[0,0,24,24],paths:[{d:'M7 2H17Q19 2 19 4V20Q19 22 17 22H7Q5 22 5 20V4Q5 2 7 2ZM7 5V18H17V5Z'}]}
+});}
 const scopes=['account:read','users:pii','users:write','tasks:read','tasks:write','tasks:delete','comments:read','comments:write','comments:delete','projects:read','projects:write','notifications:read','reports:read'];
 let me={apikey:{id:'3f9a1c02b7e45d18',scopes},account:{id:2118,domain:'d2118',name:'Студия Север'},user:{id:10,name:'Иван Петров',role:'admin',group_id:3}};
 let users=[{id:10,name:'Иван Петров',role:'admin',group_id:3,position:'Руководитель',login:'ivan@example.test',photo:'https://example.test/ivan.png?v=1'},{id:17,name:'Анна Смирнова',role:'user',group_id:3,position:'Дизайнер',login:'anna@example.test',photo:'https://example.test/a.jpg'},{id:22,name:'Максим Орлов',role:'user',position:'Разработчик',group_id:4}];

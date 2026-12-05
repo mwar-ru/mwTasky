@@ -74,10 +74,10 @@ final class AppUpdater {
                 String root="https://github.com/"+REPO+"/releases/download/"+tag+"/";
                 JSONObject apkAsset=asset(release,APK);asset(release,META);
                 JSONObject meta=json(root+META,32768,"application/octet-stream");
-                Candidate next=new Candidate(tag,root+APK,meta,release.optString("body",""));
+                Candidate next=new Candidate(tag,root+APK,meta,release.isNull("body")?"":release.optString("body",""));
                 if(!UpdatePolicy.validMetadata(meta.getInt("schemaVersion"),meta.getString("applicationId"),activity.getPackageName(),next.code,tag,next.version,meta.getString("apk"),next.size,next.sha,meta.getString("signingCertificateSha256"),cert)||!tag.equals(meta.getString("tag"))||apkAsset.getLong("size")!=next.size)throw new IOException("Метаданные релиза или сертификат не совпадают.");
                 if(!UpdatePolicy.newer(versionCode(installed),next.code)){
-                    ui(()->{busy=false;if(manual)alert("Обновлений нет","Установлена версия "+installed.versionName+".");});return;
+                    ui(()->{busy=false;if(manual)alert("Обновлений нет",UpdatePolicy.noUpdateMessage(installed.versionName,next.version,next.notes));});return;
                 }
                 ui(()->{busy=false;if(visible())offer(installed.versionName,next);});
             }catch(Exception e){
@@ -91,11 +91,11 @@ final class AppUpdater {
     }
     private static final class Candidate{
         final long code,size;final String version,sha,url,notes;
-        Candidate(String tag,String url,JSONObject meta,String notes)throws JSONException{this.url=url;code=meta.getLong("versionCode");size=meta.getLong("size");version=meta.getString("versionName");sha=meta.getString("sha256");this.notes=notes.length()>1600?notes.substring(0,1600)+"…":notes;}
+        Candidate(String tag,String url,JSONObject meta,String notes)throws JSONException{this.url=url;code=meta.getLong("versionCode");size=meta.getLong("size");version=meta.getString("versionName");sha=meta.getString("sha256");this.notes=notes;}
     }
     private void offer(String current,Candidate c){
         prompt=new AlertDialog.Builder(activity).setTitle("Доступно обновление")
-            .setMessage("Установлена: "+current+"\nНовая версия: "+c.version+"\nРазмер: "+String.format(java.util.Locale.ROOT,"%.1f МБ",c.size/1048576.0)+"\n\n"+(c.notes.isEmpty()?"Подписанный релиз GitHub.":c.notes))
+            .setMessage("Установлена: "+current+"\nНовая версия: "+c.version+"\nРазмер: "+String.format(java.util.Locale.ROOT,"%.1f МБ",c.size/1048576.0)+"\n\n"+UpdatePolicy.releaseNotes(c.notes))
             .setNegativeButton("Позже",null).setPositiveButton("Скачать и установить",(d,w)->download(c)).show();
     }
     private void download(Candidate next){

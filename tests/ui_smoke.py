@@ -39,7 +39,7 @@ with sync_playwright() as pw:
         '<style>' + (assets / 'style.css').read_text() + '</style>',
     )
     page.set_content(html)
-    for path in [assets / 'spec.js', assets / 'api.js', ROOT / 'tests/mock-bridge.js', assets / 'avatars.js', assets / 'ui-state.js', assets / 'app.js']:
+    for path in [assets / 'spec.js', assets / 'project-icons.js', assets / 'api.js', ROOT / 'tests/mock-bridge.js', assets / 'avatars.js', assets / 'ui-state.js', assets / 'app.js']:
         page.add_script_tag(content=path.read_text())
 
     def button(name):
@@ -106,7 +106,14 @@ with sync_playwright() as pw:
     avatar_loaded(page.locator('.tasks-list'), 10)
     assert_no_horizontal_overflow()
     snapshot('tasks')
-    expect(page.locator('.task-row[data-task-row-id="5513"] .project-icon[data-project-icon="41"]').first).to_be_visible()
+    known_icon=page.locator('.task-row[data-task-row-id="5513"] .project-icon[data-project-icon="41"]').first
+    expect(known_icon).to_be_visible()
+    expect(known_icon).to_have_attribute('data-icon-source','catalogue')
+    expect(known_icon.locator('path').first).to_have_attribute('fill','#2563eb')
+    assert page.evaluate('window.TaskyProjectIcons.render(43,"#16a34a") === null')
+    assert page.evaluate('window.TaskyProjectIcons.render(-1,"#16a34a") === null')
+    assert page.evaluate('window.createTaskyProjectIconRenderer({41:{viewBox:[0,0,24,24],paths:[{d:"<script>"}]}}).render(41,"#2563eb") === null')
+    assert page.evaluate('window.createTaskyProjectIconRenderer().render(41,"#2563eb") === null')
     expect(page.locator('.task-row[data-task-row-id="5513"] .color-dot circle').first).to_have_attribute('fill', '#d97706')
     button('Действия с задачей #5513').click()
     button('Копировать ссылку').click()
@@ -427,7 +434,7 @@ with sync_playwright() as pw:
     restored_errors = []
     restored.on('pageerror', lambda error: restored_errors.append(str(error)))
     restored.set_content(html)
-    for path in [assets/'spec.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'ui-state.js']:
+    for path in [assets/'spec.js',assets/'project-icons.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'ui-state.js']:
         code = path.read_text()
         restored.add_script_tag(content=code)
     restored.evaluate('window.__taskyFixture.seedProfiles(); window.__taskyFixture.setHistory(5513)')
