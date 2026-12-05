@@ -138,3 +138,18 @@ test('draft capacity never silently evicts an existing draft', async () => {
         assert.ok(h.prefs.status().error);
     } finally { h.prefs.reset(); }
 });
+
+
+test('recent completed period defaults to 24h and belongs to each connection', async () => {
+    const h=harness();
+    try {
+        const a=await h.prefs.activate('profile-a');
+        assert.equal(a.recentDoneHours,24);
+        a.recentDoneHours=0;h.prefs.save(a);assert.equal(await h.prefs.flush(),true);
+        h.setActive('profile-b');const b=await h.prefs.activate('profile-b');assert.equal(b.recentDoneHours,24);
+        b.recentDoneHours=168;h.prefs.save(b);assert.equal(await h.prefs.flush(),true);
+        h.setActive('profile-a');assert.equal((await h.prefs.activate('profile-a')).recentDoneHours,0);
+        for(const v of [-1,169,1.5,'24',null])assert.equal(h.prefs.normalize({recentDoneHours:v}).recentDoneHours,24);
+        assert.equal(h.stored.get('profile-b').recentDoneHours,168);
+    } finally { h.prefs.reset(); }
+});

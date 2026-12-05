@@ -25,6 +25,7 @@ taskList[3].complete_at=fixtureDate(7);
 projects.push({id:303,name:'Внутренние задачи',prev:'Работа команды и документы',open_tasks:2,fav:0,stages:[{id:1220,name:'Задачи',sort:0},{id:1221,name:'В работе',sort:1},{id:1222,name:'Готово',sort:2}]});
 taskList.push(
  {id:5517,title:'Передать материалы клиенту',state:'done',resp_id:10,created_by:17,projects:[{project_id:303,stage_id:1222}],complete_at:fixtureDate(-2),closed_at:fixtureDate(-2,'16:30'),body_markdown:'Материалы переданы, получение подтверждено.',subtasks:[],files:{},comments:0,work_time:2400,coworkers:[],cfields:{}},
+ {id:5520,title:'Проверить отправленные документы',state:'done',resp_id:10,created_by:17,projects:[{project_id:303,stage_id:1222}],closed_at:new Date(Date.now()-3600000-new Date().getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' '),subtasks:[],files:{},comments:0,work_time:900,coworkers:[],cfields:{}},
  {id:5518,title:'Вернуться к плану следующего месяца',state:'deferred',resp_id:10,created_by:10,projects:[{project_id:303,stage_id:1220}],complete_at:fixtureDate(14),delay_at:fixtureDate(5,'09:00'),body_markdown:'Обсудить план после завершения текущего этапа.',subtasks:[],files:{},comments:0,work_time:0,coworkers:[],cfields:{}},
  {id:5519,title:'Согласовать доступы к рабочему пространству',state:'open',resp_id:17,created_by:10,projects:[{project_id:303,stage_id:1221}],complete_at:fixtureDate(-1,'17:00'),body_markdown:'Уточнить состав участников и доступы.',subtasks:[],files:{},comments:0,work_time:600,coworkers:[],cfields:{}}
 );
@@ -139,7 +140,7 @@ function sanitizeState(value){
  function fields(value){const source=object(value),result={};if(Object.keys(source).length>20)fail();for(const [key,entry]of Object.entries(source)){if(!/^[a-f0-9]{24}$/.test(key))fail();result[key]=Array.isArray(entry)?array(entry,100,scalar):scalar(entry);}return result;}
  function filters(value,project){const source=object(value),result={};if(project){if(own(source,'id'))result.id=integer(source.id);if(own(source,'favorite'))result.favorite=choice(source.favorite,[0,1]);if(own(source,'users[]'))result['users[]']=idArray(source['users[]']);}else{for(const key of ['id[]','resp_id[]','created_by[]','projects[]'])if(own(source,key))result[key]=idArray(source[key]);if(own(source,'state[]'))result['state[]']=stateArray(source['state[]']);for(const key of dates)if(own(source,key))result[key]=string(source[key],32);if(own(source,'cfields'))result.cfields=fields(source.cfields);}if(own(source,'sort'))result.sort=readSort(source.sort,project);return result;}
  object(value);if(new TextEncoder().encode(JSON.stringify(value)).length>256*1024)throw Error('Настройки превышают 256 КиБ');
- const out={};if(own(value,'version'))out.version=choice(value.version,[1]);
+ const out={};if(own(value,'version'))out.version=choice(value.version,[1]);if(own(value,'recentDoneHours')){const hours=integer(value.recentDoneHours,0);if(hours>168)fail();out.recentDoneHours=hours;}
  if(own(value,'tasks')){const source=object(value.tasks),result={};if(own(source,'mine')){if(typeof source.mine!=='boolean')fail();result.mine=source.mine;}if(own(source,'preset'))result.preset=choice(source.preset,['all','mine_active','overdue','review','done','deferred','custom']);if(own(source,'query'))result.query=string(source.query,200);if(own(source,'filters'))result.filters=filters(source.filters,false);out.tasks=result;}
  if(own(value,'projects')){const source=object(value.projects),result={};if(own(source,'query'))result.query=string(source.query,200);if(own(source,'filters'))result.filters=filters(source.filters,true);out.projects=result;}
  if(own(value,'reports')){const r=object(value.reports),q=object(r.query||{}),next={};if(own(q,'group_id[]'))next['group_id[]']=idArray(q['group_id[]']);if(own(q,'state[]'))next['state[]']=stateArray(q['state[]']);for(const key of ['created_from','created_to','closed_from','closed_to'])if(own(q,key))next[key]=string(q[key],25);out.reports={preset:choice(r.preset,['department','previous','current','custom']),query:next};}
@@ -207,13 +208,14 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
    }
    return true;
   });
+  if(u.searchParams.get('sort[closed_at]')==='desc')items.sort((a,b)=>String(b.closed_at||'').localeCompare(String(a.closed_at||'')));
   const cursor=u.searchParams.get('cursor'),offset=search?Number(u.searchParams.get('offset')||0):cursor?(Number(cursor.replace('page',''))-1)*2:0;
   const size=search?Math.min(20,Number(u.searchParams.get('limit')||20)):u.searchParams.getAll('id[]').length?Math.min(100,Number(u.searchParams.get('limit')||30)):Math.min(2,Number(u.searchParams.get('limit')||2));
   return response({total:search?items.length:Math.max(0,items.length-offset),tasks:items.slice(offset,offset+size).map(listItem),linked:linked(),next_cursor:!search&&offset+size<items.length?'page'+(Math.floor((offset+size)/2)+1):null});
  }
  case 'getTask':return t?response({task:t,access:3.5,linked:linkedTask(t)}):response({error:{code:'not_found',message:'Не найдено'}},404);
  case 'createTask':case 'createSubtask':{const nt={id:nextTask++,title:body.title,body_markdown:body.body||'',state:'open',resp_id:body.resp_id||null,created_by:me.user.id,complete_at:body.complete_at||null,coworkers:body.coworkers||[],projects:(body.projects||[]).map(id=>({project_id:id,stage_id:projects.find(p=>p.id===id)?.stages[0].id})),parent_id:id==='createSubtask'?taskId:body.parent_id,comments:0,subtasks:[],files:{},cfields:body.cfields||{},work_time:0};taskList.push(nt);if(id==='createSubtask'&&t)t.subtasks.push(nt.id);return response({task:nt},201);}
- case 'updateTask':Object.assign(t,body);if(body.body!==undefined)t.body_markdown=body.body;return response({task:t,changed:Object.keys(body)});
+ case 'updateTask':{const before=t.state;Object.assign(t,body);if(body.body!==undefined)t.body_markdown=body.body;if(body.state&&body.state!==before){t.closed_at=body.state==='done'?new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' '):null;if(body.state==='done')pauseFixtureTask(t);}return response({task:t,changed:Object.keys(body)});}
  case 'deleteTask':taskList=taskList.filter(t=>t.id!==taskId);return response({task_id:taskId,deleted:true});
  case 'getActiveTimer':
   if(failTimerRead){failTimerRead=false;throw Error('Fixture connection unavailable');}
@@ -382,6 +384,7 @@ window.__taskyFixture={
  remotePause(profileId=local.activeProfileId){return activeFixture(()=>{if(timer){const task=taskList.find(item=>item.id===timer.task_id);if(task)pauseFixtureTask(task);}},profileId);},
  elapse(seconds,profileId=local.activeProfileId){return activeFixture(()=>{if(timer){const task=taskList.find(item=>item.id===timer.task_id);if(task)task.start_stamp-=seconds;}},profileId);},
  failNextTimerRead(profileId=local.activeProfileId){return activeFixture(()=>{failTimerRead=true;},profileId);},
+ remoteState(id,state,closedAt=null,profileId=local.activeProfileId){return activeFixture(()=>{const t=taskList.find(item=>item.id===Number(id));if(!t)throw Error('Unknown fixture task');t.state=state;t.closed_at=state==='done'?(closedAt||new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' ')):null;if(state==='done')pauseFixtureTask(t);},profileId);},
  setResponsible(id,userId,profileId=local.activeProfileId){return activeFixture(()=>{const task=taskList.find(item=>item.id===Number(id));if(task){if(task.resp_id!==userId)pauseFixtureTask(task);task.resp_id=userId;}},profileId);},
  deleteTask(id,profileId=local.activeProfileId){return activeFixture(()=>{taskList=taskList.filter(item=>item.id!==Number(id));},profileId);},
  history(profileId=local.activeProfileId){return profileRecord(profileId)?local.timerHistory[profileId]??null:null;},

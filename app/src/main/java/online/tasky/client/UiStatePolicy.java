@@ -15,6 +15,10 @@ final class UiStatePolicy {
             if (ProfilePolicy.integer(source.get("version"), true) != 1) throw invalid();
             out.put("version", 1);
         }
+        if(source.containsKey("recentDoneHours")){
+            long hours=ProfilePolicy.integer(source.get("recentDoneHours"),false);
+            if(hours>168)throw invalid();out.put("recentDoneHours",hours);
+        }
         if (source.containsKey("tasks")) out.put("tasks", tasks(object(source.get("tasks"))));
         if (source.containsKey("projects")) out.put("projects", projects(object(source.get("projects"))));
         if (source.containsKey("notifications")) out.put("notifications", notifications(object(source.get("notifications"))));

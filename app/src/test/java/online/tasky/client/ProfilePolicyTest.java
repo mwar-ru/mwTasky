@@ -74,6 +74,14 @@ public class ProfilePolicyTest {
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("tasks", map("filters", map("state[]", list("closed"))))));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("version", 2)));
     }
+    @Test public void recentDoneHoursAcceptsOnlyTheSupportedRange() {
+        for (int hours : new int[]{0, 1, 24, 168}) {
+            assertEquals((long) hours, UiStatePolicy.sanitize(map("recentDoneHours", hours)).get("recentDoneHours"));
+        }
+        for (Object invalid : new Object[]{-1, 169, 1.5, "24", null}) {
+            assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("recentDoneHours", invalid)));
+        }
+    }
     @Test public void customFiltersRemainBoundedAndDatesKeepTheirCalendarValues() {
         String field = "65a1f0c2e4b0a1b2c3d4e5f7";
         Map<String, Object> source = map("tasks", map("filters", map(
