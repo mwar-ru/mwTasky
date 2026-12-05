@@ -41,7 +41,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test API operations and saved state ordering
-        run: node --test tests/contract.test.js tests/preferences.test.js
+        run: node --test tests/contract.test.js tests/preferences.test.js tests/reports.test.js
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'

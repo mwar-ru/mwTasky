@@ -32,11 +32,13 @@ const taskPresets = [
     ['done', 'Выполненные'],
     ['deferred', 'Отложенные']
 ];
+let dockWrite=Promise.resolve();
+let importedIcons={},dockCollapsed=null, previewCache=new Map(), foreground=true, refreshRunning=false, refreshBackoffUntil=0;
 let projectDirectoryPending = null, projectDirectoryIds = null;
 let projectDirectoryLoadedAt = 0, projectDirectoryRevision = -1;
 let reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
 function native(command, parameters = {}) {
-    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'release', 'logout', 'copy'];
+    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock'];
     const payload = scoped.includes(command) && activeProfileId ? {...parameters, expectedProfileId:activeProfileId} : parameters;
     return new Promise((resolve, reject) => {
         if (!window.TaskyNative) { reject(Error('Запустите Tasky Client на Android.')); return; }
@@ -50,7 +52,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 function toast(text){const node=document.getElementById('toast');node.textContent=String(text);node.classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>node.classList.remove('visible'),3500);}
 function errText(e){return e?.message||String(e);}
@@ -137,7 +139,8 @@ function clearSession() {
     timerSyncError = '';
     timerStorageError = '';
     timerLastNotice = '';
-    app.classList.remove('has-timer-dock');
+    dockCollapsed=null;importedIcons={};previewCache.clear();refreshBackoffUntil=0;
+    app.classList.remove('has-timer-dock','dock-collapsed');
     projectDirectoryPending = null;
     projectDirectoryIds = null;
     projectDirectoryLoadedAt = 0;
@@ -197,7 +200,7 @@ function profileList() {
             'data-profile-action':'switch', 'data-profile-current':String(current), disabled:profileBusy || current
         });
         return h('div', {class:'profile-item' + (current ? ' is-current' : ''), 'data-profile-id':profile.id}, main,
-            div('profile-actions', b('Удалить', () => removeProfile(profile), 'profile-remove danger-text', {
+            div('profile-actions', b('Показать ключ',()=>native('profiles',{action:'reveal',id:profile.id}).catch(showProfileError),'quiet',{'data-profile-action':'reveal',disabled:profileBusy}), b('Удалить', () => removeProfile(profile), 'profile-remove danger-text', {
                 'aria-label':'Удалить подключение: ' + profileDescription(profile),
                 'data-profile-action':'remove', disabled:profileBusy
             })));
@@ -226,7 +229,7 @@ function endProfileTransition(id) {
     if (id !== profileTransitionId) return;
     profileBusy = false;
     updateProfileButtons();
-    presentTaskLink();
+    presentTaskLink();receiveNotificationInbox();
 }
 async function prepareConnectionChange() {
     if (activeDraftSaver) activeDraftSaver();
@@ -382,6 +385,7 @@ async function startSession(data, profileId) {
         preferences = await P.activate(activeProfileId);
         if (epoch !== session) return;
         applyPreferences();
+        try{const [dock,icons]=await Promise.all([native('timerDock',{action:'read'}),native('projectIconImport',{action:'read'})]);if(epoch===session){dockCollapsed=dock.collapsed||null;importedIcons=icons.catalogue||{};}}catch{}
     } catch (error) {
         if (epoch !== session) return;
         preferenceLoadError = 'Не удалось восстановить настройки: ' + errText(error);
@@ -392,7 +396,7 @@ async function startSession(data, profileId) {
     loadTimer();
     refreshProfiles().catch(() => {});
     presentTaskLink();
-    receiveTaskLink();
+    receiveTaskLink();receiveNotificationInbox();
     if (can('account:read')) call('listUsers').then(refreshProfileThumbnail).catch(() => {});
 }
 async function refreshProfileThumbnail() {
@@ -496,7 +500,7 @@ function normalizedRoute(name, args) {
 }
 function viewKey(value = route) {
     const settings = value.name === 'tasks' ? taskFilters : value.name === 'projects' ? projectFilters :
-        value.name === 'notifications' ? notificationFilters : null;
+        value.name === 'notifications' ? notificationFilters : value.name==='reports'?preferences.reports:null;
     return JSON.stringify([value.name, value.id ?? null, value.mode ?? null, value.stageId ?? null,
         value.states || [], value.query || null, settings]);
 }
@@ -563,7 +567,7 @@ function back() {
 window.taskyBack=back;
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
 function nav(){return h('nav',{class:'bottom-nav','aria-label':'Разделы'},[['tasks','Задачи','tasks:read'],['projects','Проекты','projects:read'],['notifications','Лента','notifications:read'],['more','Ещё',null]].filter(x=>can(x[2])).map(([k,t])=>b([ico(k),h('span',{text:t})],()=>tab(k),'nav-btn '+(rootTab()===k?'active':''),{'aria-current':rootTab()===k?'page':undefined})));}
-const titles={tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Ещё',connections:'Подключения',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
+const titles={deviceFeed:'Уведомления устройства',tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Ещё',connections:'Подключения',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
 function header(){return div('topbar',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark','✓'),div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'})),b(ico('refresh'),()=>{cache.clear();draw();loadTimer(true);},'icon-btn',{'aria-label':'Обновить'}));}
 function screenError(host,e,retry){replace(host,div('error',errText(e)),b('Повторить',retry,'secondary full'));if(e.status===401)add(host,b('Подключения',()=>go('connections'),'quiet full'));if(e.data?.task_id&&can('tasks:read'))add(host,b('Открыть задачу #'+e.data.task_id,()=>go('task',{id:e.data.task_id}),'secondary full'));}
 function draw(options = {}) {
@@ -588,7 +592,7 @@ function draw(options = {}) {
         return;
     }
     const main = div('content');
-    view = {id:++nextViewId, key, node:main, route:{...route}, session, valid:true, scroll:0};
+    view = {id:++nextViewId, key, node:main, route:{...route}, session, valid:true, scroll:0, refreshers:[], watches:[]};
     currentView = view;
     replace(app, header(), main, nav());
     refreshTimerDock();
@@ -597,7 +601,7 @@ function draw(options = {}) {
         tasks:tasksScreen, projects:projectsScreen, notifications:notificationsScreen, more:moreScreen,
         connections:connectionsScreen, task:taskScreen, board:boardScreen, people:peopleScreen,
         account:accountScreen, custom:customScreen, reports:reportScreen, reportProject:reportScreen,
-        timer:timerScreen
+        timer:timerScreen,deviceFeed:deviceFeedScreen
     }[route.name];
     if (handler) {
         try { Promise.resolve(handler(main, alive, route)).catch(error => { if (alive()) screenError(main, error, draw); }); }
@@ -728,28 +732,67 @@ function openTaskLinkForm(){form('Открыть ссылку на задачу'
 function safeWebLink(value){try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)&&u.hostname&&!u.username&&!u.password?u.href:null;}catch{return null;}}
 function openMarkdownLink(value){const url=safeWebLink(value);if(!url)return;if(parseTaskLink(url)){queueTaskLink(url);return;}native('openWeb',{url}).catch(e=>toast(errText(e)));}
 // Markdown is rendered with DOM nodes, not HTML; remote images and unsafe schemes are not loaded.
-function mdInline(text,links=true,depth=0){
+function fileIsImage(file){return /^image\/(jpeg|png|gif|webp)$/i.test(file?.mime||'')||/\.(png|jpe?g|gif|webp)$/i.test(file?.name||'');}
+function attachmentFor(task,url,title){
+    if(!task||!url)return null;
+    const entries=Object.entries(task.files||{}).map(([id,f])=>({...f,id:Number(f.id??id)}));
+    let u;try{u=new URL(url,'https://api.tasky.online');}catch{return null;}
+    if(u.protocol!=='https:'||u.username||u.password)return null;const trusted=u.hostname==='tasky.online'||u.hostname.endsWith('.tasky.online');
+    const api=/^\/v2\/tasks\/(\d+)\/files\/(\d+)$/.exec(u.pathname);
+    if(api&&u.hostname==='api.tasky.online'&&Number(api[1])===Number(task.id))return entries.find(f=>f.id===Number(api[2]))||null;
+    let path;try{path=decodeURIComponent(u.pathname);}catch{return null;}
+    const segments=path.split('/').filter(Boolean);
+    const matches=entries.filter(f=>f.remote_hash&&segments.includes(String(f.remote_hash))||f.remote_id&&segments.includes(String(f.remote_id))||trusted&&f.cdn_id&&segments.includes(String(f.cdn_id)));
+    if(matches.length===1)return matches[0];
+    const names=entries.filter(f=>f.name&&(f.name===segments[segments.length-1]||trusted&&f.name===title));return names.length===1?names[0]:null;
+}
+function previewRequest(task,file,url,thumbnail){return file?{task_id:task.id,file_id:file.id,thumbnail}:{url,thumbnail};}
+function previewData(task,file,url,thumbnail){
+    const params=previewRequest(task,file,url,thumbnail),key=JSON.stringify(params),epoch=session;
+    if(thumbnail&&previewCache.has(key))return previewCache.get(key);
+    const request=native('previewImage',params).then(r=>{if(epoch!==session||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(r?.data_url||''))throw Error('Изображение недоступно');return r.data_url;});
+    if(thumbnail){if(previewCache.size>=24)previewCache.delete(previewCache.keys().next().value);previewCache.set(key,request);request.catch(()=>previewCache.delete(key));}return request;
+}
+function imageViewer(task,file,url,title){
+    const epoch=session,body=div('image-viewer',busyBox()),zoom=h('input',{type:'range',min:100,max:300,value:100,step:25,'aria-label':'Масштаб изображения'}),tools=row(label('Масштаб'),zoom);
+    const sheet=modal(title||'Изображение',stack(body,tools,file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary full'):b('Открыть в браузере',()=>openMarkdownLink(url),'secondary full')));
+    if(!sheet)return;sheet.classList.add('image-sheet');
+    previewData(task,file,url,false).then(src=>{if(epoch!==session||!sheet.isConnected)return;const img=h('img',{src,alt:title||'Изображение'});replace(body,img);zoom.addEventListener('input',()=>{img.style.width=zoom.value+'%';img.style.maxWidth='none';});}).catch(e=>{if(sheet.isConnected)replace(body,info('Не удалось показать изображение: '+errText(e)));});
+}
+function imageTile(task,file,url,title){
+    const preview=div('attachment-preview',ico('image'),h('span',{text:'Изображение'}));
+    const tile=b([preview,h('span',{class:'attachment-name',text:title||file?.name||'Изображение'})],()=>imageViewer(task,file,url,title),'attachment-image',{'aria-label':'Просмотр '+(title||file?.name||'изображения')});
+    const epoch=session;previewData(task,file,url,true).then(src=>{if(epoch===session)replace(preview,h('img',{src,alt:title||'Изображение',loading:'lazy'}));}).catch(()=>{if(epoch===session)replace(preview,ico('image'),h('span',{text:'Нажмите для просмотра'}));});return tile;
+}
+function fileTile(task,file){const ext=(file.name||'').split('.').pop().toUpperCase().slice(0,5);return b([h('span',{class:'file-type'},ico('file'),h('small',{text:ext||'ФАЙЛ'})),div('grow',h('strong',{text:file.name||'Вложение'}),p(file.size? (file.size/1048576).toFixed(2)+' МБ':'Скачать файл','muted'))],()=>downloadFile(task.id,file),'attachment-file',{'aria-label':'Скачать '+(file.name||'файл')});}
+function mdInline(text,links=true,depth=0,task=null){
     const out=document.createDocumentFragment();if(depth>6){out.append(String(text));return out;}
-    const pattern=/(`[^`\n]+`|!?\[[^\]\n]+\]\([^)\n]+\)|\*\*\*[^*\n]+\*\*\*|\*\*[^\n]+?\*\*|__[^\n]+?__|~~[^\n]+?~~|\*[^*\n]+\*|_[^_\n]+_|https?:\/\/[^\s<>]+)/g;
+    const pattern=/(`[^`\n]+`|!?\[[^\]\n]*\]\([^)\n]+\)|\*\*\*[^*\n]+\*\*\*|\*\*[^\n]+?\*\*|__[^\n]+?__|~~[^\n]+?~~|\*[^*\n]+\*|_[^_\n]+_|https?:\/\/[^\s<>]+)/g;
     let cursor=0;for(const m of String(text).matchAll(pattern)){
         out.append(text.slice(cursor,m.index));const token=m[0];let node;
-        const parsed=/^!?\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
+        const parsed=/^!?\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
         if(token.startsWith('`'))node=h('code',{text:token.slice(1,-1)});
         else if(parsed||/^https?:/.test(token)){
             const title=parsed?parsed[1]:token,url=parsed?parsed[2]:token;
             const mention=/^user:([1-9]\d*)$/.exec(url);
-            if(mention&&Number.isSafeInteger(Number(mention[1]))){node=userBadge(Number(mention[1]),{name:title.replace(/^@/,'')});node.classList.add('user-mention');}
+            const attached=links?attachmentFor(task,url,title):null;
+            const image=token.startsWith('![');
+            let trustedImage=false;try{const u=new URL(url);trustedImage=u.protocol==='https:'&&(u.hostname==='tasky.online'||u.hostname.endsWith('.tasky.online'));}catch{}
+            if(links&&image&&(attached||trustedImage))node=imageTile(task,attached,url,title);
+            else if(links&&attached)node=fileIsImage(attached)?imageTile(task,attached,url,title):fileTile(task,attached);
+            else if(image&&links&&safeWebLink(url))node=b([ico('image'),title||'Изображение'],()=>openMarkdownLink(url),'secondary');
+            else if(mention&&Number.isSafeInteger(Number(mention[1]))){node=userBadge(Number(mention[1]),{name:title.replace(/^@/,'')});node.classList.add('user-mention');}
             else if(links&&safeWebLink(url))node=h('a',{class:'md-link',href:safeWebLink(url),onclick:e=>{e.preventDefault();e.stopPropagation();openMarkdownLink(url);}},title);
             else node=h('span',{class:'md-link',text:title});
         }else{
             const marker=token.startsWith('***')?'***':token.startsWith('**')?'**':token.startsWith('__')?'__':token.startsWith('~~')?'~~':token[0];
-            const inner=mdInline(token.slice(marker.length,-marker.length),links,depth+1);
+            const inner=mdInline(token.slice(marker.length,-marker.length),links,depth+1,task);
             node=marker==='***'?h('strong',{},h('em',{},inner)):h(marker==='~~'?'s':marker.length===2?'strong':'em',{},inner);
         }
         out.append(node);cursor=m.index+token.length;
     }out.append(text.slice(cursor));return out;
 }
-function markdown(text,links=true){
+function markdown(text,links=true,contextTask=null){
     const root=div('markdown'),lines=String(text||'').replace(/\r\n?/g,'\n').split('\n');
     let paragraph=null,list=null,quote=null;
     const reset=()=>{paragraph=null;list=null;quote=null;};
@@ -758,12 +801,12 @@ function markdown(text,links=true){
         const fence=/^\s*(`{3,}|~{3,})(.*)$/.exec(line);
         if(fence){reset();const code=[];while(i+1<lines.length){i++;if(lines[i].trim().startsWith(fence[1]))break;code.push(lines[i]);}root.append(h('pre',{},h('code',{text:code.join('\n')})));continue;}
         const head=/^\s*(#{1,6})\s+(.+)$/.exec(line);
-        if(head){reset();root.append(h('h'+Math.min(6,head[1].length+2),{},mdInline(head[2],links)));continue;}
+        if(head){reset();root.append(h('h'+Math.min(6,head[1].length+2),{},mdInline(head[2],links,0,contextTask)));continue;}
         if(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)){reset();root.append(h('hr'));continue;}
         const item=/^\s*([-*+]|\d+[.)])\s+(.+)$/.exec(line);
-        if(item){paragraph=null;quote=null;const tag=/^\d/.test(item[1])?'ol':'ul';if(!list||list.tagName!==tag.toUpperCase()){list=h(tag);root.append(list);}const task=/^\[([ xX])\]\s+(.+)$/.exec(item[2]);list.append(h('li',{},task?[h('span',{class:'md-check','aria-label':task[1]===' '?'Не выполнено':'Выполнено',text:task[1]===' '?'☐':'☑'}),mdInline(task[2],links)]:mdInline(item[2],links)));continue;}
-        const q=/^\s*>\s?(.*)$/.exec(line);if(q){paragraph=null;list=null;if(!quote){quote=h('blockquote');root.append(quote);}quote.append(h('div',{},mdInline(q[1],links)));continue;}
-        list=null;quote=null;if(!paragraph){paragraph=h('p');root.append(paragraph);}else paragraph.append(h('br'));paragraph.append(mdInline(line,links));
+        if(item){paragraph=null;quote=null;const tag=/^\d/.test(item[1])?'ol':'ul';if(!list||list.tagName!==tag.toUpperCase()){list=h(tag);root.append(list);}const task=/^\[([ xX])\]\s+(.+)$/.exec(item[2]);list.append(h('li',{},task?[h('span',{class:'md-check','aria-label':task[1]===' '?'Не выполнено':'Выполнено',text:task[1]===' '?'☐':'☑'}),mdInline(task[2],links,0,contextTask)]:mdInline(item[2],links,0,contextTask)));continue;}
+        const q=/^\s*>\s?(.*)$/.exec(line);if(q){paragraph=null;list=null;if(!quote){quote=h('blockquote');root.append(quote);}quote.append(h('div',{},mdInline(q[1],links,0,contextTask)));continue;}
+        list=null;quote=null;if(!paragraph){paragraph=h('p');root.append(paragraph);}else paragraph.append(h('br'));paragraph.append(mdInline(line,links,0,contextTask));
     }return root;
 }
 function markdownEditor(el){
@@ -793,7 +836,24 @@ function groupName(id){return groups.get(String(id))?.name||(id?'#'+id:'Без �
 function projectName(id){return projects.get(String(id))?.name||'Проект #'+id;}
 function taskyColor(value){return /^#?[0-9a-f]{6}$/i.test(String(value||''))?'#'+String(value).replace(/^#/,''):null;}
 function colorDot(value){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 12 12');svg.setAttribute('class','color-dot');svg.setAttribute('aria-hidden','true');const circle=document.createElementNS(svg.namespaceURI,'circle');circle.setAttribute('cx','6');circle.setAttribute('cy','6');circle.setAttribute('r','5');circle.setAttribute('fill',taskyColor(value)||'currentColor');circle.setAttribute('stroke','currentColor');circle.setAttribute('stroke-opacity','.18');svg.append(circle);return svg;}
-function projectIcon(project,small=false){const color=taskyColor(project?.color)||'currentColor';const original=window.TaskyProjectIcons?.render(project?.icon,color);const node=h('span',{class:'project-icon'+(small?' project-icon-small':''),'data-project-icon':Number.isInteger(project?.icon)?project.icon:undefined,'data-icon-source':original?'catalogue':'fallback'});const symbol=original||ico('projects');if(!original)symbol.querySelector('path').setAttribute('stroke',color);node.append(symbol);return node;}
+async function importProjectIcons(){
+    const epoch=session;await directory({project:true});if(epoch!==session)return;
+    const count=Object.keys(importedIcons).length;
+    form('Иконки проектов',[textField('catalogue','Данные из веб-версии Tasky','',{type:'textarea',rows:5,required:true,maxLength:190000})],async values=>{
+        let source;try{source=JSON.parse(values.catalogue);}catch{throw Error('Нужен JSON, выгруженный со страницы проектов.');}
+        if(source?.version!==1||!Array.isArray(source.icons)||source.icons.length>2000)throw Error('Неизвестный формат выгрузки.');if(source.domain&&workspaceDomain(source.domain)!==workspaceDomain(me.account.domain))throw Error('Выгрузка относится к другому рабочему пространству.');
+        const catalogue={...importedIcons};let matched=0;
+        for(const entry of source.icons){
+            const project=projects.get(String(entry.project_id)),code=Number(project?.icon);if(!Number.isInteger(code)||code<1||code>2000)continue;
+            if(typeof entry.png!=='string'||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(entry.png)||entry.png.length>16000||!/^icofont-[a-z0-9-]{1,100}$/.test(entry.name||''))throw Error('Некорректная иконка в выгрузке.');
+            if(catalogue[code]?.name&&catalogue[code].name!==entry.name&&source.icons.filter(x=>Number(projects.get(String(x.project_id))?.icon)===code).length>1)throw Error('Для одного кода найдены разные значки. Обновите список проектов и повторите выгрузку.');
+            catalogue[code]={name:entry.name,png:entry.png};matched++;
+        }
+        if(!matched)throw Error('Ни один проект из выгрузки не найден в текущем рабочем пространстве.');
+        const result=await native('projectIconImport',{action:'write',catalogue});if(epoch!==session)return;importedIcons=result.catalogue||{};viewSnapshots.clear();toast('Импортировано: '+matched);draw();
+    },{intro:'Выгрузите видимые значки со страницы проектов по инструкции из комплекта обновления. Сопоставление выполняется по проектам текущего подключения, затем по кодам из API. Сохранено значков: '+count,submit:'Импортировать',extra:count?b('Очистить импорт',async()=>{try{await native('projectIconImport',{action:'clear'});if(epoch!==session)return;importedIcons={};viewSnapshots.clear();closeModal();draw();}catch(e){toast(errText(e));}},'danger-outline full'):null});
+}
+function projectIcon(project,small=false){const color=taskyColor(project?.color)||'currentColor';const imported=importedIcons[String(project?.icon)];const original=imported?.png&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(imported.png)?(()=>{const glyph=h('span',{class:'imported-project-icon','aria-hidden':'true'});glyph.style.maskImage='url("'+imported.png+'")';glyph.style.webkitMaskImage='url("'+imported.png+'")';glyph.style.backgroundColor=color;return glyph;})():imported?window.createTaskyProjectIconRenderer(importedIcons).render(project?.icon,color):window.TaskyProjectIcons?.render(project?.icon,color);const node=h('span',{class:'project-icon'+(small?' project-icon-small':''),'data-project-icon':Number.isInteger(project?.icon)?project.icon:undefined,'data-icon-source':original?'catalogue':'fallback'});const symbol=original||ico('projects');if(!original)symbol.querySelector('path').setAttribute('stroke',color);node.append(symbol);return node;}
 function projectBadge(link){const pr=projects.get(String(link.project_id)),st=stages.get(String(link.stage_id));return h('span',{class:'task-project'},projectIcon(pr,true),h('span',{text:projectName(link.project_id)}),st?.name?h('span',{class:'task-stage'},colorDot(st.color),h('span',{text:st.name})):null);}
 function stageLabel(stage){return h('span',{class:'stage-label'},colorDot(stage?.color),h('span',{text:stage?.name||'Этап'}));}
 // Tasky dates have no timezone in the contract. Keep their calendar values unchanged.
@@ -977,6 +1037,7 @@ const userOpts=()=>optionsFor([...users.values()].filter(u=>u.role!=='dismissed'
 const projectOpts = () => optionsFor([...projects.values()].filter(project => !projectDirectoryIds || projectDirectoryIds.has(String(project.id))));
 function queryBar(value,onSearch,placeholder='Поиск по названию или номеру'){const input=h('input',{type:'search',placeholder,'aria-label':placeholder});input.value=value||'';const run=()=>onSearch(input.value.trim());input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();run();}});return div('search-bar',ico('search'),input,b('Найти',run,'search-button'));}
 function listPage(host, alive, id, args, key, renderItem, opts = {}) {
+    const owner=currentView, firstQuery={...(args.query||{})};let pagesLoaded=0, snapshot=[];
     let query = {...(args.query || {})}, busyPage = false, total = null;
     const seenItems = new Set(), seenPages = new Set();
     const list = div('list' + (opts.listClass ? ' ' + opts.listClass : ''));
@@ -990,6 +1051,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
             const result = await call(id, {...args, query});
             if (!alive()) return;
             const items = Array.isArray(result[key]) ? result[key] : [];
+            pagesLoaded++;snapshot.push(JSON.stringify(result));
             if (total === null && typeof result.total === 'number') total = result.total;
             for (const item of items) {
                 const itemId = item.id ?? null;
@@ -1015,6 +1077,25 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
             if (alive()) replace(footer, div('error', errText(error)), b('Повторить', next, 'secondary full'));
         } finally { busyPage = false; }
     }
+    if(owner&&owner.valid&&owner.node.contains(host))owner.refreshers?.push(async()=>{
+        if(busyPage||!pagesLoaded||!alive()||currentView!==owner)return;
+        busyPage=true;
+        try{
+            let q={...firstQuery}, nextItems=[], seen=new Set(), results=[], newTotal=null;
+            for(let i=0;i<pagesLoaded&&q;i++){
+                const result=await call(id,{...args,query:q},true);if(!alive()||currentView!==owner||activeModal||busy||timerBusy)return;
+                results.push(JSON.stringify(result));const items=Array.isArray(result[key])?result[key]:[];
+                if(newTotal===null&&typeof result.total==='number')newTotal=result.total;
+                for(const item of items){const k=item.id==null?null:String(item.id);if(k!==null&&seen.has(k))continue;if(k!==null)seen.add(k);nextItems.push([item,result]);}
+                const nextQuery=A.nextPage(id,result,q,items.length);if(nextQuery&&JSON.stringify(nextQuery)===JSON.stringify(q)){q=null;break;}q=nextQuery;
+            }
+            if(JSON.stringify(results)===JSON.stringify(snapshot))return;
+            const scroll=window.scrollY;seenItems.clear();for(const id of seen)seenItems.add(id);seenPages.clear();snapshot=results;pagesLoaded=results.length;query=q;total=newTotal;
+            replace(list,...(nextItems.length?nextItems.map(([item,result])=>renderItem(item,result)):[empty(opts.empty||'Ничего не найдено')]));
+            summary.textContent=total===null?(nextItems.length?'Загружено: '+seenItems.size:''):'Найдено: '+total+' · показано: '+seenItems.size;
+            replace(footer,query?b('Показать ещё',next,'secondary full'):opts.end?p(opts.end,'muted'):null);window.scrollTo(0,scroll);
+        }finally{busyPage=false;}
+    });
     next();
     return next;
 }
@@ -1196,11 +1277,17 @@ function displayedTimer() {
     }
     return null;
 }
+function timerSignature(model){return {id:Number(model.id),running:!!model.running,work_time:model.work_time,stamp:activeTimer&&Number(activeTimer.task_id)===model.id?activeTimer.start_stamp:timerStates.get(String(model.id))?.start_stamp||null};}
+function changeDock(value){dockCollapsed=value;const epoch=session;dockWrite=dockWrite.catch(()=>{}).then(()=>{if(epoch===session)return native('timerDock',{action:'write',collapsed:value});}).catch(()=>{});}
 function refreshTimerDock() {
     const previous = app.querySelector('.timer-dock');
     const model = me ? displayedTimer() : null;
     const hidden = !model || route.name === 'more' ||
         (route.name === 'task' && String(route.id) === String(model.id));
+    const signature=model?timerSignature(model):null;
+    if(dockCollapsed&&signature&&!timerSyncError&&model.known&&(!activeTimer||timerStates.has(String(model.id)))&&['id','running','work_time','stamp'].some(k=>signature[k]!==dockCollapsed[k]))changeDock(null);
+    const collapsed=!!dockCollapsed&&!!signature&&Number(dockCollapsed.id)===model.id;
+    app.classList.toggle('dock-collapsed',!hidden&&collapsed);
     app.classList.toggle('has-timer-dock', !hidden);
     if (hidden) { previous?.remove(); return; }
     const state = (model.running ? 'Идёт' : 'Остановлен') + (timerSyncError ? ' · не удалось обновить' : '');
@@ -1209,12 +1296,13 @@ function refreshTimerDock() {
         h('span', {class:'timer-dock-state', text:state}),
         timerCounter(model, 'timer-dock-time timer-digits')
     ], () => go('task', {id:model.id}), 'timer-dock-main', {'aria-label':'Открыть задачу таймера #' + model.id});
+    const toggle=b(collapsed?'⌃':'⌄',()=>{changeDock(collapsed?null:signature);refreshTimerDock();},'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер'});
     const dock = h('section', {
-        class:'timer-dock ' + (model.running ? 'is-running' : 'is-paused'),
+        class:'timer-dock ' + (model.running ? 'is-running' : 'is-paused')+(collapsed?' collapsed':''),
         'aria-label':'Таймер задачи',
         'data-task-id':String(model.id),
         'data-timer-status':model.running ? 'running' : 'paused'
-    }, main, timerControl(model, 'dock'));
+    }, collapsed?b([ico('clock'),timerCounter(model)],()=>{changeDock(null);refreshTimerDock();},'dock-mini',{'aria-label':'Развернуть плашку таймера'}):main, collapsed?null:timerControl(model, 'dock'),toggle);
     if (previous) previous.replaceWith(dock);
     else app.append(dock);
 }
@@ -1374,17 +1462,34 @@ function tickTimerCounters() {
     }
 }
 function resumeTimerSync() {
-    if (!me || document.visibilityState === 'hidden') return;
+    if (!foreground || !me || document.visibilityState === 'hidden') return;
     tickTimerCounters();
     loadTimer();
 }
-window.taskyResume = () => { resumeTimerSync(); receiveTaskLink(); presentTaskLink(); };
+function canRefresh(){return foreground&&document.visibilityState!=='hidden'&&!!me&&!profileBusy&&!activeModal&&!busy&&!timerBusy&&!document.activeElement?.matches('input,textarea,select');}
+async function refreshCurrent(){
+    if(!foreground||document.visibilityState==='hidden'||!me||profileBusy||refreshRunning||Date.now()<refreshBackoffUntil)return;
+    refreshRunning=true;const epoch=session,view=currentView;
+    try{
+        await loadTimer(true);
+        if(epoch!==session||currentView!==view||!canRefresh()||!view?.valid)return;
+        if(view.route.name==='reports'&&view.reportPlan!==undefined&&view.reportPlan!==JSON.stringify(R.plan(preferences.reports,me.user.group_id))){draw();return;}
+        for(const watch of view.watches||[]){
+            const result=await call(watch.id,watch.args,true);
+            if(epoch!==session||currentView!==view||!canRefresh())return;
+            if(JSON.stringify(result)!==watch.value){const scroll=window.scrollY;draw();requestAnimationFrame(()=>window.scrollTo(0,scroll));return;}
+        }
+        for(const refresh of view.refreshers||[]){if(epoch!==session||currentView!==view||!canRefresh())return;await refresh();}
+    }catch(error){if(error.status===429)refreshBackoffUntil=Date.now()+60000;}
+    finally{refreshRunning=false;}
+}
+window.taskyPause=()=>{foreground=false;};
+window.taskyResume = () => { foreground=true;refreshCurrent(); receiveTaskLink(); presentTaskLink(); receiveNotificationInbox(); };
 window.addEventListener('focus', resumeTimerSync);
 document.addEventListener('visibilitychange', resumeTimerSync);
 setInterval(tickTimerCounters, 1000);
-setInterval(() => {
-    if (document.visibilityState !== 'hidden') loadTimer();
-}, 30000);
+window.taskyRefreshNow=refreshCurrent;
+if(!window.__fixtureDisableAutoRefresh)setInterval(refreshCurrent,15000);
 function stateSwitch(current,setter,labels=states){return div('chips',labels.map(([value,title])=>b(title,()=>setter(value),'filter-chip '+(current===value?'selected':''))));}
 function applyTaskPreset(preset) {
     if (!taskPresets.some(([key]) => key === preset)) return;
@@ -1654,6 +1759,7 @@ async function taskScreen(host, alive, currentRoute) {
     if (!alive()) return;
     const task = result.task;
     if (!task) throw Error('Карточка задачи отсутствует в ответе');
+    const owner=currentView;if(owner&&owner.node===host)owner.watches.push({id:'getTask',args:{path:{task_id:currentRoute.id}},value:JSON.stringify(result)});
     rememberRecentTask(task.id);
     const panel = currentRoute.panel || 'details', writable = can('tasks:write');
     const reviewAllowed = task.state !== 'review' || canReviewTask(task);
@@ -1691,7 +1797,7 @@ async function taskScreen(host, alive, currentRoute) {
             can('projects:read') ? b('Доска', () => go('board', {id:link.project_id, stageId:link.stage_id}), 'quiet') : null,
             writable ? b('Переместить', () => moveStageForm(task, link, result.linked?.stages?.[link.project_id]), 'secondary') : null
         )) : p('Нет проектов', 'muted')));
-    add(main, card(H('Описание'), task.body_markdown ? markdown(task.body_markdown) : task.body_text ? p(task.body_text,'plain-description') : p('Нет описания', 'muted')));
+    add(main, card(H('Описание'), task.body_markdown ? markdown(task.body_markdown,true,task) : task.body_text ? p(task.body_text,'plain-description') : p('Нет описания', 'muted')));
     const subtasks = new Map((result.linked?.subtasks || []).map(item => [String(item.id), item]));
     add(main, card(section('Подзадачи', writable ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
         (task.subtasks || []).length ? task.subtasks.map(id => b([
@@ -1717,8 +1823,8 @@ async function taskScreen(host, alive, currentRoute) {
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
     add(side, card(section('Вложения', writable ? b('+ Файл', () => uploadFile(task.id), 'quiet') : null),
         files.length ? files.map(file => div('linked-row',
-            div('grow', h('strong', {text:file.name || 'Файл #' + file.id}), p((file.size / 1048576 || 0).toFixed(2) + ' МБ · ' + (file.mime || ''), 'muted')),
-            b('Скачать', () => downloadFile(task.id, file), 'secondary'),
+            div('grow',fileIsImage(file)?imageTile(task,file,null,file.name):fileTile(task,file)),
+            fileIsImage(file)?b('Скачать', () => downloadFile(task.id, file), 'secondary'):null,
             can('tasks:delete') ? b('×', () => confirmAction('Удалить файл?', 'Файл «' + (file.name || file.id) + '» будет удалён безвозвратно.',
                 () => mutate('deleteTaskFile', {path:{task_id:task.id, file_id:file.id}})), 'danger-text', {'aria-label':'Удалить файл ' + file.name}) : null
         )) : p('Нет файлов', 'muted')));
@@ -1772,6 +1878,7 @@ async function timerAction(id, action, workTime) {
         });
         if (epoch !== session || generation !== timerGeneration) return false;
         applyTimerResponse(id, result.timer, action);
+        if(Number(dockCollapsed?.id)===Number(id))changeDock(null);
         timerSyncError = '';
         if (action === 'start' || (action === 'pause' && current.running && isMyTimerTask(current.task))) {
             await saveLastTimerId(Number(id));
@@ -1942,7 +2049,7 @@ function commentForm(taskId, reply) {
     if (activeModal) activeModal.beforeClose = () => sent || epoch !== session || saveDraft();
 }
 
-function commentsPanel(host,alive,t){if(can('comments:write'))add(host,b('+ Комментарий',()=>commentForm(t.id),'primary full'));if(!can('comments:read')){add(host,info('Ключ позволяет писать, но не читать комментарии.'));return;}listPage(host,alive,'listComments',{path:{task_id:t.id},query:{limit:30}},'comments',c=>card(row(userAvatar(c.owner_id),div('grow',h('strong',{},userLabel(c.owner_id)),p(dateText(c.created_at),'muted'))),c.reply_id?p('Ответ на комментарий','muted'):null,markdown(c.text),Object.keys(c.reactions||{}).length?div('tags',Object.entries(c.reactions).filter(([,v])=>v?.length).map(([k,v])=>div('reaction-users',chip(k+' '+v.length),v.map(id=>userAvatar(id,{size:'small'}))))):null,row(can('comments:write')?b('Ответить',()=>commentForm(t.id,c),'quiet'):null,can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',()=>mutate('deleteComment',{path:{task_id:t.id,comment_id:c.id}})),'danger-text'):null)),{empty:'Комментариев пока нет'});}
+function commentsPanel(host,alive,t){if(can('comments:write'))add(host,b('+ Комментарий',()=>commentForm(t.id),'primary full'));if(!can('comments:read')){add(host,info('Ключ позволяет писать, но не читать комментарии.'));return;}listPage(host,alive,'listComments',{path:{task_id:t.id},query:{limit:30}},'comments',c=>card(row(userAvatar(c.owner_id),div('grow',h('strong',{},userLabel(c.owner_id)),p(dateText(c.created_at),'muted'))),c.reply_id?p('Ответ на комментарий','muted'):null,markdown(c.text,true,t),Object.keys(c.reactions||{}).length?div('tags',Object.entries(c.reactions).filter(([,v])=>v?.length).map(([k,v])=>div('reaction-users',chip(k+' '+v.length),v.map(id=>userAvatar(id,{size:'small'}))))):null,row(can('comments:write')?b('Ответить',()=>commentForm(t.id,c),'quiet'):null,can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',()=>mutate('deleteComment',{path:{task_id:t.id,comment_id:c.id}})),'danger-text'):null)),{empty:'Комментариев пока нет'});}
 const eventNames={status_changed_closed:'Задача завершена',status_changed:'Статус изменён',text_changed:'Описание изменено',resp_changed:'Ответственный изменён',task_comment_created:'Новый комментарий',task_comment_mention:'Упоминание',task_resp_changed:'Ответственный изменён'};
 function feedPanel(host,alive,task){
     listPage(host,alive,'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},'events',event=>card(
@@ -1998,6 +2105,7 @@ async function boardScreen(host, alive, currentRoute) {
     add(host, busyBox());
     const result = await call('listProjects', {query:{id:currentRoute.id, limit:1}});
     if (!alive()) return;
+    if(currentView?.node===host)currentView.watches.push({id:'listProjects',args:{query:{id:currentRoute.id,limit:1}},value:JSON.stringify(result)});
     const project = result.projects?.[0];
     if (!project) throw Error('Проект не найден');
     const columns = (project.stages || []).slice().sort((a, b) => (a.sort || 0) - (b.sort || 0));
@@ -2038,7 +2146,30 @@ async function boardScreen(host, alive, currentRoute) {
     }, 'tasks', renderTask, {empty:mode === 'board' ? 'Колонка пуста' : 'По выбранным условиям задач нет', listClass:'tasks-list'});
 }
 
-function notificationsScreen(host,alive){const f=notificationFilters;add(host,row(b('Фильтры',notificationFilterForm,'secondary')),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('Лента доступна только для чтения: API не отмечает события прочитанными.'));listPage(host,alive,'listNotifications',{query:f},'events',e=>b([div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title||eventNames[e.type]||e.type}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?p('Задача #'+e.task_id,'notification-task'):null,e.data&&Object.keys(e.data).length?markdown(Object.values(e.data).filter(x=>typeof x==='string').slice(0,2).join(' · '),false):null),e.task_id&&can('tasks:read')?ico('chevron'):null],()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||e.type),h('pre',{class:'mono',text:JSON.stringify(e,null,2)})));},'notification-card'),{empty:'Уведомлений нет'});}
+function notificationsScreen(host,alive){const f=notificationFilters;add(host,row(b('Фильтры',notificationFilterForm,'secondary'),b('На устройстве',()=>go('deviceFeed'),'secondary')),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('Лента доступна только для чтения: API не отмечает события прочитанными.'));listPage(host,alive,'listNotifications',{query:f},'events',e=>b([div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title||eventNames[e.type]||e.type}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?p('Задача #'+e.task_id,'notification-task'):null,e.data&&Object.keys(e.data).length?markdown(Object.values(e.data).filter(x=>typeof x==='string').slice(0,2).join(' · '),false):null),e.task_id&&can('tasks:read')?ico('chevron'):null],()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||e.type),h('pre',{class:'mono',text:JSON.stringify(e,null,2)})));},'notification-card'),{empty:'Уведомлений нет'});}
+const noticeTypeNames={comments:'Комментарии',mentions:'Упоминания',tasks:'Действия с задачами',other:'Другие события'};
+async function deviceFeedScreen(host,alive){
+    add(host,busyBox());const state=await native('deviceNotifications',{action:'read'});if(!alive())return;
+    const cfg=state.settings||{},enabled=h('input',{type:'checkbox',checked:!!cfg.enabled}),fast=h('input',{type:'checkbox',checked:!!cfg.fast});
+    const interval=h('select',{'aria-label':'Интервал проверки'},[30,60,120,300,900,1800,3600].map(seconds=>h('option',{value:String(seconds)},seconds<60?seconds+' сек.':seconds/60+' мин.')));interval.value=String(cfg.seconds||900);if(!interval.value)interval.value='900';
+    const checks=Object.entries(noticeTypeNames).map(([id,title])=>({id,check:h('input',{type:'checkbox',checked:(cfg.types||Object.keys(noticeTypeNames)).includes(id)}),title}));
+    const result=div('stack');replace(host,card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
+        info('В быстром режиме — от 30 секунд. В обычном режиме Android запускает фоновую проверку не чаще 15 минут; после остановки быстрой службы используется обычный режим.'),
+        checks.map(x=>h('label',{class:'choice'},x.check,x.title)),b('Сохранить настройки',async()=>{try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id)}});if(alive())draw();}catch(e){toast(errText(e));}},'primary full'),
+        p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),state.permission===false?info('Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
+        cfg.enabled?p('Фоновая служба: '+(state.fastRunning?'работает':'обычный режим')+' · '+(state.lastPoll?'Последняя проверка: '+state.lastPoll:'Ещё не проверено'),'muted'):null,state.error?div('error',state.error):null),result);
+    function renderInbox(data){
+        const events=Array.isArray(data.pending)?data.pending:[],grouped=new Map();for(const e of [...events].reverse()){const key=String(e.task_id);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(e);}
+        replace(result,section('Получено: '+(events.length+(data.overflow||0)),b('Обновить',()=>native('deviceNotifications',{action:'read'}).then(renderInbox).catch(e=>toast(errText(e))),'quiet')),
+            p('Смахивание системного уведомления очищает показанные события только на устройстве. Открытие уведомления не отмечает его прочитанным.','muted'),
+            ...[...grouped.values()].map(items=>{const byActor=new Map();for(const e of items){if(!byActor.has(e.actor))byActor.set(e.actor,[]);byActor.get(e.actor).push(e);}return card(row(H(items[0].task||'События'),items[0].task_id&&can('tasks:read')?b('Открыть',()=>go('task',{id:items[0].task_id}),'quiet'):null),...[...byActor].map(([actor,rows])=>div('notice-actor',h('strong',{text:actor+' · '+rows.length+' событий'}),p(dateText(rows[0].date)+' — '+rows[0].title,'muted'),...rows.map(e=>e.comment?div('notice-comment',p(dateText(e.date),'muted'),markdown(e.comment,false)):e.type?.includes('comment')?p(dateText(e.date)+' · Текст комментария недоступен','muted'):null))));}),!events.length?empty('Новых уведомлений нет'):null,data.overflow?info('Ещё '+data.overflow+' более ранних событий доступны в ленте Tasky.'):null);
+    }renderInbox(state);
+    if(currentView?.node===host)currentView.refreshers.push(async()=>{const data=await native('deviceNotifications',{action:'read'});if(alive()&&currentView?.node===host)renderInbox(data);});
+}
+async function receiveNotificationInbox(){
+    if(!me||profileBusy||activeModal)return;try{const result=await native('takeNotificationInbox');if(result?.show&&me&&can('notifications:read'))go('deviceFeed');}catch{}
+}
+window.taskyNotificationAvailable=receiveNotificationInbox;
 async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
 function moreScreen(host) {
     const menu = (title, description, action, icon = 'more') => b([
@@ -2058,20 +2189,35 @@ function moreScreen(host) {
         !can('tasks:read') && can('tasks:write') ? menu('Создать задачу', 'Ключ разрешает создание без чтения', () => taskForm(), 'plus') : null,
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
+        can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
+        can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
         menu('Проверить обновления', 'GitHub Releases · подписанный APK', () => native('updates').catch(error => toast(errText(error)))),
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
         menu('Открывать ссылки Tasky','Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.4.3 · API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.5.0 · API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}
-async function peopleScreen(host,alive){add(host,busyBox());const r=await call('listUsers');if(!alive())return;const all=r.users||[];const search=h('input',{type:'search',placeholder:'Имя, должность или отдел','aria-label':'Поиск сотрудников'}),group=h('select',{'aria-label':'Отдел'},h('option',{value:''},'Все отделы'),(r.groups||[]).map(g=>h('option',{value:String(g.id)},g.name))),list=div('list'),counter=p('','muted');function redraw(){const q=search.value.toLowerCase(),selected=group.value;const filtered=all.filter(u=>(!selected||String(u.group_id)===selected)&&(!q||[u.name,u.position,groupName(u.group_id),u.login].filter(Boolean).join(' ').toLowerCase().includes(q)));counter.textContent=filtered.length+' сотрудников';replace(list,...(filtered.length?filtered.map(u=>b([userAvatar(u.id,{name:u.name}),div('grow',h('strong',{text:u.name}),p([u.position,groupName(u.group_id),u.role==='dismissed'?'Уволен':u.role==='admin'?'Администратор':null].filter(Boolean).join(' · '),'muted')),ico('chevron')],()=>personDetail(u),'person-card')):[empty('Сотрудники не найдены')]));}search.addEventListener('input',redraw);group.addEventListener('change',redraw);replace(host,search,group,counter,list);redraw();}
+async function peopleScreen(host,alive){add(host,busyBox());const r=await call('listUsers');if(!alive())return;if(currentView?.node===host)currentView.watches.push({id:'listUsers',args:{},value:JSON.stringify(r)});const all=r.users||[];const search=h('input',{type:'search',placeholder:'Имя, должность или отдел','aria-label':'Поиск сотрудников'}),group=h('select',{'aria-label':'Отдел'},h('option',{value:''},'Все отделы'),(r.groups||[]).map(g=>h('option',{value:String(g.id)},g.name))),list=div('list'),counter=p('','muted');function redraw(){const q=search.value.toLowerCase(),selected=group.value;const filtered=all.filter(u=>(!selected||String(u.group_id)===selected)&&(!q||[u.name,u.position,groupName(u.group_id),u.login].filter(Boolean).join(' ').toLowerCase().includes(q)));counter.textContent=filtered.length+' сотрудников';replace(list,...(filtered.length?filtered.map(u=>b([userAvatar(u.id,{name:u.name}),div('grow',h('strong',{text:u.name}),p([u.position,groupName(u.group_id),u.role==='dismissed'?'Уволен':u.role==='admin'?'Администратор':null].filter(Boolean).join(' · '),'muted')),ico('chevron')],()=>personDetail(u),'person-card')):[empty('Сотрудники не найдены')]));}search.addEventListener('input',redraw);group.addEventListener('change',redraw);replace(host,search,group,counter,list);redraw();}
 function personDetail(u){const canPhoto=can('users:write')&&u.role!=='dismissed'&&(u.id===me.user.id||me.user.role==='admin');modal(u.name,stack(div('profile-top',userAvatar(u.id,{size:'huge',name:u.name}),p(u.position||'','muted')),infoRow('ID',u.id),infoRow('Отдел',groupName(u.group_id)),infoRow('Роль',u.role),...(['login','phone','telegram','note'].filter(k=>u[k]!==undefined).map(k=>infoRow(({login:'E-mail',phone:'Телефон',telegram:'Telegram',note:'Заметка'})[k],u[k]||'—'))),u.photo?b('Копировать ссылку на фото',()=>native('copy',{text:u.photo}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'quiet full'):p('Фото не задано','muted'),canPhoto?b('Установить фото',()=>photoForm(u),'primary full'):null,canPhoto?b('Сбросить фото',()=>confirmAction('Сбросить фото?','Фото сотрудника удалится во всех аккаунтах Tasky.',()=>mutate('deleteUserPhoto',{path:{user_id:u.id}})),'danger-outline full'):null));}
 function photoForm(u){const pick=picker({photo:true});form('Фото сотрудника',[],async()=>{if(pick.get().length!==1)throw Error('Выберите JPEG или PNG');await mutate('setUserPhoto',{path:{user_id:u.id},photo:pick.get()[0]});},{extra:pick.node,cleanup:pick.cleanup,submit:'Загрузить',intro:'JPEG или PNG, не более 4096 пикселей по стороне. Tasky уменьшит фото до 1024 пикселей по большей стороне.'});}
-async function customScreen(host,alive){add(host,busyBox());const r=await call('listCustomFields');if(!alive())return;replace(host,info('Поля аккаунта можно использовать при создании, изменении и фильтрации задач.'),...(r.custom_fields||[]).map(f=>card(row(H(f.name),chip(f.type)),p(f.descr||'','muted'),infoRow('ID',f.id),infoRow('Проекты',(f.projects||[]).length?f.projects.map(projectName).join(', '):'Все проекты'),f.enums?.length?div('tags',f.enums.map(e=>chip(e.name+' · '+e.id))):null)));if(!r.custom_fields?.length)add(host,empty('Кастомных полей нет'));}
-async function reportScreen(host,alive,r){const project=r.name==='reportProject',q=r.query||{},id=project?'getProjectReport':'getWorktimeReport';add(host,row(b('Фильтры',()=>reportFilter(r),'secondary')),info('Отчёты охватывают все задачи и сотрудников аккаунта в соответствии со scope reports:read.'));if(!project)add(host,b('Статистика по проекту',async () => {
+async function customScreen(host,alive){add(host,busyBox());const r=await call('listCustomFields');if(!alive())return;if(currentView?.node===host)currentView.watches.push({id:'listCustomFields',args:{},value:JSON.stringify(r)});replace(host,info('Поля аккаунта можно использовать при создании, изменении и фильтрации задач.'),...(r.custom_fields||[]).map(f=>card(row(H(f.name),chip(f.type)),p(f.descr||'','muted'),infoRow('ID',f.id),infoRow('Проекты',(f.projects||[]).length?f.projects.map(projectName).join(', '):'Все проекты'),f.enums?.length?div('tags',f.enums.map(e=>chip(e.name+' · '+e.id))):null)));if(!r.custom_fields?.length)add(host,empty('Кастомных полей нет'));}
+const R=window.TaskyReports;
+const reportPresetLabels=[['department','По моему отделу'],['previous','Закрытые за прошлый месяц'],['current','Активные + закрытые за текущий месяц'],['custom','Свой фильтр']];
+function setReportPreset(preset,query={}){preferences.reports=R.normalize({preset,query});persistPreferences(true);draw();}
+async function reportScreen(host,alive,r){const project=r.name==='reportProject',q=r.query||{},id=project?'getProjectReport':'getWorktimeReport';
+    const selected=R.normalize(preferences.reports);const queries=project?[q]:R.plan(selected,me.user.group_id);if(!project&&currentView?.node===host)currentView.reportPlan=JSON.stringify(queries);
+    if(!project){
+        const chooser=h('select',{'aria-label':'Пресет отчёта'},reportPresetLabels.map(([key,title])=>h('option',{value:key},title)));chooser.value=selected.preset;
+        chooser.addEventListener('change',()=>{if(chooser.value==='custom'){chooser.value=selected.preset;reportFilter(r).catch(e=>toast(errText(e)));}else setReportPreset(chooser.value);});
+        add(host,card(label('Пресет отчёта'),chooser,row(b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary'),b('Сбросить фильтры',()=>setReportPreset('current'),'quiet')),
+            selected.preset==='current'?p('Мой отдел · все открытые задачи + выполненные в '+R.month(new Date()).closed_from.slice(0,7),'muted'):selected.preset==='previous'?p('Мой отдел · '+R.month(new Date(),-1).closed_from+' — '+R.month(new Date(),-1).closed_to,'muted'):selected.preset==='department'?p('Мой отдел · все даты и статусы','muted'):p('Сохранённый ручной фильтр','muted')));
+        if(!queries.length){add(host,info('У пользователя нет отдела. Выберите отдел вручную в фильтрах.'));return;}
+    }else add(host,b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary'));
+    add(host,info('Отчёт показывает учтённое время задач, а не только время работы за выбранный период.'));
+    await directory();if(!alive())return;if(!project)add(host,b('Статистика по проекту',async () => {
     try {
         await directory({project:true});
         if (!alive()) return;
@@ -2079,8 +2225,14 @@ async function reportScreen(host,alive,r){const project=r.name==='reportProject'
         form('Выберите проект', [selectField('id','Проект',projectOpts(),undefined,{number:true,required:true})],
             values => go('reportProject', {id:values.id}), {submit:'Открыть'});
     } catch (error) { if (alive()) toast(errText(error)); }
-},'secondary full'));const data=div('stack',busyBox());add(host,data);const result=await call(id,{path:project?{project_id:r.id}:undefined,query:q});if(!alive())return;const totals=result.total||{};replace(data,project?card(row(projectIcon(projects.get(String(r.id))),H(projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам'),...(result.users||[]).map(u=>card(row(userAvatar(u.user_id),div('grow',h('strong',{},userLabel(u.user_id)),p(groupName(u.group_id)+' · '+(u.tasks??0)+' задач','muted')),h('strong',{text:A.duration(u.work_time)})),h('progress',{value:Math.max(0,Number(u.work_time)||0),max:Math.max(1,Number(totals.work_time)||0)}),u.task_ids?.length&&can('tasks:read')?b(u.task_ids.length>100?'Первые 100 задач':'Задачи сотрудника',()=>{taskFilters.mine=false;taskFilters.preset='custom';taskFilters.query='';taskFilters.filters={'id[]':u.task_ids.slice(0,100),limit:30};tab('tasks');},'quiet'):null)),!(result.users||[]).length?empty('Данных за период нет'):null);if(project&&result.tasks?.length)add(data,section('Задачи проекта'),...result.tasks.map(t=>b([div('grow',h('strong',{text:t.title}),h('div',{class:'muted'},userBadge(t.resp_id))),h('strong',{text:A.duration(t.work_time)})],()=>can('tasks:read')?go('task',{id:t.id}):toast('Нет права tasks:read'),'project-card')));}
-async function reportFilter(r){await directory();const q=r.query||{},project=r.name==='reportProject';form('Период и фильтры',[...(!project?[{key:'state[]',label:'Статусы',type:'multi',options:states,value:q['state[]']||[]},idsField('group_id[]','Отделы',q['group_id[]']||[],optionsFor([...groups.values()]))]:[]),...dateFields(project?['closed']:['created','closed'],q)],v=>{route={...r,query:v};draw();},{submit:'Показать'});}
+},'secondary full'));const data=div('stack',busyBox());add(host,data);const reportArgs=queries.map(query=>({path:project?{project_id:r.id}:undefined,query}));const parts=await Promise.all(reportArgs.map(args=>call(id,args)));if(alive()&&currentView?.node===host)reportArgs.forEach((args,i)=>currentView.watches.push({id,args,value:JSON.stringify(parts[i])}));const result=project||parts.length===1?parts[0]:R.merge(parts);if(!alive())return;const totals=result.total||{};replace(data,project?card(row(projectIcon(projects.get(String(r.id))),H(projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам'),...(result.users||[]).map(u=>card(row(userAvatar(u.user_id),div('grow',h('strong',{},userLabel(u.user_id)),p(groupName(u.group_id)+' · '+(u.tasks??0)+' задач','muted')),h('strong',{text:A.duration(u.work_time)})),h('progress',{value:Math.max(0,Number(u.work_time)||0),max:Math.max(1,Number(totals.work_time)||0)}),u.task_ids?.length&&can('tasks:read')?b(u.task_ids.length>100?'Первые 100 задач':'Задачи сотрудника',()=>{taskFilters.mine=false;taskFilters.preset='custom';taskFilters.query='';taskFilters.filters={'id[]':u.task_ids.slice(0,100),limit:30};tab('tasks');},'quiet'):null)),!(result.users||[]).length?empty('Данных за период нет'):null);if(project&&result.tasks?.length)add(data,section('Задачи проекта'),...result.tasks.map(t=>b([div('grow',h('strong',{text:t.title}),h('div',{class:'muted'},userBadge(t.resp_id))),h('strong',{text:A.duration(t.work_time)})],()=>can('tasks:read')?go('task',{id:t.id}):toast('Нет права tasks:read'),'project-card')));}
+async function reportFilter(r){
+    const epoch=session;await directory();if(epoch!==session)return;
+    const project=r.name==='reportProject', current=R.normalize(preferences.reports), planned=R.plan(current,me.user.group_id);
+    const q=project?r.query||{}:current.preset==='custom'?current.query:planned[planned.length-1]||{};
+    const fields=[...(!project?[{key:'state[]',label:'Статусы',type:'multi',options:states,value:current.preset==='current'?['open','done']:q['state[]']||[]},idsField('group_id[]','Отделы',q['group_id[]']||[],optionsFor([...groups.values(),...(!groups.has(String(me.user.group_id))&&me.user.group_id?[{id:me.user.group_id,name:'Мой отдел'}]:[])]))]:[]),...dateFields(project?['closed']:['created','closed'],q).map(field=>({...field,type:field.value&&String(field.value).includes(' ')?'datetime-local':'date'}))];
+    form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
+}
 
 boot();
 })();

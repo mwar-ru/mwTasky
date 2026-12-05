@@ -18,6 +18,17 @@ final class UiStatePolicy {
         if (source.containsKey("tasks")) out.put("tasks", tasks(object(source.get("tasks"))));
         if (source.containsKey("projects")) out.put("projects", projects(object(source.get("projects"))));
         if (source.containsKey("notifications")) out.put("notifications", notifications(object(source.get("notifications"))));
+        if (source.containsKey("reports")) {
+            Map<String,Object> input=object(source.get("reports")), clean=new LinkedHashMap<>();
+            if(input.containsKey("preset"))clean.put("preset",choice(input.get("preset"),"department","previous","current","custom"));
+            if(input.containsKey("query")){
+                Map<String,Object> q=object(input.get("query")), next=new LinkedHashMap<>();
+                idList(q,next,"group_id[]");if(q.containsKey("state[]"))next.put("state[]",states(q.get("state[]")));
+                for(String key:new String[]{"created_from","created_to","closed_from","closed_to"})string(q,next,key,25);
+                clean.put("query",next);
+            }
+            out.put("reports",clean);
+        }
         if (source.containsKey("boards")) out.put("boards", boards(object(source.get("boards"))));
         if (source.containsKey("recentTaskIds")) out.put("recentTaskIds", ids(source.get("recentTaskIds"), 12));
         if (source.containsKey("drafts")) out.put("drafts", drafts(object(source.get("drafts"))));

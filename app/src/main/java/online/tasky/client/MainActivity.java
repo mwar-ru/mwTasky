@@ -49,12 +49,19 @@ public final class MainActivity extends Activity {
     private int requestSequence = 1000;
     private volatile int pickerRequest, exportRequest;
     private volatile boolean destroyed;
+    private boolean foreground;
+    private static final int TOKEN_AUTH_REQUEST = 701;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 702;
+    private TokenReveal pendingReveal;
+    private android.app.AlertDialog revealDialog;
+    private boolean pendingNotificationApply;
+    private boolean notificationInboxRequested;
     private static final class SelectedFile {
         final Uri uri; final String name,mime; final long size;
         SelectedFile(Uri uri,String name,String mime,long size) { this.uri=uri;this.name=name;this.mime=mime;this.size=size; }
     }
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state); captureTaskLink(getIntent()); vault = new TokenVault(this); updater = new AppUpdater(this);
+        super.onCreate(state); captureTaskLink(getIntent()); notificationInboxRequested=getIntent()!=null&&"online.tasky.client.SHOW_DEVICE_NOTIFICATIONS".equals(getIntent().getAction()); vault = TokenVault.shared(this); updater = new AppUpdater(this);
         timerHistory = new TimerHistoryStore(this, vault);
         File[] leftovers = getCacheDir().listFiles((dir,name)->name.startsWith("tasky-download-"));
         if(leftovers!=null)for(File f:leftovers)f.delete();
@@ -80,15 +87,15 @@ public final class MainActivity extends Activity {
         if (url != null) pendingTaskLink.set(url);
     }
     @Override protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent); setIntent(intent); captureTaskLink(intent);
-        if (web != null && !destroyed) web.evaluateJavascript("if(typeof window.taskyLinkAvailable==='function'){window.taskyLinkAvailable();}", null);
+        super.onNewIntent(intent); setIntent(intent); captureTaskLink(intent); if("online.tasky.client.SHOW_DEVICE_NOTIFICATIONS".equals(intent.getAction()))notificationInboxRequested=true;
+        if (web != null && !destroyed) web.evaluateJavascript("if(typeof window.taskyLinkAvailable==='function'){window.taskyLinkAvailable();}if(typeof window.taskyNotificationAvailable==='function'){window.taskyNotificationAvailable();}", null);
     }
-    @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyResume==='function'){window.taskyResume();}",null);}
-    @Override protected void onPause(){if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyPersist==='function'){window.taskyPersist();}",null);if(updater!=null)updater.onPause();super.onPause();}
+    @Override protected void onResume(){super.onResume();foreground=true;DeviceNotifications.resume(this);if(updater!=null)updater.onResume();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyResume==='function'){window.taskyResume();}",null);}
+    @Override protected void onPause(){foreground=false;if(revealDialog!=null)revealDialog.dismiss();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyPause==='function'){window.taskyPause();}if(typeof window.taskyPersist==='function'){window.taskyPersist();}",null);if(updater!=null)updater.onPause();super.onPause();}
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.taskyBack && window.taskyBack()",v->{if(!"true".equals(v))super.onBackPressed();});else super.onBackPressed();}
     private void resetSession(){
         synchronized(sessionLock){
-            session++;for(Call call:activeCalls)call.cancel();files.clear();avatars.reset();profilePhotoJobs.clear();
+            session++;runOnUiThread(()->{if(revealDialog!=null)revealDialog.dismiss();if(pendingReveal!=null){reply(pendingReveal.requestId,false,"Подключение изменено");pendingReveal=null;}});for(Call call:activeCalls)call.cancel();files.clear();avatars.reset();profilePhotoJobs.clear();
             if(timerHistory!=null)timerHistory.deactivate();
             String oldPicker=pickerId,oldExport=exportId;int oldPickerRequest=pickerRequest,oldExportRequest=exportRequest;
             File oldFile=exportFile;pickerId=null;exportId=null;exportFile=null;
@@ -161,6 +168,7 @@ public final class MainActivity extends Activity {
     private final class Bridge {
         @JavascriptInterface public void call(String id,String command,String payload){
             if(id==null||!id.matches("[0-9]{1,12}")||payload==null||payload.length()>2*1024*1024||destroyed)return;
+            if("takeNotificationInbox".equals(command)){runOnUiThread(()->{boolean show=notificationInboxRequested;notificationInboxRequested=false;reply(id,true,obj("show",show));});return;}
             if("takeTaskLink".equals(command)){
                 String url=pendingTaskLink.getAndSet(null);reply(id,true,obj("url",url==null?JSONObject.NULL:url));return;
             }
@@ -189,7 +197,7 @@ public final class MainActivity extends Activity {
             try{pool.execute(()->{
                 try{
                     JSONObject p=new JSONObject(payload);
-                    if(Arrays.asList("send","timerHistory","uiState","pick","release","logout","copy").contains(command)){
+                    if(Arrays.asList("send","timerHistory","uiState","pick","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock").contains(command)){
                         synchronized(sessionLock){requireCurrent(scope,false);expectedProfile(command,p,scope);}
                     }
                     switch(command){
@@ -199,11 +207,19 @@ public final class MainActivity extends Activity {
                         case "profiles":profiles(id,p,scope);break;
                         case "logout":{
                             long epoch;
-                            synchronized(sessionLock){requireCurrent(scope,false);vault.deactivate();resetSession();epoch=session;}
+                            synchronized(sessionLock){requireCurrent(scope,false);vault.deactivate();resetSession();epoch=session;DeviceNotifications.profileChanged(MainActivity.this);}
                             replyForEpoch(id,true,obj("done",true),epoch);break;
                         }
                         case "timerHistory":replyForScope(id,true,timerHistory(p,scope),scope);break;
                         case "uiState":replyForScope(id,true,uiState(p,scope),scope);break;
+                        case "previewImage":replyForScope(id,true,previewImage(p,scope),scope);break;
+                        case "projectIconImport":{JSONObject out;synchronized(sessionLock){requireCurrent(scope,false);out=LocalExtras.icons(MainActivity.this,scope.profileId,p);}replyForScope(id,true,out,scope);break;}
+                        case "timerDock":{JSONObject out;synchronized(sessionLock){requireCurrent(scope,false);out=LocalExtras.dock(MainActivity.this,scope.profileId,p);}replyForScope(id,true,out,scope);break;}
+                        case "deviceNotifications":{
+                            JSONObject out;synchronized(sessionLock){requireCurrent(scope,false);out=DeviceNotifications.command(MainActivity.this,scope.profileId,p);}
+                            if("write".equals(p.optString("action"))) runOnUiThread(()->applyNotificationSettings());
+                            replyForScope(id,true,out,scope);break;
+                        }
                         case "send":{
                             JSONObject response=send(p,scope.epoch,id,null);
                             if(response!=null)replyForEpoch(id,true,response,scope.epoch);
@@ -244,13 +260,14 @@ public final class MainActivity extends Activity {
         }
         String profileId=request.getString("id");
         if(!ProfilePolicy.profileId(profileId))throw new IllegalArgumentException();
+        if("reveal".equals(action)){runOnUiThread(()->requestTokenReveal(id,profileId,scope));return;}
         if("switch".equals(action)){
             String token;synchronized(sessionLock){requireCurrent(scope,false);token=vault.tokenFor(profileId);}
             authenticate(id,token,profileId,scope);return;
         }
         if("remove".equals(action)){
             JSONObject result;long epoch;
-            synchronized(sessionLock){requireCurrent(scope,false);if(vault.remove(profileId))resetSession();result=vault.snapshot();epoch=session;}
+            synchronized(sessionLock){requireCurrent(scope,false);if(vault.remove(profileId))resetSession();DeviceNotifications.remove(this,profileId);LocalExtras.remove(this,profileId);DeviceNotifications.profileChanged(this);result=vault.snapshot();epoch=session;}
             replyForEpoch(id,true,result,epoch);return;
         }
         throw new IllegalArgumentException();
@@ -271,7 +288,7 @@ public final class MainActivity extends Activity {
                 long accountId=NativeDataPolicy.positiveId(me.getJSONObject("account").opt("id"));
                 long userId=NativeDataPolicy.positiveId(me.getJSONObject("user").opt("id"));
                 TokenVault.Activation activation=vault.acceptValidated(token,me,requestedProfile,timerHistory.legacy(accountId,userId));
-                resetSession();timerHistory.activate(activation.id);
+                resetSession();timerHistory.activate(activation.id);DeviceNotifications.profileChanged(this);
                 if(activation.migratedHistory)timerHistory.forgetLegacy(accountId,userId);
                 hydrateProfilePhoto(activation.id,session);
                 registerPhoto(me.getJSONObject("user"),false,session);
@@ -322,7 +339,7 @@ public final class MainActivity extends Activity {
             profileId=activation.id;if(activation.migratedHistory)timerHistory.forgetLegacy(accountId,userId);
         }else{
             if(!vault.identityMatches(profileId,data)){
-                vault.deactivate();resetSession();
+                vault.deactivate();resetSession();DeviceNotifications.profileChanged(this);
                 notifySessionInvalidated("Пользователь или рабочее пространство ключа изменились. Выберите подключение снова.",session);
                 throw new ScopeChanged();
             }
@@ -391,10 +408,86 @@ public final class MainActivity extends Activity {
             try{startActivityForResult(intent,pickerRequest);}catch(Exception error){pickerId=null;reply(id,false,"Не удалось открыть файлы");}
         }});
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);synchronized(sessionLock){
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
+        if(request==TOKEN_AUTH_REQUEST){TokenReveal reveal=pendingReveal;pendingReveal=null;if(reveal!=null){if(result==RESULT_OK)new android.os.Handler(android.os.Looper.getMainLooper()).post(()->showToken(reveal));else reply(reveal.requestId,true,obj("revealed",false));}return;}
+        synchronized(sessionLock){
         if(request==pickerRequest&&pickerId!=null){String id=pickerId;long epoch=pickerEpoch;pickerId=null;if(result!=RESULT_OK||data==null){reply(id,true,new JSONArray());return;}List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());pool.execute(()->{List<String> added=new ArrayList<>();try{if(uris.size()>10||epoch!=session||files.size()+uris.size()>50)throw new IOException();JSONArray out=new JSONArray();for(Uri u:uris){if(!"content".equals(u.getScheme()))throw new IOException();String name="file",mime=getContentResolver().getType(u);long size=-1;try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){if(c!=null&&c.moveToFirst()){if(!c.isNull(0))name=c.getString(0);if(!c.isNull(1))size=c.getLong(1);}}if(mime==null)mime="application/octet-stream";name=safeName(name);if(size>limit(mime))throw new IOException();String handle=UUID.randomUUID().toString();synchronized(sessionLock){if(epoch!=session)throw new IOException();files.put(handle,new SelectedFile(u,name,mime,size));}added.add(handle);out.put(obj("id",handle).put("name",name).put("mime",mime).put("size",size));}replyForEpoch(id,true,out,epoch);}catch(Exception e){for(String handle:added)files.remove(handle);reply(id,false,"Не удалось выбрать файлы: максимум 10; изображения до 15 МБ, остальные до 100 МБ");}});}
         if(request==exportRequest&&exportId!=null){String id=exportId;File tmp=exportFile;long epoch=exportEpoch;exportId=null;exportFile=null;if(result!=RESULT_OK||data==null||data.getData()==null||epoch!=session){tmp.delete();reply(id,true,obj("saved",false));return;}Uri dest=data.getData();pool.execute(()->{try(InputStream in=new FileInputStream(tmp);OutputStream out=getContentResolver().openOutputStream(dest,"w")){if(out==null)throw new IOException();copy(in,out,Long.MAX_VALUE,epoch);replyForEpoch(id,true,obj("saved",true),epoch);}catch(Exception e){reply(id,false,"Не удалось сохранить файл полностью");}finally{tmp.delete();}});}
     }}
+    private static final class TokenReveal {
+        final String requestId,profileId; final Scope scope;
+        TokenReveal(String r,String p,Scope s){requestId=r;profileId=p;scope=s;}
+    }
+    private void requestTokenReveal(String id,String profile,Scope scope){
+        try{
+            synchronized(sessionLock){requireCurrent(scope,false);if(!foreground||pendingReveal!=null||revealDialog!=null)throw new IllegalStateException();vault.tokenFor(profile);}
+            android.app.KeyguardManager km=(android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+            if(!km.isDeviceSecure()){reply(id,false,"Настройте PIN-код, пароль или графический ключ в Android.");return;}
+            TokenReveal reveal=new TokenReveal(id,profile,scope);pendingReveal=reveal;
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.hardware.biometrics.BiometricPrompt prompt=new android.hardware.biometrics.BiometricPrompt.Builder(this)
+                    .setTitle("Подтверждение владельца устройства").setSubtitle("Просмотр сохранённого API-ключа")
+                    .setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG|android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL).build();
+                prompt.authenticate(new android.os.CancellationSignal(),getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
+                    @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult result){if(pendingReveal!=reveal)return;pendingReveal=null;showToken(reveal);}
+                    @Override public void onAuthenticationError(int code,CharSequence text){if(pendingReveal!=reveal)return;pendingReveal=null;reply(id,true,obj("revealed",false));}
+                });
+            }else{
+                Intent auth=km.createConfirmDeviceCredentialIntent("Подтверждение владельца устройства","Просмотр сохранённого API-ключа");
+                if(auth==null)throw new IllegalStateException();startActivityForResult(auth,TOKEN_AUTH_REQUEST);
+            }
+        }catch(Exception e){pendingReveal=null;reply(id,false,"Не удалось подтвердить владельца устройства.");}
+    }
+    private void showToken(TokenReveal reveal){
+        try{
+            synchronized(sessionLock){requireCurrent(reveal.scope,false);if(!foreground||isFinishing()||destroyed){reply(reveal.requestId,true,obj("revealed",false));return;}String token=vault.tokenFor(reveal.profileId);
+                android.widget.TextView value=new android.widget.TextView(this);value.setPadding(24,16,24,16);value.setTextIsSelectable(false);value.setText(token);value.setTypeface(android.graphics.Typeface.MONOSPACE);
+                android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(value);
+                boolean secureAlready=(getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0;
+                getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("API-ключ").setView(scroll)
+                    .setPositiveButton("Копировать",(d,w)->{synchronized(sessionLock){try{requireCurrent(reveal.scope,false);String current=vault.tokenFor(reveal.profileId);if(!ProfilePolicy.sameToken(token,current))throw new ScopeChanged();
+                        ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);ClipData clip=ClipData.newPlainText("API-ключ Tasky",current);android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);cm.setPrimaryClip(clip);
+                        android.widget.Toast.makeText(this,"Ключ скопирован",android.widget.Toast.LENGTH_SHORT).show();}catch(Exception e){android.widget.Toast.makeText(this,"Подключение изменено",android.widget.Toast.LENGTH_SHORT).show();}}})
+                    .setNegativeButton("Закрыть",null).create();
+                revealDialog=dialog;dialog.setOnDismissListener(d->{value.setText("");if(revealDialog==dialog)revealDialog=null;if(!secureAlready)getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);});
+                dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(revealDialog==dialog)dialog.dismiss();},60000);
+                reply(reveal.requestId,true,obj("revealed",true));
+            }
+        }catch(Exception e){reply(reveal.requestId,false,"Подключение изменено или недоступно.");}
+    }
+    private void applyNotificationSettings(){
+        if(!foreground)return;
+        if(DeviceNotifications.enabled(this)&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            if(!pendingNotificationApply){pendingNotificationApply=true;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_PERMISSION_REQUEST);}return;
+        }
+        DeviceNotifications.resume(this);
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==NOTIFICATION_PERMISSION_REQUEST){pendingNotificationApply=false;DeviceNotifications.resume(this);}}
+    private JSONObject previewImage(JSONObject p,Scope scope)throws Exception{
+        final String token; final HttpUrl url; final boolean attachment=p.has("task_id");
+        synchronized(sessionLock){requireCurrent(scope,false);token=vault.get();}
+        if(attachment){long task=NativeDataPolicy.positiveId(p.opt("task_id")),file=NativeDataPolicy.positiveId(p.opt("file_id"));if(task==0||file==0||token.isEmpty())throw new IllegalArgumentException();url=trusted("https://api.tasky.online/v2/tasks/"+task+"/files/"+file);}
+        else{url=HttpUrl.get(p.getString("url"));if(!"https".equals(url.scheme())||url.port()!=443||!url.username().isEmpty()||!url.password().isEmpty()||!(url.host().equals("tasky.online")||url.host().endsWith(".tasky.online")))throw new IllegalArgumentException();}
+        Request.Builder request=new Request.Builder().url(url).get();if(attachment)request.header("X-Api-Key",token);
+        Call call=http.newCall(request.build());synchronized(sessionLock){requireCurrent(scope,false);activeCalls.add(call);}
+        try(Response response=call.execute()){
+            if(!response.isSuccessful()||response.body()==null)throw new IOException("image unavailable");
+            if(response.body().contentLength()>IMAGE_LIMIT)throw new IOException("file_limit");
+            byte[] bytes=readLimited(response.body().byteStream(),(int)IMAGE_LIMIT);
+            android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
+            if(options.outWidth<1||options.outHeight<1||options.outWidth>50000||options.outHeight>50000)throw new IOException("invalid image");
+            int max=p.optBoolean("thumbnail")?320:2048;int sample=1;while(Math.max(options.outWidth,options.outHeight)/sample>max)sample*=2;
+            options.inSampleSize=sample;options.inJustDecodeBounds=false;android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);if(bitmap==null)throw new IOException("invalid image");
+            try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);if(out.size()>4*1024*1024){out.reset();bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,out);}if(out.size()>4*1024*1024)throw new IOException("file_limit");
+                String mime=out.toByteArray()[0]==(byte)0x89?"image/png":"image/jpeg";
+                synchronized(sessionLock){requireCurrent(scope,false);}
+                return obj("data_url","data:"+mime+";base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP));
+            }finally{bitmap.recycle();}
+        }finally{synchronized(sessionLock){activeCalls.remove(call);}}
+    }
     private static String safeName(String name){String n=name.replaceAll("[\\\\/\\p{Cntrl}]","_").trim();if(n.isEmpty()||n.equals(".")||n.equals(".."))n="file";return n.length()>200?n.substring(0,200):n;}
     private static long limit(String mime){return Arrays.asList("image/jpeg","image/png","image/gif","image/webp").contains(mime.toLowerCase(Locale.ROOT))?IMAGE_LIMIT:FILE_LIMIT;}
     private RequestBody fileBody(String handle,String requiredMime,long epoch){SelectedFile f=files.get(handle);if(f==null||requiredMime!=null&&!requiredMime.equals(f.mime))throw new IllegalArgumentException();long max=limit(f.mime);return new RequestBody(){@Override public MediaType contentType(){return MediaType.parse(f.mime);}@Override public long contentLength(){return f.size;}@Override public boolean isOneShot(){return true;}@Override public void writeTo(BufferedSink sink)throws IOException{try(InputStream in=getContentResolver().openInputStream(f.uri)){if(in==null)throw new IOException();byte[] b=new byte[65536];long sum=0;int n;while((n=in.read(b))!=-1){if(epoch!=session)throw new IOException();sum+=n;if(sum>max)throw new IOException("file_limit");sink.write(b,0,n);}if(f.size>=0&&sum!=f.size)throw new IOException();}}};}

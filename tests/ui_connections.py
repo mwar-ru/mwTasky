@@ -31,6 +31,7 @@ def mount(browser, initial=None, seed=True, before_app=None):
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.set_content(HTML)
+    page.evaluate("window.__fixtureDisableAutoRefresh = true")
     if initial is not None:
         page.evaluate('state => { window.__fixtureLocalState = state; }', initial)
     for name in SCRIPT_NAMES:

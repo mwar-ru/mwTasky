@@ -18,6 +18,7 @@
             tasks:{mine:true, preset:'mine_active', query:'', filters:{'state[]':['open']}},
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
+            reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
             boards:{}, recentTaskIds:[], drafts:{}
         };
     }
@@ -70,6 +71,11 @@
             };
         }
         if (source.projects) result.projects = {query:text(source.projects.query, 200), filters:filters(source.projects.filters, true)};
+        const reports=object(source.reports), rq=object(reports.query);
+        result.reports={preset:['department','previous','current','custom'].includes(reports.preset)?reports.preset:'current',query:{}};
+        if(Array.isArray(rq['group_id[]']))result.reports.query['group_id[]']=ids(rq['group_id[]'],100);
+        if(Array.isArray(rq['state[]']))result.reports.query['state[]']=[...new Set(rq['state[]'].filter(v=>states.includes(v)))];
+        for(const key of ['created_from','created_to','closed_from','closed_to'])if(typeof rq[key]==='string'&&rq[key])result.reports.query[key]=text(rq[key],25);
         const notifications = object(source.notifications);
         result.notifications.category = notifications.category === 'archive' ? 'archive' : 'active';
         if (notifications.readed === 0 || notifications.readed === 1) result.notifications.readed = notifications.readed;

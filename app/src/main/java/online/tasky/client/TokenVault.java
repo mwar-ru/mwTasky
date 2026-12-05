@@ -8,6 +8,7 @@ import android.util.Base64;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -47,6 +48,11 @@ final class TokenVault {
         Photo(long userId, String source, long revision) { this.userId = userId; this.source = source; this.revision = revision; }
     }
 
+    private static TokenVault shared;
+    static synchronized TokenVault shared(Context context) {
+        if (shared == null) shared = new TokenVault(context.getApplicationContext());
+        return shared;
+    }
     TokenVault(Context context) { prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE); }
     private KeyStore store() throws Exception { KeyStore ks = KeyStore.getInstance("AndroidKeyStore"); ks.load(null); return ks; }
     private SecretKey key(String alias, boolean create) throws Exception {
@@ -184,7 +190,7 @@ final class TokenVault {
         long accountId = NativeDataPolicy.positiveId(account.opt("id")), userId = NativeDataPolicy.positiveId(user.opt("id"));
         if (accountId == 0 || userId == 0) throw new JSONException("Invalid me identity");
         if (profile.has("accountId") && (profile.optLong("accountId") != accountId || profile.optLong("userId") != userId)) {
-            profile.remove("uiState"); profile.remove("lastTimerTaskId"); profile.remove("photoSource"); profile.remove("avatarDataUrl"); profile.remove("photoRevision");
+            profile.remove("uiState"); profile.remove("deviceFeed"); profile.remove("localExtras"); profile.remove("lastTimerTaskId"); profile.remove("photoSource"); profile.remove("avatarDataUrl"); profile.remove("photoRevision");
         }
         profile.put("accountId", accountId).put("userId", userId)
             .put("accountName", ProfilePolicy.label(account.opt("name"), 512, "Рабочее пространство #" + accountId))
@@ -317,4 +323,16 @@ final class TokenVault {
         if (java.util.Objects.equals(timer(id), taskId)) return;
         profile.put("lastTimerTaskId", taskId == null ? JSONObject.NULL : taskId); commit(next, false);
     }
+    synchronized JSONObject extra(String id,String key) throws Exception {
+        if(!Arrays.asList("deviceFeed","localExtras").contains(key))throw new IllegalArgumentException();
+        JSONObject value=required(load(),id).optJSONObject(key);
+        return value==null?new JSONObject():new JSONObject(value.toString());
+    }
+    synchronized void extra(String id,String key,JSONObject value) throws Exception {
+        if(!Arrays.asList("deviceFeed","localExtras").contains(key)||value.toString().getBytes(StandardCharsets.UTF_8).length>192*1024)throw new IllegalArgumentException();
+        JSONObject next=copy(),profile=required(next,id);JSONObject old=profile.optJSONObject(key);
+        if(old!=null&&old.toString().equals(value.toString()))return;
+        profile.put(key,value);commit(next,false);
+    }
+
 }

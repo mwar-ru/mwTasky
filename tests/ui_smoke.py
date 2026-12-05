@@ -39,7 +39,8 @@ with sync_playwright() as pw:
         '<style>' + (assets / 'style.css').read_text() + '</style>',
     )
     page.set_content(html)
-    for path in [assets / 'spec.js', assets / 'project-icons.js', assets / 'api.js', ROOT / 'tests/mock-bridge.js', assets / 'avatars.js', assets / 'ui-state.js', assets / 'app.js']:
+    page.evaluate('window.__fixtureDisableAutoRefresh = true')
+    for path in [assets / 'spec.js', assets / 'project-icons.js', assets / 'api.js', ROOT / 'tests/mock-bridge.js', assets / 'avatars.js', assets / 'reports.js', assets / 'ui-state.js', assets / 'app.js']:
         page.add_script_tag(content=path.read_text())
 
     def button(name):
@@ -351,7 +352,7 @@ with sync_playwright() as pw:
     button('Загрузить').click()
     page.get_by_text('тест.pdf', exact=True).wait_for()
     wait_req('uploadTaskFile')
-    button('Скачать').first.click()
+    button('Скачать тест.pdf').first.click()
     wait_req('downloadTaskFile')
     page.get_by_text('Файл сохранён', exact=True).wait_for()
 
@@ -434,10 +435,11 @@ with sync_playwright() as pw:
     restored_errors = []
     restored.on('pageerror', lambda error: restored_errors.append(str(error)))
     restored.set_content(html)
-    for path in [assets/'spec.js',assets/'project-icons.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'ui-state.js']:
+    for path in [assets/'spec.js',assets/'project-icons.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'reports.js',assets/'ui-state.js']:
         code = path.read_text()
         restored.add_script_tag(content=code)
     restored.evaluate('window.__taskyFixture.seedProfiles(); window.__taskyFixture.setHistory(5513)')
+    restored.evaluate('window.__fixtureDisableAutoRefresh = true')
     restored.add_script_tag(content=(assets/'app.js').read_text())
     restored_dock = restored.locator('.timer-dock')
     expect(restored_dock).to_have_attribute('data-task-id','5513')
