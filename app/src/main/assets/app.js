@@ -645,8 +645,10 @@ function draw(options = {}) {
         refreshTimerUi();
         V.refresh();
         const epoch = session;
+        const targetScroll = options.scroll ?? view.scroll ?? 0;
+        window.scrollTo(0, targetScroll);
         requestAnimationFrame(() => {
-            if (epoch === session && currentView === view) window.scrollTo(0, view.scroll || 0);
+            if (epoch === session && currentView === view && view.valid) window.scrollTo(0, targetScroll);
         });
         persistPreferences();
         return;

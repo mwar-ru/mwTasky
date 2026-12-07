@@ -114,13 +114,30 @@ with sync_playwright() as pw:
     row = task_title(page, 'Составить план релиза')
     row.wait_for()
     row.scroll_into_view_if_needed()
-    page.evaluate("window.__savedList = document.querySelector('.tasks-list'); window.__savedScroll = window.scrollY")
+    # Playwright can scroll the element again during click actionability/focus.
+    # Record the offset at the actual navigation click, before the app handler.
+    page.evaluate("""() => {
+        window.__savedList = document.querySelector('.tasks-list');
+        window.__savedScroll = null;
+        window.addEventListener('click', () => {
+            window.__savedScroll = window.scrollY;
+        }, {capture: true, once: true});
+    }""")
     list_count = page.evaluate("window.__requests.filter(r => r.operation === 'listTasks').length")
     row.click()
+    assert page.evaluate('Number.isFinite(window.__savedScroll) && window.__savedScroll > 0'), 'Navigation must start from a scrolled list'
     page.get_by_role('heading', name='Составить план релиза', exact=True).wait_for()
     btn(page, 'Назад').click()
     task_title(page, 'Составить план релиза').wait_for()
-    page.wait_for_function('Math.abs(window.scrollY - window.__savedScroll) <= 2')
+    try:
+        page.wait_for_function('Math.abs(window.scrollY - window.__savedScroll) <= 2')
+    except Exception as error:
+        details = page.evaluate("""() => ({
+            expected: window.__savedScroll, actual: window.scrollY,
+            maxScroll: document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight,
+            sameList: document.querySelector('.tasks-list') === window.__savedList
+        })""")
+        raise AssertionError(f'List scroll restoration failed: {details}') from error
     assert page.evaluate("document.querySelector('.tasks-list') === window.__savedList")
     assert page.evaluate("window.__requests.filter(r => r.operation === 'listTasks').length") == list_count
     snapshot(page, 'list-position-restored')
