@@ -487,7 +487,7 @@ public final class MainActivity extends Activity {
         final String token;HttpUrl url;final boolean attachment=p.has("task_id"),thumbnail=p.optBoolean("thumbnail");
         synchronized(sessionLock){requireCurrent(scope,false);token=vault.get();}
         if(attachment){long task=NativeDataPolicy.positiveId(p.opt("task_id")),file=NativeDataPolicy.positiveId(p.opt("file_id"));if(task==0||file==0||token.isEmpty())throw new IllegalArgumentException();url=trusted("https://api.tasky.online/v2/tasks/"+task+"/files/"+file);}
-        else{url=HttpUrl.get(p.getString("url"));if(!imageUrlAllowed(url)||!taskyImageHost(url)&&(thumbnail||!p.optBoolean("allowExternal")))throw new IllegalArgumentException();}
+        else{url=HttpUrl.get(p.getString("url"));if(!imageUrlAllowed(url)||!taskyImageHost(url)&&!p.optBoolean("allowExternal"))throw new IllegalArgumentException();}
         byte[] bytes=null;
         for(int hop=0;hop<=3;hop++){
             if(!imageUrlAllowed(url))throw new IOException("invalid image URL");
@@ -499,7 +499,7 @@ public final class MainActivity extends Activity {
                 int code=response.code();
                 if(code==301||code==302||code==303||code==307||code==308){
                     String location=response.header("Location");HttpUrl next=location==null?null:url.resolve(location);
-                    if(hop==3||!imageUrlAllowed(next)||thumbnail&&!attachment&&!taskyImageHost(next))throw new IOException("invalid image redirect");
+                    if(hop==3||!imageUrlAllowed(next)||thumbnail&&!attachment&&!p.optBoolean("allowExternal")&&!taskyImageHost(next))throw new IOException("invalid image redirect");
                     url=next;continue;
                 }
                 if(!response.isSuccessful()||response.body()==null)throw new IOException("image unavailable");
@@ -510,7 +510,7 @@ public final class MainActivity extends Activity {
         if(bytes==null)throw new IOException("image unavailable");
         android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
         if(options.outWidth<1||options.outHeight<1||options.outWidth>50000||options.outHeight>50000)throw new IOException("invalid image");
-        int max=thumbnail?320:2048;int sample=1;while(Math.max(options.outWidth,options.outHeight)/sample>max)sample*=2;
+        int max=thumbnail?640:2048;int sample=1;while(Math.max(options.outWidth,options.outHeight)/sample>max)sample*=2;
         options.inSampleSize=sample;options.inJustDecodeBounds=false;android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);if(bitmap==null)throw new IOException("invalid image");
         try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
             bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);if(out.size()>4*1024*1024){out.reset();bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,out);}if(out.size()==0||out.size()>4*1024*1024)throw new IOException("file_limit");

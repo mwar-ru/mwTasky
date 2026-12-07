@@ -31,6 +31,8 @@ taskList.push(
 );
 let comments=[{id:'66f1c0a2b3e4d5f6a7b8c9d0',owner_id:17,text:'Согласовала первый вариант. **Можно проверять.**',reactions:{like:[10]},created_at:fixtureDate(-1,'14:30')}];
 taskList[0].files[9033]={id:9033,name:'скриншот.png',mime:'image/png',size:42000,owner_id:17};
+taskList[0].files[9033].remote_hash='fixture-image-hash-9033';
+taskList[0].body_markdown+='\n\n![Макет в описании](https://cdn.example.test/files/fixture-image-hash-9033.png)';
 comments[0].text+='\n\n![Скриншот](https://api.tasky.online/v2/tasks/5513/files/9033)\n\n[Инструкция](https://example.test/guide_(new))\n\n[Изображение по ссылке](https://example.test/picture.png)';
 let timer=null,hasToken=false,nextTask=5520,nextProject=304,nextComment=1;
 
@@ -402,7 +404,7 @@ if(legacyAuthenticated&&!profileRecord())saveProfile('primary');
 window.TaskyNative={call(id,command,payload){
  let p;try{p=JSON.parse(payload);}catch(error){setTimeout(()=>window.taskyReply(id,false,String(error)),0);return;}
  const profileId=local.activeProfileId,legacyFixture=local.legacyActive?local.legacyFixture:null,operation=operationName(command,p);
- window.__nativeRequests.push({id,command,operation,profileId,expectedProfileId:p.expectedProfileId??null,action:p.action||null});
+ window.__nativeRequests.push({id,command,operation,profileId,expectedProfileId:p.expectedProfileId??null,action:p.action||null,...(command==='previewImage'?{thumbnail:!!p.thumbnail,file_id:p.file_id??null,allowExternal:!!p.allowExternal,url:p.url??null}:{})});
  const sessionBound=['send','avatar','timerHistory','uiState','pick','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock'].includes(command);
  const hasExpected=Object.prototype.hasOwnProperty.call(p,'expectedProfileId');
  const bootstrap=command==='send'&&p.method==='GET'&&p.url==='https://api.tasky.online/v2/me';

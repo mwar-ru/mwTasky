@@ -302,6 +302,12 @@ with sync_playwright() as pw:
     button('Закрыть').click()
     expect(page.locator('.markdown strong').filter(has_text='юристами')).to_be_visible()
     expect(page.locator('.markdown li').filter(has_text='Проверить сроки')).to_be_visible()
+    inline_description = button('Просмотр Макет в описании')
+    inline_description.scroll_into_view_if_needed()
+    expect(inline_description.locator('img')).to_be_visible()
+    expect(inline_description.locator('img')).to_have_attribute('src', re.compile(r'^data:image/'))
+    assert page.evaluate("window.__nativeRequests.some(r=>r.command==='previewImage'&&r.thumbnail&&r.file_id===9033)")
+    snapshot('description-inline-image')
     mention = page.locator('.markdown .user-mention').filter(has_text='Анна Смирнова')
     mention.scroll_into_view_if_needed()
     avatar_loaded(mention, 17)
@@ -349,11 +355,49 @@ with sync_playwright() as pw:
     page.get_by_text('Согласовала первый вариант.', exact=False).wait_for()
     avatar_loaded(page.locator('.content'), 17)
     expect(page.locator('.markdown a.md-link').filter(has_text='Инструкция')).to_have_attribute('href','https://example.test/guide_(new)')
-    button('Просмотр Скриншот').click()
-    expect(page.locator('.image-viewer img')).to_be_visible()
+    inline_comment = button('Просмотр Скриншот')
+    inline_comment.scroll_into_view_if_needed()
+    expect(inline_comment.locator('img')).to_be_visible()
+    snapshot('comments-inline-image')
+    inline_comment.click()
+    viewer = page.locator('.image-viewer')
+    expect(viewer.locator('img')).to_be_visible()
+    page.wait_for_function("document.querySelector('.image-viewer img')?.naturalWidth > 0")
+    zoom = page.get_by_label('Масштаб изображения', exact=True)
+    expect(zoom).to_have_value('100')
+    # Exercise pointer geometry, two fingers, pan, cancellation, and slider sync.
+    viewer.evaluate('''el => {
+      const r=el.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+      function emit(type,id,dx,dy){el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,clientX:x+dx,clientY:y+dy,button:0}));}
+      emit('pointerdown',11,-30,0);emit('pointerdown',12,30,0);
+      emit('pointermove',11,-60,0);emit('pointermove',12,60,0);
+      emit('pointerup',12,60,0);emit('pointerup',11,-60,0);
+    }''')
+    expect(zoom).to_have_value('200')
+    expect(page.locator('.zoom-percent')).to_have_text('200%')
+    before = viewer.locator('img').evaluate('el => el.style.transform')
+    viewer.evaluate('''el=>{const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+      for(const [type,dx] of [['pointerdown',0],['pointermove',35],['pointercancel',35]])el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:13,clientX:x+dx,clientY:y}));}''')
+    assert viewer.locator('img').evaluate('el=>el.style.transform') != before
+    snapshot('image-viewer-pinch')
+    # Converging fingers shrink the same scale back to the fitted image.
+    viewer.evaluate('''el=>{const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+      function emit(type,id,dx){el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,clientX:x+dx,clientY:y}));}
+      emit('pointerdown',21,-60);emit('pointerdown',22,60);emit('pointermove',21,-30);emit('pointermove',22,30);emit('pointerup',22,30);emit('pointerup',21,-30);}''')
+    expect(zoom).to_have_value('100')
+    zoom.evaluate("el=>{el.value='250';el.dispatchEvent(new Event('input',{bubbles:true}));}")
+    expect(page.locator('.zoom-percent')).to_have_text('250%')
+    button('Сбросить масштаб').click()
+    expect(zoom).to_have_value('100')
     snapshot('image-viewer')
     button('Закрыть').click()
-    button('Просмотр Изображение по ссылке').click()
+    remote = button('Просмотр Изображение по ссылке')
+    expect(remote.locator('img')).to_have_count(0)
+    assert not page.evaluate("window.__nativeRequests.some(r=>r.command==='previewImage'&&r.url==='https://example.test/picture.png')")
+    button('Загрузить превью Изображение по ссылке').click()
+    expect(remote.locator('img')).to_be_visible()
+    assert page.evaluate("window.__nativeRequests.some(r=>r.command==='previewImage'&&r.thumbnail&&r.allowExternal&&r.url==='https://example.test/picture.png')")
+    remote.click()
     expect(page.locator('.image-viewer img')).to_be_visible()
     button('Закрыть').click()
     snapshot('comments')

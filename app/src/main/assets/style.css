@@ -628,3 +628,18 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 /* v0.5.2: the compact dock always identifies its task. */
 .dock-mini{min-width:0;gap:6px}.dock-mini .icon-svg{flex:none}.dock-mini-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:1.35;font-weight:550}.dock-mini .timer-dock-time{flex:none;font-size:13px;font-variant-numeric:tabular-nums}.timer-dock.is-paused .dock-mini .timer-digits{color:var(--muted)}
 .markdown .md-link{overflow-wrap:anywhere;white-space:normal;text-decoration:underline}.markdown .attachment-image{vertical-align:middle}
+
+/* v0.5.3: inline media and pointer-based viewer. */
+.inline-image { display:block; min-width:0; max-width:100%; margin:6px 0; }
+.inline-image .attachment-image { margin:0; }
+.attachment-preview img { width:auto; max-width:100%; height:auto; max-height:320px; object-fit:contain; }
+.image-preview-load { display:block; width:100%; margin-top:3px; }
+.image-preview-load[hidden] { display:none !important; }
+.image-viewer { position:relative; overflow:hidden; touch-action:none; overscroll-behavior:contain; user-select:none; -webkit-user-select:none; background:var(--surface2); }
+.image-viewer img { position:absolute; left:50%; top:50%; max-width:none; max-height:none; width:auto; height:auto; transform-origin:center; touch-action:none; pointer-events:none; user-select:none; -webkit-user-drag:none; }
+.image-viewer.zoomed { cursor:grab; }
+.image-viewer.zoomed:active { cursor:grabbing; }
+.zoom-percent { min-width:40px; font-size:12px; font-variant-numeric:tabular-nums; text-align:right; }
+.zoom-hint { font-size:12px; margin:0; }
+.image-sheet .image-viewer + .row { gap:6px; flex-wrap:nowrap; }
+.image-sheet .image-viewer + .row .quiet { flex:none; padding:4px 6px; }
