@@ -40,11 +40,18 @@ with sync_playwright() as pw:
     )
     html = html.replace('<link rel="stylesheet" href="desktop.css">', '')
     page.set_content(html)
-    page.evaluate('window.__fixtureDisableAutoRefresh = true')
+    page.evaluate('window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true')
     for path in [assets / 'spec.js', assets / 'project-icons.js', assets / 'api.js', ROOT / 'tests/mock-bridge.js', assets / 'avatars.js', assets / 'reports.js', assets / 'ui-state.js', assets / 'app.js']:
         page.add_script_tag(content=path.read_text())
 
+    def ensure_filters():
+        toggle=page.locator('.filter-toggle')
+        if toggle.is_visible() and toggle.get_attribute('aria-expanded')=='false':
+            toggle.click()
+            page.locator('.filter-panel').wait_for()
     def button(name):
+        if name in ('Только мои','Фильтры','В работе','Список','Доска','Статусы','Период показа завершённых задач','Найти','Вернуться к списку'):
+            ensure_filters()
         return page.get_by_role('button', name=name, exact=True)
 
     def heading(name):
@@ -222,6 +229,7 @@ with sync_playwright() as pw:
 
     # A preset preserves the explicitly selected personal scope. The review
     # fixture belongs to another employee, so it appears only after opting out.
+    ensure_filters()
     page.get_by_label('Вид задач', exact=True).select_option('review')
     page.get_by_text('По выбранным условиям задач нет', exact=True).wait_for()
     expect(button('Только мои')).to_have_attribute('aria-pressed', 'true')
@@ -237,12 +245,15 @@ with sync_playwright() as pw:
         ('done', 'Передать материалы клиенту'),
         ('deferred', 'Вернуться к плану следующего месяца'),
     ]:
+        ensure_filters()
         page.get_by_label('Вид задач', exact=True).select_option(preset)
         task_title(title).wait_for()
         expect(button('Только мои')).to_have_attribute('aria-pressed', 'false')
         query = request_query('listTasks')
         assert query['state[]'] == [preset], query
         assert 'resp_id[]' not in query and 'cursor' not in query and 'complete_to' not in query, query
+
+    ensure_filters()
 
     page.get_by_label('Вид задач', exact=True).select_option('overdue')
     task_title('Согласовать доступы к рабочему пространству').wait_for()
@@ -256,6 +267,7 @@ with sync_playwright() as pw:
 
     # The project selector must read the second directory page. Applying a
     # project filter must keep "Only mine" until the user explicitly changes it.
+    ensure_filters()
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title('Подготовить договор для клиента').wait_for()
     button('Фильтры').click()
@@ -274,10 +286,12 @@ with sync_playwright() as pw:
     task_title('Согласовать доступы к рабочему пространству').wait_for()
     query = request_query('listTasks')
     assert query['projects[]'] == ['303'] and 'resp_id[]' not in query, query
+    ensure_filters()
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title('Подготовить договор для клиента').wait_for()
 
     # Departments are expanded into API author/assignee filters, never sent as unknown API parameters.
+    ensure_filters()
     page.get_by_label('Вид задач', exact=True).select_option('all')
     button('Фильтры').click()
     heading('Фильтры задач').wait_for()
@@ -292,6 +306,7 @@ with sync_playwright() as pw:
     task_title('Подготовить договор для клиента').wait_for()
     query=request_query('listTasks')
     assert 'resp_group_ids' not in query and 'author_group_ids' not in query,query
+    ensure_filters()
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title('Подготовить договор для клиента').wait_for()
 
@@ -572,11 +587,11 @@ with sync_playwright() as pw:
 
     # Progress and ready update button, including the same state on re-entering More.
     nav('Ещё')
-    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.11',percent:42})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.12',percent:42})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
     expect(page.locator('.update-control progress')).to_be_visible()
     assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
-    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.11',percent:100})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.12',percent:100})")
     expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')
     page.locator('.update-control').click()
     page.wait_for_function('window.__updateInstalls===1')
@@ -587,7 +602,7 @@ with sync_playwright() as pw:
     page.get_by_text('Редизайн сайта', exact=True).wait_for()
     page.get_by_text('Редизайн сайта', exact=True).click()
     heading('Редизайн сайта').wait_for()
-    heading('План').wait_for()
+    expect(page.locator('.current-filter')).to_contain_text('План')
     task_title('Обновлённый договор').wait_for()
     snapshot('board')
     button('Переместить').click()
@@ -709,7 +724,7 @@ with sync_playwright() as pw:
         code = path.read_text()
         restored.add_script_tag(content=code)
     restored.evaluate('window.__taskyFixture.seedProfiles(); window.__taskyFixture.setHistory(5513)')
-    restored.evaluate('window.__fixtureDisableAutoRefresh = true')
+    restored.evaluate('window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true')
     restored.add_script_tag(content=(assets/'app.js').read_text())
     restored_dock = restored.locator('.timer-dock')
     expect(restored_dock).to_have_attribute('data-task-id','5513')
@@ -762,7 +777,7 @@ with sync_playwright() as pw:
     desktop_errors=[]
     desktop_page.on('pageerror', lambda error: desktop_errors.append(str(error)))
     desktop_page.set_content(html.replace('</head>', '<style>'+(assets/'desktop.css').read_text()+'</style></head>'))
-    desktop_page.evaluate('window.__taskyDesktopPreview=true;window.__fixtureDisableAutoRefresh=true')
+    desktop_page.evaluate('window.__taskyDesktopPreview=true;window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true')
     for path in [assets/'spec.js',assets/'project-icons.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'reports.js',assets/'ui-state.js']:
         desktop_page.add_script_tag(content=path.read_text())
     desktop_page.evaluate('window.__taskyFixture.seedProfiles()')

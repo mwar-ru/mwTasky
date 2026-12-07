@@ -1,0 +1,118 @@
+"""GitHub Actions only: production auto paging, filter gestures, refresh and adaptive dock."""
+import pathlib
+import re
+from urllib.parse import parse_qs, urlsplit
+from playwright.sync_api import expect, sync_playwright
+
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+ASSETS=ROOT/'app/src/main/assets'
+source=(ASSETS/'index.html').read_text()
+scripts=re.findall(r'<script defer src="([^"]+)"></script>',source)
+html=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',source)
+html=re.sub(r'<script defer[^>]*></script>','',html).replace('<link rel="stylesheet" href="style.css">','<style>'+(ASSETS/'style.css').read_text()+'</style>').replace('<link rel="stylesheet" href="desktop.css">','')
+
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(args=['--no-sandbox'])
+    page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True,timezone_id='Europe/Moscow',locale='ru-RU',reduced_motion='no-preference')
+    errors=[]
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    page.set_content(html)
+    page.evaluate("""() => {
+        window.__fixtureDisableAutoRefresh=true;window.__motionEvents=[];
+        const original=Element.prototype.animate;
+        Element.prototype.animate=function(frames,options){
+            if(this.dataset.listKey||this.classList.contains('list-exit-ghost'))window.__motionEvents.push(this.dataset.listKey||'exit');
+            return original.call(this,frames,options);
+        };
+    }""")
+    for name in scripts:
+        page.add_script_tag(content=(ASSETS/name).read_text())
+        if name=='api.js':
+            page.add_script_tag(content=(ROOT/'tests/mock-bridge.js').read_text())
+            page.evaluate('window.__taskyFixture.seedProfiles({includeReadonly:true})')
+    def row(id): return page.locator(f'.tasks-list [data-task-row-id="{id}"]')
+    def button(name): return page.get_by_role('button',name=name,exact=True)
+    def requests(operation):
+        return [parse_qs(urlsplit(q['url']).query) for q in page.evaluate('op=>window.__requests.filter(r=>r.operation===op)',operation)]
+    # Genuine Chromium touch input; no calling application gesture handlers directly.
+    cdp=page.context.new_cdp_session(page)
+    def swipe(locator,dy):
+        rect=locator.bounding_box()
+        assert rect, 'Gesture target not visible'
+        x=rect['x']+min(55,rect['width']/2)
+        y=rect['y']+min(18,rect['height']/2)
+        assert 0<y<page.viewport_size['height'],rect
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
+        for step in range(1,9):
+            cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x,'y':y+dy*step/8}]})
+            page.wait_for_timeout(15)
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+    row(5513).wait_for()
+    toggle=page.locator('.filter-toggle')
+    panel=page.locator('.filter-panel')
+    expect(toggle).to_have_attribute('aria-expanded','false')
+    expect(panel).to_be_hidden()
+    expect(page.locator('.current-filter')).to_contain_text('Мои активные')
+    expect(page.locator('.topbar').get_by_role('button',name='Обновить',exact=True)).to_have_count(0)
+    row(5516).wait_for()
+    assert any(q.get('cursor')==['page2'] for q in requests('listTasks'))
+    assert len([q for q in requests('listTasks') if q.get('cursor')==['page2'] and q.get('state[]')==['open']])==1
+    expect(row(5513)).to_have_count(1)
+    expect(page.get_by_role('button',name='Показать ещё',exact=True)).to_have_count(0)
+    page.evaluate('window.scrollTo(0,0)')
+    swipe(page.locator('.topbar-main'),95)
+    expect(toggle).to_have_attribute('aria-expanded','true')
+    expect(panel).to_be_visible()
+    page.wait_for_timeout(400)
+    swipe(panel.locator('.filter-handle'),-85)
+    expect(panel).to_be_hidden()
+    page.wait_for_timeout(400)
+    toggle.click();expect(panel).to_be_visible()
+    toggle.click();expect(panel).to_be_hidden()
+    # Changes are animated without losing an unchanged row; both touch refresh
+    # and F5 use the same path. Do not count animations from the initial load.
+    page.evaluate('window.scrollTo(0,0)')
+    page.wait_for_timeout(400)
+    page.evaluate("window.__oldRow=document.querySelector('[data-task-row-id=\"5513\"]');window.__motionEvents=[];window.__taskyFixture.remoteState(5514,'deferred')")
+    swipe(row(5513).locator('.task-row-main'),115)
+    expect(row(5514)).to_have_count(0)
+    expect(page.locator('.pull-indicator')).to_have_count(0)
+    assert page.evaluate("window.__oldRow===document.querySelector('[data-task-row-id=\"5513\"]')")
+    assert page.evaluate('window.__motionEvents.includes("exit")'),page.evaluate('window.__motionEvents')
+    page.wait_for_timeout(400)
+    page.evaluate('window.__motionEvents=[];document.activeElement?.blur()')
+    before=len(requests('listTasks'))
+    page.keyboard.press('F5')
+    page.wait_for_function('n=>window.__requests.filter(r=>r.operation==="listTasks").length>n',arg=before)
+    expect(page.locator('.pull-indicator')).to_have_count(0)
+    assert page.evaluate('window.__motionEvents.length')==0
+    button('Запустить таймер задачи #5513').click()
+    dock=page.locator('.timer-dock')
+    expect(dock).to_have_attribute('data-timer-status','running')
+    expect(dock.locator('.dock-toggle svg')).to_have_count(1)
+    assert dock.locator('.dock-toggle').evaluate("""button=>{const a=button.getBoundingClientRect(),b=button.querySelector('svg').getBoundingClientRect();return Math.abs(a.x+a.width/2-b.x-b.width/2)<=1&&Math.abs(a.y+a.height/2-b.y-b.height/2)<=1;}""")
+    page.set_viewport_size({'width':852,'height':393})
+    expect(page.locator('#app')).to_have_class(re.compile('side-compact'))
+    expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')
+    expect(dock.locator('.dock-close')).to_have_count(0)
+    dock.locator('.dock-toggle').click()
+    expect(dock.locator('.sidebar-dock-popover')).to_be_visible()
+    expect(dock.locator('.dock-toggle')).to_have_attribute('aria-expanded','true')
+    dock.locator('.dock-toggle').click()
+    expect(dock.locator('.sidebar-dock-popover')).to_have_count(0)
+    page.set_viewport_size({'width':1200,'height':720})
+    expect(page.locator('#app')).not_to_have_class(re.compile('side-compact'))
+    expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')
+    expect(dock.locator('.dock-close,.dock-toggle')).to_have_count(0)
+    assert page.locator('.sidebar-bottom').evaluate("el=>el.querySelector('.timer-dock').getBoundingClientRect().bottom<=el.querySelector('.desktop-account').getBoundingClientRect().top")
+    page.get_by_role('navigation',name='Разделы').get_by_role('button',name='Проекты',exact=True).click()
+    expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-timer-status','running')
+    page.wait_for_function("window.__requests.some(r=>r.operation==='listProjects'&&r.url.includes('projects-page2'))")
+    expect(page.locator('.current-filter')).to_contain_text('Все проекты')
+    page.set_viewport_size({'width':393,'height':852})
+    expect(page.locator('#app')).not_to_have_class(re.compile('side-layout'))
+    expect(dock).to_have_attribute('data-task-id','5513')
+    assert page.evaluate('Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)<=document.documentElement.clientWidth+1')
+    assert not errors,errors
+    browser.close()
+    print('Adaptive navigation, touch refresh, auto paging and timer dock smoke passed.')

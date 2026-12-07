@@ -23,7 +23,7 @@ with sync_playwright() as pw:
     page.on('pageerror',lambda e: errors.append(str(e)))
     page.set_content(HTML)
     page.evaluate("""() => {
-        window.__fixtureDisableAutoRefresh=true;window.__motionEvents=[];
+        window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true;window.__motionEvents=[];
         const original=Element.prototype.animate;
         Element.prototype.animate=function(frames,options){
             if(this.dataset.listKey||this.classList.contains('list-exit-ghost'))window.__motionEvents.push({key:this.dataset.listKey||'exit',frames});
@@ -36,7 +36,11 @@ with sync_playwright() as pw:
             page.add_script_tag(content=(ROOT/'tests/mock-bridge.js').read_text())
             page.evaluate('window.__taskyFixture.seedProfiles({includeReadonly:true})')
     def row(id): return page.locator(f'.tasks-list [data-task-row-id="{id}"]')
-    def button(name): return page.get_by_role('button',name=name,exact=True)
+    def button(name):
+        if name=='Период показа завершённых задач' and page.locator('.filter-toggle').get_attribute('aria-expanded')=='false':
+            page.locator('.filter-toggle').click()
+            page.locator('.filter-panel').wait_for()
+        return page.get_by_role('button',name=name,exact=True)
     def period(hours):
         button('Период показа завершённых задач').click()
         page.get_by_label('Показывать после завершения (часов)',exact=True).fill(str(hours))

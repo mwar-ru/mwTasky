@@ -33,7 +33,7 @@ def mount(browser, initial=None, seed=True, before_app=None):
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.set_content(HTML)
-    page.evaluate("window.__fixtureDisableAutoRefresh = true")
+    page.evaluate("window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true")
     if initial is not None:
         page.evaluate('state => { window.__fixtureLocalState = state; }', initial)
     for name in SCRIPT_NAMES:
@@ -47,7 +47,15 @@ def mount(browser, initial=None, seed=True, before_app=None):
     return page, errors
 
 
+def ensure_filters(page):
+    toggle=page.locator('.filter-toggle')
+    if toggle.is_visible() and toggle.get_attribute('aria-expanded')=='false':
+        toggle.click()
+        page.locator('.filter-panel').wait_for()
+
 def btn(page, name):
+    if name in ('В работе','Список','Доска','Статусы','Только мои','Фильтры'):
+        ensure_filters(page)
     return page.get_by_role('button', name=name, exact=True)
 
 
@@ -148,6 +156,7 @@ with sync_playwright() as pw:
     btn(page, 'Закрыть').click()
 
     # Task presets and sort survive a full UI restart, not only tab navigation.
+    ensure_filters(page)
     page.get_by_label('Вид задач', exact=True).select_option('done')
     task_title(page, 'Передать материалы клиенту').wait_for()
     flush(page)
@@ -169,6 +178,7 @@ with sync_playwright() as pw:
 
     # A text draft is not thrown away on dismiss or on a failed API write.
     nav(page, 'Задачи')
+    ensure_filters(page)
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title(page, 'Подготовить договор для клиента').click()
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
@@ -191,6 +201,7 @@ with sync_playwright() as pw:
 
     # Keep a distinct remembered task filter for the first connection.
     nav(page, 'Задачи')
+    ensure_filters(page)
     page.get_by_label('Вид задач', exact=True).select_option('done')
     task_title(page, 'Передать материалы клиенту').wait_for()
     flush(page)
@@ -198,6 +209,7 @@ with sync_playwright() as pw:
     assert not errors, errors
     page.close()
     page, errors = mount(browser, initial=initial)
+    ensure_filters(page)
     expect(page.get_by_label('Вид задач', exact=True)).to_have_value('done')
     task_title(page, 'Передать материалы клиенту').wait_for()
     nav(page, 'Проекты')
@@ -227,6 +239,7 @@ with sync_playwright() as pw:
     assert page.evaluate('window.__taskyFixture.activeProfileId()') == primary['id']
     expect(page.locator('.top-account')).to_have_text('Студия Север')
     switch(page, eastern['id'], 'Команда Восток')
+    ensure_filters(page)
     expect(page.get_by_label('Вид задач', exact=True)).to_have_value('mine_active')
     expect(page.locator('.content')).not_to_contain_text('Передать материалы клиенту')
     assert not page.evaluate('window.__taskyFixture.preferences().drafts || {}')
@@ -238,12 +251,15 @@ with sync_playwright() as pw:
     # Even two keys for the same account/user have independent state and scopes.
     open_connections(page)
     switch(page, readonly['id'], 'Студия Север')
+    ensure_filters(page)
     expect(page.get_by_label('Вид задач', exact=True)).to_have_value('mine_active')
     assert not page.evaluate('window.__taskyFixture.preferences().drafts || {}')
     expect(btn(page, 'Запустить таймер задачи #5513')).to_have_count(0)
     open_connections(page)
     switch(page, primary['id'], 'Студия Север')
+    ensure_filters(page)
     expect(page.get_by_label('Вид задач', exact=True)).to_have_value('done')
+    ensure_filters(page)
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title(page, 'Подготовить договор для клиента').click()
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
@@ -276,6 +292,7 @@ with sync_playwright() as pw:
         task_title(page, 'Подготовить договор для клиента').wait_for()
     expect(btn(page, 'Только мои')).to_have_attribute('aria-pressed', 'false')
     page.evaluate("window.__taskyFixture.holdNext('listTasks')")
+    ensure_filters(page)
     page.get_by_label('Вид задач', exact=True).select_option('review')
     page.wait_for_function('window.__taskyFixture.pendingResponses() > 0')
     open_connections(page)
