@@ -159,6 +159,11 @@ final class TokenVault {
         return legacy();
     }
     synchronized long userId(String id) throws Exception { return required(load(), id).getLong("userId"); }
+    synchronized String accountDomain(String id) throws Exception { return required(load(),id).optString("accountDomain",""); }
+    synchronized boolean timerWriteAllowed(String id) throws Exception {
+        JSONArray scopes=required(load(),id).optJSONArray("scopes");if(scopes==null)return false;
+        for(int i=0;i<scopes.length();i++)if("tasks:write".equals(scopes.optString(i)))return true;return false;
+    }
     synchronized boolean has() throws Exception {
         return activeId() != null || load().optBoolean("legacyActive") && prefs.contains("value");
     }
@@ -190,13 +195,14 @@ final class TokenVault {
         long accountId = NativeDataPolicy.positiveId(account.opt("id")), userId = NativeDataPolicy.positiveId(user.opt("id"));
         if (accountId == 0 || userId == 0) throw new JSONException("Invalid me identity");
         if (profile.has("accountId") && (profile.optLong("accountId") != accountId || profile.optLong("userId") != userId)) {
-            profile.remove("uiState"); profile.remove("deviceFeed"); profile.remove("localExtras"); profile.remove("lastTimerTaskId"); profile.remove("photoSource"); profile.remove("avatarDataUrl"); profile.remove("photoRevision");
+            profile.remove("uiState"); profile.remove("deviceFeed"); profile.remove("timerNotice"); profile.remove("localExtras"); profile.remove("lastTimerTaskId"); profile.remove("photoSource"); profile.remove("avatarDataUrl"); profile.remove("photoRevision");
         }
         profile.put("accountId", accountId).put("userId", userId)
             .put("accountName", ProfilePolicy.label(account.opt("name"), 512, "Рабочее пространство #" + accountId))
             .put("accountDomain", ProfilePolicy.label(account.opt("domain"), 253, ""))
             .put("userName", ProfilePolicy.label(user.opt("name"), 512, "Сотрудник #" + userId))
             .put("keyId", ProfilePolicy.label(apikey.opt("id"), 128, ""));
+        profile.put("scopes",apikey.optJSONArray("scopes")==null?new JSONArray():apikey.optJSONArray("scopes"));
         updateUser(profile, user, false);
     }
     synchronized Activation acceptValidated(String token, JSONObject me, String expectedProfile, Long legacyHistory) throws Exception {
@@ -324,12 +330,12 @@ final class TokenVault {
         profile.put("lastTimerTaskId", taskId == null ? JSONObject.NULL : taskId); commit(next, false);
     }
     synchronized JSONObject extra(String id,String key) throws Exception {
-        if(!Arrays.asList("deviceFeed","localExtras").contains(key))throw new IllegalArgumentException();
+        if(!Arrays.asList("deviceFeed","localExtras","timerNotice").contains(key))throw new IllegalArgumentException();
         JSONObject value=required(load(),id).optJSONObject(key);
         return value==null?new JSONObject():new JSONObject(value.toString());
     }
     synchronized void extra(String id,String key,JSONObject value) throws Exception {
-        if(!Arrays.asList("deviceFeed","localExtras").contains(key)||value.toString().getBytes(StandardCharsets.UTF_8).length>192*1024)throw new IllegalArgumentException();
+        if(!Arrays.asList("deviceFeed","localExtras","timerNotice").contains(key)||value.toString().getBytes(StandardCharsets.UTF_8).length>192*1024)throw new IllegalArgumentException();
         JSONObject next=copy(),profile=required(next,id);JSONObject old=profile.optJSONObject(key);
         if(old!=null&&old.toString().equals(value.toString()))return;
         profile.put(key,value);commit(next,false);

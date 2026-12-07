@@ -90,7 +90,7 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent); setIntent(intent); captureTaskLink(intent); if("online.tasky.client.SHOW_DEVICE_NOTIFICATIONS".equals(intent.getAction()))notificationInboxRequested=true;
         if (web != null && !destroyed) web.evaluateJavascript("if(typeof window.taskyLinkAvailable==='function'){window.taskyLinkAvailable();}if(typeof window.taskyNotificationAvailable==='function'){window.taskyNotificationAvailable();}", null);
     }
-    @Override protected void onResume(){super.onResume();foreground=true;DeviceNotifications.resume(this);if(updater!=null)updater.onResume();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyResume==='function'){window.taskyResume();}",null);}
+    @Override protected void onResume(){super.onResume();foreground=true;DeviceNotifications.resume(this);TimerNotifications.resume(this);if(updater!=null)updater.onResume();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyResume==='function'){window.taskyResume();}",null);}
     @Override protected void onPause(){foreground=false;if(revealDialog!=null)revealDialog.dismiss();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyPause==='function'){window.taskyPause();}if(typeof window.taskyPersist==='function'){window.taskyPersist();}",null);if(updater!=null)updater.onPause();super.onPause();}
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.taskyBack && window.taskyBack()",v->{if(!"true".equals(v))super.onBackPressed();});else super.onBackPressed();}
     private void resetSession(){
@@ -336,7 +336,7 @@ public final class MainActivity extends Activity {
         String profileId=vault.activeId();
         if(profileId==null){
             TokenVault.Activation activation=vault.acceptValidated(token,data,null,timerHistory.legacy(accountId,userId));
-            profileId=activation.id;if(activation.migratedHistory)timerHistory.forgetLegacy(accountId,userId);
+            profileId=activation.id;if(activation.migratedHistory)timerHistory.forgetLegacy(accountId,userId);TimerNotifications.profileChanged(this);
         }else{
             if(!vault.identityMatches(profileId,data)){
                 vault.deactivate();resetSession();DeviceNotifications.profileChanged(this);
@@ -377,12 +377,19 @@ public final class MainActivity extends Activity {
             }catch(Exception ignored){ }finally{synchronized(sessionLock){profilePhotoJobs.remove(key);}}
         });}catch(RejectedExecutionException ignored){profilePhotoJobs.remove(key);}
     }
-    private void observeResponse(HttpUrl url,String method,String text,long epoch,String token)throws Exception{
+    private void observeResponse(HttpUrl url,String method,String text,long epoch,String token,long started)throws Exception{
         String path=url.encodedPath();
         boolean me="GET".equals(method)&&"/v2/me".equals(path);
         boolean users="GET".equals(method)&&"/v2/account/users".equals(path);
         boolean photo=("PUT".equals(method)||"DELETE".equals(method))&&path.matches("/v2/account/users/[1-9][0-9]*/photo");
-        if(!me&&!users&&!photo)return;
+        if(!me&&!users&&!photo){
+            if("GET".equals(method)&&"/v2/timer".equals(path)){
+                JSONObject data=new JSONObject(text);String profileId;
+                synchronized(sessionLock){if(epoch!=session||destroyed)throw new ScopeChanged();profileId=vault.activeId();TimerNotifications.observe(this,profileId,token,data,started); }
+                if(data.optJSONObject("timer")!=null)runOnUiThread(()->requestTimerPermission());
+            }else if(!"GET".equals(method)&&path.matches("/v2/tasks/[1-9][0-9]*(/timer)?"))TimerNotifications.refresh(this,true,null);
+            return;
+        }
         JSONObject data=null;try{data=new JSONObject(text);}catch(JSONException ignored){ }
         synchronized(sessionLock){
             if(epoch!=session||destroyed)throw new ScopeChanged();
@@ -457,6 +464,13 @@ public final class MainActivity extends Activity {
             }
         }catch(Exception e){reply(reveal.requestId,false,"Подключение изменено или недоступно.");}
     }
+    private void requestTimerPermission(){
+        if(!foreground||destroyed||android.os.Build.VERSION.SDK_INT<33||checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED)return;
+        android.content.SharedPreferences prefs=getSharedPreferences("timerNoticePermission",MODE_PRIVATE);
+        if(pendingNotificationApply||prefs.getBoolean("asked",false))return;
+        prefs.edit().putBoolean("asked",true).apply();pendingNotificationApply=true;
+        requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_PERMISSION_REQUEST);
+    }
     private void applyNotificationSettings(){
         if(!foreground)return;
         if(DeviceNotifications.enabled(this)&&android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
@@ -464,7 +478,7 @@ public final class MainActivity extends Activity {
         }
         DeviceNotifications.resume(this);
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==NOTIFICATION_PERMISSION_REQUEST){pendingNotificationApply=false;DeviceNotifications.resume(this);}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==NOTIFICATION_PERMISSION_REQUEST){pendingNotificationApply=false;DeviceNotifications.resume(this);TimerNotifications.resume(this);}}
     // Preview only HTTPS images, without credentials on external hosts or redirects.
     // Reject local/private destinations for a link supplied by task content.
     private static boolean publicImageAddress(java.net.InetAddress a){
@@ -531,7 +545,7 @@ public final class MainActivity extends Activity {
         if(body==null&&Arrays.asList("POST","PUT","PATCH").contains(method))throw new IllegalArgumentException();
         Request req=new Request.Builder().url(url).header("X-Api-Key",token).header("Accept","application/json, application/octet-stream, */*").method(method,body).build();Call call;long start=System.nanoTime();synchronized(sessionLock){if(epoch!=session)throw new IOException();call=http.newCall(req);activeCalls.add(call);}try(Response r=call.execute()){
             JSONObject dl=p.optJSONObject("download");if(dl!=null&&r.isSuccessful()&&method.equals("GET")){if(!url.encodedPath().matches("/v2/tasks/[0-9]+/files/[0-9]+"))throw new IllegalArgumentException();File tmp=File.createTempFile("tasky-download-",".tmp",getCacheDir());try(InputStream in=r.body().byteStream();OutputStream out=new FileOutputStream(tmp)){copy(in,out,250L*1024*1024,epoch);}catch(Exception e){tmp.delete();throw e;}String mime=r.header("Content-Type","application/octet-stream").split(";")[0];showSave(id,tmp,safeName(dl.optString("name","tasky-file")),mime,epoch);return null;}
-            byte[] bytes=readLimited(r.body().byteStream(),JSON_LIMIT);String text=new String(bytes,StandardCharsets.UTF_8).replace(token,"[REDACTED]");if(r.isSuccessful()&&loginToken==null)observeResponse(url,method,text,epoch,token);JSONObject result=obj("status",r.code()).put("ms",(System.nanoTime()-start)/1000000).put("text",text).put("retryAfter",r.header("Retry-After",""));if(r.isSuccessful()&&loginToken==null&&method.equals("GET")&&url.encodedPath().equals("/v2/me")){synchronized(sessionLock){if(epoch!=session)throw new ScopeChanged();String profileId=vault.activeId();if(profileId!=null)result.put("profileId",profileId);}}return result;
+            byte[] bytes=readLimited(r.body().byteStream(),JSON_LIMIT);String text=new String(bytes,StandardCharsets.UTF_8).replace(token,"[REDACTED]");if(r.isSuccessful()&&loginToken==null)observeResponse(url,method,text,epoch,token,start);JSONObject result=obj("status",r.code()).put("ms",(System.nanoTime()-start)/1000000).put("text",text).put("retryAfter",r.header("Retry-After",""));if(r.isSuccessful()&&loginToken==null&&method.equals("GET")&&url.encodedPath().equals("/v2/me")){synchronized(sessionLock){if(epoch!=session)throw new ScopeChanged();String profileId=vault.activeId();if(profileId!=null)result.put("profileId",profileId);}}return result;
         }finally{synchronized(sessionLock){activeCalls.remove(call);}}
     }
     private void showSave(String id,File tmp,String name,String mime,long epoch){

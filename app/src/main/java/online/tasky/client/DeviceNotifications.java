@@ -98,7 +98,7 @@ final class DeviceNotifications {
         }catch(Exception ignored){stop(c);}
     }
     private static void stop(Context c){c.stopService(new Intent(c,FeedPollingService.class));c.getSystemService(JobScheduler.class).cancel(JOB_ID);scheduledKey="";c.getSystemService(NotificationManager.class).cancel(NOTICE_ID);}
-    static void profileChanged(Context c){Context app=c.getApplicationContext();new Handler(Looper.getMainLooper()).post(()->{app.getSystemService(NotificationManager.class).cancel(NOTICE_ID);app.getSystemService(JobScheduler.class).cancel(JOB_ID);scheduledKey="";nextAllowed=0;resume(app);});}
+    static void profileChanged(Context c){Context app=c.getApplicationContext();TimerNotifications.profileChanged(app);new Handler(Looper.getMainLooper()).post(()->{app.getSystemService(NotificationManager.class).cancel(NOTICE_ID);app.getSystemService(JobScheduler.class).cancel(JOB_ID);scheduledKey="";nextAllowed=0;resume(app);});}
     static void remove(Context c,String id){} // Vault deletion also deletes all per-profile feed data.
     private static JSONObject get(String token,String path,HttpUrl url)throws Exception{
         if(url==null)url=HttpUrl.get("https://api.tasky.online/v2"+path);

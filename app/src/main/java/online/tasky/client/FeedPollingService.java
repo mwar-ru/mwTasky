@@ -15,6 +15,7 @@ public final class FeedPollingService extends Service {
     private volatile boolean stopped;
     private final Runnable tick=new Runnable(){@Override public void run(){
         if(stopped||!DeviceNotifications.fast(FeedPollingService.this)){stopSelf();return;}
+        TimerNotifications.refresh(FeedPollingService.this,false,null);
         DeviceNotifications.EXECUTOR.execute(()->{DeviceNotifications.poll(FeedPollingService.this);handler.post(()->{if(!stopped)handler.postDelayed(this,DeviceNotifications.seconds(FeedPollingService.this)*1000L);});});
     }};
     @Override public int onStartCommand(Intent intent,int flags,int startId){

@@ -90,3 +90,28 @@ test('external profile config merges settings only and leaves device data and ke
 test('Windows installer receives silent upgrade and restart arguments',async()=>{
  const U=require('../desktop/updater.cjs'),{EventEmitter}=require('node:events');const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-silent-'));try{const file=path.join(dir,'update.exe'),bytes=Buffer.from('fixture'),asset={size:bytes.length,digest:crypto.createHash('sha256').update(bytes).digest('hex')};fs.writeFileSync(file,bytes);let launched=false;await U.launchWindowsUpdate(file,asset,{spawn:(f,args,opts)=>{assert.equal(f,file);assert.deepEqual(args,['--updated','/S','--force-run']);assert.equal(opts.shell,false);assert.equal(opts.detached,true);const c=new EventEmitter();c.unref=()=>{launched=true;};queueMicrotask(()=>c.emit('spawn'));return c;}});assert.equal(launched,true);fs.writeFileSync(file,'invalid');await assert.rejects(U.launchWindowsUpdate(file,asset,{spawn:()=>{throw Error('must not launch');}}));}finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('timer notice: verified active run, pause/resume, dismissal and profile isolation',async()=>{
+    const T=require('../desktop/timer-notice.cjs');let now=1765100000000,scope={id:'a',epoch:1,token:'fixture',userId:10,scopes:['tasks:read','tasks:write']},stored=null,active=null,task={id:5513,title:'Fixture',resp_id:10,state:'open',work_time:120,start_stamp:null},mutations=[],renders=[];
+    const response=data=>({status:200,text:JSON.stringify(data)});
+    const controller=new T.TimerNoticeController({scope:()=>scope,clock:()=>now,read:()=>stored,save:(_,state)=>{stored=state;},render:(_,state)=>renders.push(state),changed:()=>{},request:async(s,op,args)=>{
+        assert.equal(s.id,scope.id);
+        if(op==='getActiveTimer')return response({timer:active});
+        if(op==='getTask')return response({task});
+        assert.equal(op,'taskTimer');assert.equal(args.path.task_id,5513);mutations.push(args.body.action);
+        if(args.body.action==='pause'){active=null;task={...task,start_stamp:null,work_time:150};return response({timer:{task_id:5513,running:false,work_time:150,total_time:150,start_stamp:null}});}
+        now+=1000;task={...task,start_stamp:Math.floor(now/1000)};active={task_id:5513,title:'Fixture',work_time:task.work_time,start_stamp:task.start_stamp,total_time:task.work_time};return response({timer:{...active,running:true}});
+    }});
+    await controller.refresh(true);assert.equal(stored,null); // no notification just because a task exists
+    task.start_stamp=Math.floor(now/1000)-30;active={task_id:5513,title:'Fixture',work_time:120,start_stamp:task.start_stamp,total_time:150};
+    await controller.refresh(true);const first=stored;assert.equal(controller.elapsed(),150);now+=4000;assert.equal(controller.elapsed(),154);
+    await controller.dismiss(scope,first);assert.deepEqual(stored,first); // ongoing dismissal is not a pause
+    assert.equal(await controller.action(scope,first,'pause'),true);const paused=stored;assert.equal(paused.stamp,0);assert.equal(paused.work,150);
+    assert.equal(await controller.action(scope,first,'pause'),false);assert.equal(await controller.action(scope,paused,'start'),true);assert.ok(stored.stamp>0);assert.notEqual(stored.run,first.run);
+    const second=stored;active={task_id:999,title:'Other',work_time:0,start_stamp:Math.floor(now/1000),total_time:0};assert.equal(await controller.action(scope,second,'pause'),false);assert.deepEqual(mutations,['pause','start']);
+    active=null;task.start_stamp=null;await controller.refresh(true);const stopped=stored;assert.equal(stopped.stamp,0);await controller.dismiss(scope,paused);assert.deepEqual(stored,stopped); // stale paused notice cannot dismiss a new run
+    await controller.dismiss(scope,stopped);assert.equal(stored,null);await controller.refresh(true);assert.equal(stored,null);
+    active={task_id:5513,title:'Fixture',work_time:150,start_stamp:Math.floor(now/1000)+1,total_time:150};task.start_stamp=active.start_stamp;await controller.refresh(true);const running=stored;const staleScope=scope;scope={...scope,id:'b',epoch:2,token:'other'};controller.reset();assert.equal(await controller.action(staleScope,running,'pause'),false);assert.equal(controller.visible,null);
+    assert.throws(()=>T.activeState({}));assert.equal(T.pausedState(first,{task:{...task,state:'done'}},10),null);assert.equal(T.pausedState(first,{task:{...task,resp_id:11}},10),null);
+    assert.equal(T.canAct('start',paused,{id:999,stamp:1}),false);assert.ok(renders.length>4);
+});
