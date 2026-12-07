@@ -1,6 +1,46 @@
 'use strict';
 // Executed inside the actual Electron process on the GitHub-hosted desktop runners.
-const {app}=require('electron');const assert=require('node:assert/strict');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const crypto=require('node:crypto');
+const {app,nativeImage}=require('electron');const assert=require('node:assert/strict');const fs=require('node:fs');const os=require('node:os');const path=require('node:path');const crypto=require('node:crypto');
+// The Linux CI display is Xvfb, not a hardware-accelerated desktop.
+// This affects only the test entry point, before Electron becomes ready.
+if(process.platform==='linux'){
+    app.commandLine.appendSwitch('ozone-platform','x11');
+    app.disableHardwareAcceleration();
+}
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function validateScreenshot(image){
+    if(image.isEmpty())throw Error('Screenshot is empty');
+    const {width,height}=image.getSize();
+    if(width<100||height<100)throw Error(`Screenshot dimensions too small: ${width}x${height}`);
+    // Reject a solid/blank frame rather than treating it as a valid screenshot.
+    const bitmap=image.resize({width:32,height:32}).toBitmap(),colors=new Set();
+    for(let i=0;i+3<bitmap.length;i+=4){if(bitmap[i+3])colors.add(bitmap.readUInt32LE(i));if(colors.size>=8)return image;}
+    throw Error('Screenshot contains no visible UI detail');
+}
+async function captureScreenshot(win){
+    console.log('Capturing desktop screenshot');
+    win.show();
+    await delay(500);
+    let last;
+    for(let attempt=1;attempt<=4;attempt++){
+        try{return validateScreenshot(await win.webContents.capturePage());}
+        catch(e){last=e;console.warn(`Electron capturePage attempt ${attempt}/4: ${e.message}`);await delay(attempt*300);}
+    }
+    if(process.platform==='linux'){
+        // Independent X11 capture of the actual test window, not a mock image.
+        // GitHub's Linux matrix is x64; X11 window IDs are 32-bit values.
+        const xid='0x'+win.getNativeWindowHandle().readUInt32LE(0).toString(16);
+        const execFile=require('node:util').promisify(require('node:child_process').execFile);
+        for(let attempt=1;attempt<=2;attempt++){
+            try{
+                console.log(`X11 screenshot fallback ${attempt}/2 (window ${xid})`);
+                const {stdout}=await execFile('import',['-silent','-window',xid,'png:-'],{encoding:'buffer',timeout:10000,maxBuffer:32*1024*1024});
+                return validateScreenshot(nativeImage.createFromBuffer(stdout));
+            }catch(e){last=e;console.warn(`X11 screenshot attempt ${attempt}/2: ${e.message}`);await delay(500);}
+        }
+    }
+    throw Error('All screenshot captures failed: '+(last?.message||'unknown error'));
+}
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-desktop-ci-'));app.setPath('userData',dir);
 const me={account:{id:123,name:'CI Workspace',domain:'ci'},user:{id:10,name:'CI User',role:'admin',group_id:3},apikey:{id:'ci-key',scopes:['tasks:read','account:read','comments:read','projects:read','reports:read','notifications:read']}};
 const task={id:5513,title:'Desktop fixture task',state:'open',resp_id:10,created_by:10,projects:[],body_markdown:'**Desktop fixture description**',files:{},work_time:600,coworkers:[],subtasks:[],comments:0};
@@ -10,13 +50,14 @@ const transport=async request=>{switch(request.operation){case 'getMe':return wr
 const key=crypto.randomBytes(32),safeStorage={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'gnome_libsecret',encryptString(text){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv),bytes=Buffer.concat([cipher.update(text),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),bytes]);},decryptString(bytes){const d=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));d.setAuthTag(bytes.subarray(12,28));return Buffer.concat([d.update(bytes.subarray(28)),d.final()]).toString();}};
 const runtime=require('../desktop/main.cjs').run({test:true,transport,safeStorage});
 const deadline=Date.now()+45000;
-(async()=>{const win=await runtime.ready;win.setSize(1380,900);const js=code=>win.webContents.executeJavaScript(code);async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
- await wait('!!document.querySelector(".login-wrap")');assert.equal(await js('typeof require'), 'undefined');assert.equal(await js('typeof window.process'), 'undefined');assert.equal(await js('typeof window.TaskyDesktop.request'),'function');
+(async()=>{const win=await runtime.ready;win.setSize(1380,900);if(process.platform==='linux')win.setPosition(20,20);win.show();console.log('Electron window loaded');const js=code=>win.webContents.executeJavaScript(code);async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
+ await wait('!!document.querySelector(".login-wrap")');console.log('Login screen visible');assert.equal(await js('typeof require'), 'undefined');assert.equal(await js('typeof window.process'), 'undefined');assert.equal(await js('typeof window.TaskyDesktop.request'),'function');
  // The UI's actual login form must go through the preload/main bridge.
  await js(`(()=>{const i=document.querySelector('input[type="password"]');if(!i)throw Error('missing token field');i.value='fixture-desktop-token';i.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('[data-profile-action=login]');if(!b)throw Error('missing login button');b.click();})()`);
- await wait('!!document.querySelector(".desktop-session .task-row")');assert.equal(await js('document.documentElement.classList.contains("tasky-desktop")'),true);assert.equal(await js('document.querySelector(".bottom-nav").getBoundingClientRect().left'),0);
+ await wait('!!document.querySelector(".desktop-session .task-row")');console.log('Login and task list loaded');assert.equal(await js('document.documentElement.classList.contains("tasky-desktop")'),true);assert.equal(await js('document.querySelector(".bottom-nav").getBoundingClientRect().left'),0);
  const summary=await js('window.TaskyDesktop.request("profiles",{action:"list"})');assert.ok(summary.ok);assert.equal(summary.value.profiles[0].userName,'CI User');assert.equal(Object.hasOwn(summary.value.profiles[0],'token'),false);assert.equal(fs.readFileSync(path.join(dir,'connections.enc')).includes(Buffer.from('fixture-desktop-token')),false);
  const scope=await js('window.TaskyDesktop.request("uiState",{action:"read",expectedProfileId:"different"})');assert.equal(scope.ok,false);
  await js('document.querySelector(".task-row-main").click()');await wait('!!document.querySelector(".task-detail-grid")');await wait('!!document.querySelector(".desktop-companion [data-desktop-task-id]")');assert.equal(await js('window.innerWidth<1100||document.querySelector(".desktop-companion").getBoundingClientRect().width>0'),true);
- const screenshot=await win.webContents.capturePage();const output=process.env.DESKTOP_SCREENSHOT_DIR||path.join(dir,'screenshots');fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'desktop-task.png'),screenshot.toPNG());console.log('Electron shell, isolated bridge, saved connection, and companion list passed');app.exit(0);
-})().catch(e=>{console.error(e.message);app.exit(1);});
+ console.log('Desktop UI functional assertions passed; proceeding to screenshot');
+ const screenshot=await captureScreenshot(win);const output=process.env.DESKTOP_SCREENSHOT_DIR||path.join(dir,'screenshots');fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'desktop-task.png'),screenshot.toPNG());console.log('Electron shell, isolated bridge, saved connection, and companion list passed');app.exit(0);
+})().catch(e=>{console.error(e.stack||e.message||String(e));app.exit(1);});

@@ -163,7 +163,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-0t64 libnss3 libasound2t64 libsecret-1-0 libfuse2t64 xvfb xauth fakeroot
+          sudo apt-get install -y libgtk-3-0t64 libnss3 libasound2t64 libsecret-1-0 libfuse2t64 xvfb xauth fakeroot dbus-daemon dbus-session-bus-common imagemagick libgl1-mesa-dri
       - name: Install desktop dependencies
         run: npm ci --no-audit --no-fund
       - name: Test desktop platform policies and feed aggregation
@@ -185,7 +185,10 @@ jobs:
           fi
           sudo chown root:root "$sandbox"
           sudo chmod 4755 "$sandbox"
-          xvfb-run -a -s "-screen 0 1600x1000x24" npm run desktop:smoke
+          # A fresh session bus and X11 display are local to the CI smoke test.
+          # Keep the Chromium sandbox enabled; do not use --no-sandbox.
+          env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 \
+            dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24 -nolisten tcp" npm run desktop:smoke
       - name: Test desktop UI (Windows)
         if: matrix.platform == 'windows'
         env:
