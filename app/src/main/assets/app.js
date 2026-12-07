@@ -803,7 +803,34 @@ function markdownUrl(value){
 }
 function openMarkdownLink(value){const url=markdownUrl(value);if(!url)return;if(parseTaskLink(url)){queueTaskLink(url);return;}native('openWeb',{url}).catch(e=>toast(errText(e)));}
 // Never insert untrusted HTML. Recognized HTTPS images are loaded through the native bounded media bridge.
-function fileIsImage(file){return /^image\/(?:jpeg|png|gif|webp|bmp|heic|heif|avif|x-ms-bmp)(?:;|$)/i.test(file?.mime||'')||/\.(?:png|jpe?g|gif|webp|bmp|heic|heif|avif)$/i.test(file?.name||'');}
+function fileIsImage(file){return /^image\/(?:jpeg|png|gif|webp|bmp|heic|heif|avif|x-ms-bmp)(?:;|$)/i.test(file?.mime||file?.type||'')||/\.(?:png|jpe?g|jfif|gif|webp|bmp|heic|heif|avif)$/i.test(file?.name||'');}
+// Display intent is separate from the real MIME, which must be preserved for upload.
+function attachmentPresentation(file,source){return source==='picker'?'document':fileIsImage(file)?'image':'document';}
+// Editor-only markers are replaced with server links before writing any REST body.
+const pendingImagePattern=()=>/!\[[^\]\r\n]*\]\(mw-pending:([A-Za-z0-9_-]{1,100})\)/g;
+function pendingImageMarker(file){return '!['+String(file.name||'Изображение').replace(/[\\\[\]\r\n]/g,'_')+'](mw-pending:'+file.id+')';}
+function pendingIds(text){return Array.from(String(text||'').matchAll(pendingImagePattern()),m=>m[1]);}
+function replacePendingImages(text,files,resolve){const byId=new Map(files.map(f=>[String(f.id),f]));return String(text||'').replace(pendingImagePattern(),(_,id)=>{const f=byId.get(id);return f?resolve(f):'';});}
+function attachmentBody(text,files,resolve,appendDocuments=true){const known=new Set(files.map(f=>String(f.id)));if(pendingIds(text).some(id=>!known.has(id)))throw Error('Изображение больше не прикреплено. Удалите его маркер или вставьте файл заново.');const rewritten=replacePendingImages(text,files,resolve);if(/mw-pending:/i.test(rewritten))throw Error('Удалите неполный маркер изображения из текста');const tail=appendDocuments?files.filter(f=>f.presentation==='document').map(resolve).filter(Boolean):[];return [rewritten,...tail].filter(Boolean).join('\n\n');}
+function estimatedAttachmentLink(taskId,f){return f.uploadedLink||attachmentLink(taskId,{id:Number.MAX_SAFE_INTEGER,name:'x'.repeat(Math.max(200,String(f.name||'').length))},f);}
+// Without task-write permission, native comment attachments can only appear after all text.
+function tailInlineImages(text,files){const ids=pendingIds(text),images=files.filter(f=>f.presentation==='image');const first=String(text||'').search(pendingImagePattern());if(first<0)return images.length===0;return ids.length===images.length&&new Set(ids).size===ids.length&&!String(text).slice(first).replace(pendingImagePattern(),'').trim();}
+function attachmentLink(taskId,uploaded,selected){
+    const id=Number(uploaded?.id);if(!Number.isSafeInteger(id)||id<=0)throw Error('Сервер не вернул номер файла');
+    const title=String(uploaded.name||selected.name||'Вложение').replace(/[\\\[\]\r\n]/g,'_');
+    const image=selected.presentation==='image';
+    // Canonical download links have no presentation flag in the REST contract.
+    // A standard URL fragment records an explicit document choice without changing the download URL.
+    return (image?'!':'')+'['+title+'](https://api.tasky.online/v2/tasks/'+taskId+'/files/'+id+(!image&&selected.source==='picker'?'#mw-document':'')+')';
+}
+function canonicalAttachmentLink(url,task,file){try{const u=new URL(url);return u.hostname==='api.tasky.online'&&u.protocol==='https:'&&u.pathname==='/v2/tasks/'+task.id+'/files/'+file.id;}catch{return false;}}
+function explicitDocumentLink(url,task,file){return canonicalAttachmentLink(url,task,file)&&new URL(url).hash==='#mw-document';}
+function markAttachment(node,file,kind,forced=false){node.dataset.attachmentId=String(file.id);node.dataset.attachmentKind=kind;if(forced)node.dataset.explicitDocument='true';return node;}
+function dedupeRenderedAttachments(root){
+    const grouped=new Map();for(const node of root.querySelectorAll('[data-attachment-id]')){const id=node.dataset.attachmentId;if(!grouped.has(id))grouped.set(id,[]);grouped.get(id).push(node);}
+    for(const nodes of grouped.values()){if(nodes.length<2)continue;const keep=nodes.find(n=>n.dataset.explicitDocument==='true')||nodes.find(n=>n.dataset.attachmentKind==='image')||nodes[0];for(const n of nodes)if(n!==keep){const parent=n.parentElement;n.remove();if(parent?.matches('p')&&!parent.textContent.trim()&&!parent.querySelector('button,a,img,[data-attachment-id]'))parent.remove();}}
+}
+
 function imageUrl(url){try{const u=new URL(url);return /\.(?:png|jpe?g|gif|webp|bmp|heic|heif|avif)$/i.test(decodeURIComponent(u.pathname))||['filename','file','name'].some(k=>fileIsImage({name:u.searchParams.get(k)}));}catch{return false;}}
 function trustedTaskyUrl(url){try{const u=new URL(url);return u.protocol==='https:'&&(!u.port||u.port==='443')&&(u.hostname==='tasky.online'||u.hostname.endsWith('.tasky.online'));}catch{return false;}}
 function attachmentFor(task,url,title,isImage=false){
@@ -950,8 +977,9 @@ function readMdLink(text,start){
 }
 function mdLinkNode(link,links,depth,task){
     const {title,image}=link,raw=link.url,mention=/^user:([1-9]\d*)$/.exec(raw);
+    const pending=!links&&image&&/^mw-pending:([A-Za-z0-9_-]{1,100})$/.exec(raw);if(pending)return h('span',{class:'pending-inline-preview','data-pending-attachment':pending[1]},ico('image'),h('span',{text:title||'Изображение'}));
     const url=markdownUrl(raw),attached=links?attachmentFor(task,url||raw,title,image):null;
-    if(links&&attached)return (image||fileIsImage(attached)||imageUrl(url))?imageTile(task,attached,url,title):fileTile(task,attached);
+    if(links&&attached){const forced=explicitDocumentLink(url,task,attached);const inline=!forced&&(image||!canonicalAttachmentLink(url,task,attached)&&(fileIsImage(attached)||imageUrl(url)));return markAttachment(inline?imageTile(task,attached,url,title):fileTile(task,attached),attached,inline?'image':'document',forced);}
     if(links&&(image||imageUrl(url))&&url?.startsWith('https://'))return imageTile(task,null,url,title||'Изображение');
     if(mention&&Number.isSafeInteger(Number(mention[1]))){const node=userBadge(Number(mention[1]),{name:title.replace(/^@/,'')});node.classList.add('user-mention');return node;}
     if(links&&url)return h('a',{class:'md-link',href:url,onclick:e=>{e.preventDefault();e.stopPropagation();openMarkdownLink(url);}},mdInline(title||url,false,depth+1,task));
@@ -989,15 +1017,29 @@ function markdown(text,links=true,contextTask=null){
         if(item){paragraph=null;quote=null;const tag=/^\d/.test(item[1])?'ol':'ul';if(!list||list.tagName!==tag.toUpperCase()){list=h(tag);root.append(list);}const task=/^\[([ xX])\]\s+(.+)$/.exec(item[2]);list.append(h('li',{},task?[h('span',{class:'md-check','aria-label':task[1]===' '?'Не выполнено':'Выполнено',text:task[1]===' '?'☐':'☑'}),mdInline(task[2],links,0,contextTask)]:mdInline(item[2],links,0,contextTask)));continue;}
         const q=/^\s*>\s?(.*)$/.exec(line);if(q){paragraph=null;list=null;if(!quote){quote=h('blockquote');root.append(quote);}quote.append(h('div',{},mdInline(q[1],links,0,contextTask)));continue;}
         list=null;quote=null;if(!paragraph){paragraph=h('p');root.append(paragraph);}else paragraph.append(h('br'));paragraph.append(mdInline(line,links,0,contextTask));
-    }return root;
+    }dedupeRenderedAttachments(root);return root;
 }
 // Only actual File objects are imported: never interpret pasted text or URLs as local paths.
 function transferredFiles(data){const items=Array.from(data?.items||[]).filter(i=>i.kind==='file');if(items.length){const files=items.filter(i=>!i.webkitGetAsEntry?.()?.isDirectory).map(i=>i.getAsFile()).filter(Boolean);return files;}return Array.from(data?.files||[]);}
-function attachmentMime(file){const raw=String(file.type||'').toLowerCase();if(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(raw))return raw;const ext=String(file.name||'').split('.').pop().toLowerCase();return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',pdf:'application/pdf',txt:'text/plain'})[ext]||'application/octet-stream';}
+// The same transfer may expose two File representations. Compare only likely duplicates,
+// and only within this one event; separately pasted or selected files remain independent.
+async function uniqueTransferredFiles(files){
+    if(files.length>20)throw Error('Можно прикрепить не более 10 файлов');
+    const result=[];
+    for(const file of files){let duplicate=false;
+        for(const old of result){if(file===old){duplicate=true;break;}if(file.size!==old.size||file.name!==old.name&&!(fileIsImage(file)&&fileIsImage(old)))continue;
+            const limit=(fileIsImage(file)?15:100)*1048576;if(file.size>limit)continue;
+            let equal=true;for(let offset=0;offset<file.size&&equal;offset+=384*1024){const a=new Uint8Array(await file.slice(offset,offset+384*1024).arrayBuffer()),b=new Uint8Array(await old.slice(offset,offset+384*1024).arrayBuffer());equal=a.length===b.length&&a.every((v,i)=>v===b[i]);}
+            if(equal){duplicate=true;break;}
+        }if(!duplicate)result.push(file);
+    }return result;
+}
+
+function attachmentMime(file){const raw=String(file.type||'').toLowerCase();if(raw&&raw!=='application/octet-stream'&&/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(raw))return raw;const ext=String(file.name||'').split('.').pop().toLowerCase();return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',jfif:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp',heic:'image/heic',heif:'image/heif',avif:'image/avif',pdf:'application/pdf',txt:'text/plain'})[ext]||'application/octet-stream';}
 function attachmentName(file,mime){if(file.name&&file.name!=='image.png')return file.name;const ext=({'image/png':'png','image/jpeg':'jpg','image/gif':'gif','image/webp':'webp'})[mime];return ext?'screenshot-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext:file.name||'attachment';}
 function chunkBase64(bytes){let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);}
 async function importBrowserFile(file,epoch,progress,cancelled=()=>false){const mime=attachmentMime(file),name=attachmentName(file,mime);if(!Number.isSafeInteger(file.size)||file.size<0||file.size>(mime.startsWith('image/')?15:100)*1048576)throw Error('Файл слишком большой: '+name);let id;try{const start=await native('importFile',{action:'begin',name,mime,size:file.size});id=start.id;for(let offset=0;offset<file.size;){if(epoch!==session||cancelled())throw Error('Подключение изменено');const bytes=new Uint8Array(await file.slice(offset,offset+384*1024).arrayBuffer());if(epoch!==session||cancelled())throw Error('Подключение изменено');await native('importFile',{action:'append',id,offset,data:chunkBase64(bytes)});offset+=bytes.length;progress(offset,file.size);}if(epoch!==session||cancelled())throw Error('Подключение изменено');return await native('importFile',{action:'finish',id});}catch(e){if(id&&epoch===session)await native('release',{ids:[id]}).catch(()=>{});throw e;}}
-function bindEditorAttachments(el,pick){if(!el||!pick)return;const area=el.closest('.markdown-editor')||el;const insertText=text=>{if(typeof text!=='string'||!text)return;const start=el.selectionStart,end=el.selectionEnd;const available=el.maxLength>0?Math.max(0,el.maxLength-(el.value.length-(end-start))):text.length;el.setRangeText(text.slice(0,available),start,end,'end');el.dispatchEvent(new Event('input',{bubbles:true}));};
+function bindEditorAttachments(el,pick){if(!el||!pick)return;pick.bindEditor(el);const area=el.closest('.markdown-editor')||el;const insertText=text=>{if(typeof text!=='string'||!text)return;const start=el.selectionStart,end=el.selectionEnd;const available=el.maxLength>0?Math.max(0,el.maxLength-(el.value.length-(end-start))):text.length;el.setRangeText(text.slice(0,available),start,end,'end');el.dispatchEvent(new Event('input',{bubbles:true}));};
     const pasteNative=()=>pick.fromClipboard(insertText);
     // Native desktop clipboard preserves Explorer/file-manager file references even when Chromium exposes no File objects.
     if(desktopBridge)el.addEventListener('keydown',e=>{if(e.isTrusted&&!e.repeat&&(e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='v'){e.preventDefault();pasteNative();}});
@@ -1011,10 +1053,12 @@ function bindEditorAttachments(el,pick){if(!el||!pick)return;const area=el.close
 window.addEventListener('dragover',e=>{if(Array.from(e.dataTransfer?.types||[]).includes('Files'))e.preventDefault();});window.addEventListener('drop',e=>{if(Array.from(e.dataTransfer?.types||[]).includes('Files'))e.preventDefault();});
 function markdownEditor(el){
     const preview=div('markdown-preview hidden');
-    const format=(before,after='',sample='текст',literal=false)=>{const start=el.selectionStart,end=el.selectionEnd;const value=literal?sample:el.value.slice(start,end)||sample;const next=before+value+after;if(el.maxLength>0&&el.value.length-(end-start)+next.length>el.maxLength){toast('Достигнут лимит текста');return;}el.setRangeText(next,start,end,'end');el.focus();el.setSelectionRange(start+before.length,start+before.length+value.length);el.dispatchEvent(new Event('input',{bubbles:true}));};
+    const format=(before,after='',sample='текст',literal=false)=>{if(el.readOnly||busy)return;const start=el.selectionStart,end=el.selectionEnd;const value=literal?sample:el.value.slice(start,end)||sample;const next=before+value+after;if(el.maxLength>0&&el.value.length-(end-start)+next.length>el.maxLength){toast('Достигнут лимит текста');return;}el.setRangeText(next,start,end,'end');el.focus();el.setSelectionRange(start+before.length,start+before.length+value.length);el.dispatchEvent(new Event('input',{bubbles:true}));};
     const tool=(title,name,before,after,sample)=>b(title,()=>format(before,after,sample),'format-button',{'aria-label':name,title:name});
-    const toggle=b('Предпросмотр',()=>{preview.classList.toggle('hidden');if(!preview.classList.contains('hidden'))replace(preview,markdown(el.value,false));toggle.setAttribute('aria-pressed',String(!preview.classList.contains('hidden')));},'format-button',{'aria-pressed':'false'});
-    el.addEventListener('input',()=>{if(!preview.classList.contains('hidden'))replace(preview,markdown(el.value,false));});
+    const renderPreview=()=>{if(!preview.classList.contains('hidden')){replace(preview,markdown(el.value,false));el.__renderPendingPreview?.(preview);}};
+    const toggle=b('Предпросмотр',()=>{preview.classList.toggle('hidden');renderPreview();toggle.setAttribute('aria-pressed',String(!preview.classList.contains('hidden')));},'format-button',{'aria-pressed':'false'});
+    el.__showMarkdownPreview=()=>{preview.classList.remove('hidden');toggle.setAttribute('aria-pressed','true');renderPreview();};el.__refreshMarkdownPreview=renderPreview;
+    el.addEventListener('input',renderPreview);
     const insertPanel=div('format-insert hidden');
     const hidePanel=()=>{insertPanel.classList.add('hidden');replace(insertPanel);};
     const addMention=()=>{const choices=[...users.values()].filter(u=>u.id&&u.role!=='dismissed');
@@ -1195,16 +1239,20 @@ function control(f) {
         return value;
     }};
 }
-function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{busy=false;submit.disabled=false;presentTaskLink();}},'primary full');add(content,submit,b('Отмена',()=>{if(!busy)closeModal();},'quiet full'));modal(title,content,opts.cleanup);return {controls,content};}
+function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');add(content,submit,b('Отмена',()=>{if(!busy)closeModal();},'quiet full'));modal(title,content,opts.cleanup);return {controls,content};}
 function picker({multiple=false,photo=false,accumulate=false}={}){
-    let selected=[],disposed=false,loading=false,pasteAction=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
+    let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
-    const choose=b(photo?'Выбрать JPEG или PNG':multiple?'Выбрать файлы':'Выбрать файл',()=>run(async()=>{const fs=await native('pick',{multiple,photo});await accept(fs);}), 'secondary full');
+    const choose=b(photo?'Выбрать JPEG или PNG':multiple?'Выбрать файлы':'Выбрать файл',()=>run(async()=>{const fs=await native('pick',{multiple,photo});await accept(fs,'picker');}), 'secondary full');
     const paste=b('Вставить из буфера',()=>pasteAction?.(),'quiet full hidden');
-    function render(){replace(box,...selected.map(f=>row(ico(fileIsImage(f)?'image':'file'),div('grow',h('strong',{text:f.name}),p(f.size>=0?(f.size/1048576).toFixed(2)+' МБ':f.mime,'muted')),b('×',()=>{if(busy||loading)return;selected=selected.filter(x=>x.id!==f.id);release([f.id]);render();},'icon-btn',{'aria-label':'Удалить '+f.name}))));}
-    async function accept(fs){if(!Array.isArray(fs)||!fs.length)return;if(disposed||epoch!==session){await release(fs.map(x=>x.id));return;}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await release(fs.map(x=>x.id));throw Error('Требуется JPEG или PNG');}const room=accumulate?10-selected.length:multiple?10:1;if(fs.length>room){await release(fs.map(x=>x.id));throw Error('Можно прикрепить не более '+(multiple?10:1)+' файлов');}const old=selected;selected=accumulate?[...selected,...fs]:fs;if(!accumulate)await release(old.map(x=>x.id));render();}
-    async function run(fn){if(busy||loading||disposed||epoch!==session)return;loading=true;choose.disabled=true;paste.disabled=true;try{await fn();}catch(e){if(!disposed&&epoch===session)toast(errText(e));}finally{loading=false;choose.disabled=false;paste.disabled=false;status.textContent='';}}
-    const api={node:stack(choose,paste,accumulate?p('Ctrl+V / перетащите файлы в поле текста. До 10 файлов.','muted attachment-hint'):null,status,box),get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([f]);}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files);else if(result?.text)insert(result.text);else toast('В буфере обмена нет файлов или текста');}),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
+    function remove(f){if(f.uploadedLink||f.uploadUncertain)toast('Уже отправленный файл может остаться во вложениях задачи.');selected=selected.filter(x=>x.id!==f.id);release([f.id]);if(editor&&f.presentation==='image'){editor.value=editor.value.replace(pendingImagePattern(),(m,id)=>id===String(f.id)?'':m);editor.dispatchEvent(new Event('input',{bubbles:true}));}render();}
+    function render(){replace(box,...selected.map(f=>h('div',{class:'row','data-presentation':f.presentation},ico(f.presentation==='image'?'image':'file'),div('grow',h('strong',{text:f.name}),p((f.presentation==='image'?'Изображение':'Документ')+' · '+(f.size>=0?(f.size/1048576).toFixed(2)+' МБ':f.mime)+(f.uploadedLink?' · Уже загружен':f.uploadUncertain?' · Проверьте вложения задачи':''),'muted')),b('×',()=>{if(!busy&&!loading)remove(f);},'icon-btn',{'aria-label':'Удалить '+f.name}))));}
+    function previewLocal(root){for(const node of root.querySelectorAll('[data-pending-attachment]')){const f=selected.find(x=>String(x.id)===node.dataset.pendingAttachment);if(!f)continue;if(f.previewSrc){replace(node,h('img',{src:f.previewSrc,alt:f.name,draggable:'false'}));continue;}if(f.previewFailed){replace(node,ico('image'),h('span',{text:f.name+' · Предпросмотр недоступен'}));continue;}if(!f.previewPending){f.previewPending=true;runPreviewRequest(()=>native('previewImage',{local_file_id:f.id,thumbnail:true}),epoch).then(v=>{if(disposed||epoch!==session||!selected.includes(f))return;if(!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v?.data_url||''))throw Error('Некорректное превью');f.previewSrc=v.data_url;}).catch(()=>{f.previewFailed=true;}).finally(()=>{f.previewPending=false;if(!disposed&&epoch===session&&selected.includes(f))editor?.__refreshMarkdownPreview?.();});}}}
+    function onTextChanged(){if(!editor)return;const present=new Set(pendingIds(editor.value));const removed=selected.filter(f=>f.presentation==='image'&&!present.has(String(f.id)));if(!removed.length)return;selected=selected.filter(f=>!removed.includes(f));release(removed.map(f=>f.id));if(removed.some(f=>f.uploadedLink||f.uploadUncertain))toast('Уже загруженные файлы остались во вложениях задачи.');render();}
+    function addMarkers(next){const images=next.filter(f=>f.presentation==='image');if(!editor||!images.length)return;const start=selection?.start??editor.selectionStart,end=selection?.end??editor.selectionEnd;const before=editor.value.slice(0,start),after=editor.value.slice(end);const chunk=(before&&!before.endsWith('\n\n')?'\n\n':'')+images.map(pendingImageMarker).join('\n\n')+'\n\n';if(editor.maxLength>0&&before.length+chunk.length+after.length>editor.maxLength)throw Error('Достигнут лимит текста');return {start,end,chunk};}
+    async function accept(fs,source='auto'){if(!Array.isArray(fs)||!fs.length)return;fs=[...new Map(fs.map(f=>[f.id,f])).values()];if(disposed||epoch!==session){await release(fs.map(x=>x.id));return;}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await release(fs.map(x=>x.id));throw Error('Требуется JPEG или PNG');}if(accumulate)fs=fs.filter(f=>!selected.some(x=>x.id===f.id));const room=accumulate?10-selected.length:multiple?10:1;if(fs.length>room){await release(fs.map(x=>x.id));throw Error('Можно прикрепить не более '+(multiple?10:1)+' файлов');}const old=selected;const next=fs.map(f=>({...f,source,presentation:photo?'image':attachmentPresentation(f,source)}));let placement;try{placement=addMarkers(next);}catch(e){await release(next.map(f=>f.id));throw e;}selected=accumulate?[...selected,...next]:next;if(!accumulate)await release(old.filter(x=>!next.some(f=>f.id===x.id)).map(x=>x.id));if(placement){editor.setRangeText(placement.chunk,placement.start,placement.end,'end');selection={start:editor.selectionStart,end:editor.selectionEnd};editor.dispatchEvent(new Event('input',{bubbles:true}));editor.__showMarkdownPreview?.();}render();}
+    async function run(fn){if(busy||loading||disposed||epoch!==session)return;loading=true;choose.disabled=true;paste.disabled=true;const wasReadOnly=editor?.readOnly;selection=editor?{start:editor.selectionStart,end:editor.selectionEnd}:null;if(editor)editor.readOnly=true;try{await fn();}catch(e){if(!disposed&&epoch===session)toast(errText(e));}finally{loading=false;choose.disabled=false;paste.disabled=false;status.textContent='';if(editor){editor.readOnly=!!wasReadOnly;if(selection&&editor.isConnected&&epoch===session&&!disposed){editor.focus();editor.setSelectionRange(selection.start,selection.end);}}selection=null;}}
+    const api={node:stack(choose,paste,accumulate?p('Ctrl+V или перетаскивание: картинки вставляются в позицию курсора, документы — в очередь. Выбор файлов: только документы. До 10 файлов.','muted attachment-hint'):null,status,box),bindEditor:el=>{editor=el;el.__renderPendingPreview=previewLocal;el.addEventListener('input',onTextChanged);},get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},refresh:render,setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{fs=await uniqueTransferredFiles(fs);if(disposed||epoch!==session)return;if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([{...f,mime:f.mime||attachmentMime(file)}],'auto');}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files,'auto');else if(result?.text){if(editor&&selection)editor.setSelectionRange(selection.start,selection.end);insert(result.text);if(editor)selection={start:editor.selectionStart,end:editor.selectionEnd};}else toast('В буфере обмена нет файлов или текста');}),draftText:text=>[replacePendingImages(text,selected,f=>f.uploadedLink||'').replace(/mw-pending:[A-Za-z0-9_-]*/gi,''),...selected.filter(f=>f.presentation==='document'&&f.uploadedLink).map(f=>f.uploadedLink)].filter(x=>x&&x.trim()).join('\n\n'),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
     return api;
 }
 
@@ -2164,6 +2212,10 @@ async function taskForm(task = null, parent = null, presetProject = null) {
         ];
         const editor=form(edit ? 'Редактировать задачу' : parent ? 'Новая подзадача' : 'Новая задача', fields, async values => {
             const pendingFiles=pick.get().slice();
+            const template=values.body??'';
+            if(pendingFiles.length){const estimate=attachmentBody(template,pendingFiles,f=>estimatedAttachmentLink(task?.id||Number.MAX_SAFE_INTEGER,f));if(estimate.length>100000)throw Error('Недостаточно места в описании для ссылок на файлы');}
+            const cleanBody=attachmentBody(template,pendingFiles,()=>'',false);
+            if(pendingFiles.length){if(edit)delete values.body;else if(cleanBody.trim())values.body=cleanBody;else delete values.body;}else if(/mw-pending:/i.test(template))throw Error('Удалите неполный маркер изображения из текста');
             const customValues = collectCustom(values);
             validateTaskDates(values);
             let savedId=edit?task.id:null;
@@ -2212,10 +2264,10 @@ async function taskForm(task = null, parent = null, presetProject = null) {
                 if(epoch!==session)return;
                 const links=[],failed=[];let ambiguous=false;
                 if(!Number.isSafeInteger(Number(savedId))||Number(savedId)<=0){toast('Задача сохранена, но сервер не вернул её номер. Вложения не отправлены. Проверьте список задач.');draw();return;}
-                for(let i=0;i<pendingFiles.length;i++){const f=pendingFiles[i];try{if(epoch!==session)return;const result=await call('uploadTaskFile',{path:{task_id:savedId},files:[f]});const uploaded=result?.file;if(!Number.isSafeInteger(Number(uploaded?.id))||Number(uploaded.id)<=0)throw Error('Сервер не вернул номер файла');const title=String(uploaded.name||f.name).replace(/[\\\[\]\r\n]/g,'_');links.push((fileIsImage({...f,...uploaded})?'!':'')+'['+title+'](https://api.tasky.online/v2/tasks/'+savedId+'/files/'+uploaded.id+')');}catch(e){if(epoch!==session)return;failed.push(f.name+': '+errText(e),...pendingFiles.slice(i+1).map(x=>x.name+' (не отправлен)'));ambiguous=true;break;}}
-                let linkError='';if(links.length){try{let text=values.body??'';if(can('tasks:read')){const latest=await call('getTask',{path:{task_id:savedId}},true);if(epoch!==session)return;const serverText=latest.task?.body_markdown??latest.task?.body_text;const oldText=edit?(source.body_markdown??source.body_text??''):'';if(typeof serverText==='string'&&(serverText!==oldText||text===oldText))text=serverText;}const body=[text,links.join('\n')].filter(Boolean).join('\n\n');if(body.length>100000)throw Error('Достигнут лимит описания');await call('updateTask',{path:{task_id:savedId},body:{body}});}catch(e){if(epoch!==session)return;linkError=errText(e);}}
+                for(let i=0;i<pendingFiles.length;i++){const f=pendingFiles[i];try{if(epoch!==session)return;const result=await call('uploadTaskFile',{path:{task_id:savedId},files:[f]});f.uploadedLink=attachmentLink(savedId,result?.file,f);links.push(f.uploadedLink);}catch(e){if(epoch!==session)return;failed.push(f.name+': '+errText(e),...pendingFiles.slice(i+1).map(x=>x.name+' (не отправлен)'));ambiguous=true;break;}}
+                let linkError='';try{const body=attachmentBody(template,pendingFiles,f=>f.uploadedLink||'');if(body.length>100000)throw Error('Достигнут лимит описания');if(edit&&can('tasks:read')){const latest=await call('getTask',{path:{task_id:savedId}},true);if(epoch!==session)return;const current=latest.task?.body_markdown??latest.task?.body_text??'';const original=source.body_markdown??source.body_text??'';if(current!==original)throw Error('Описание изменено на другом устройстве. Проверьте актуальное описание и вложения.');}if(edit||body!==cleanBody)await call('updateTask',{path:{task_id:savedId},body:{body}});}catch(e){if(epoch!==session)return;linkError=errText(e);}
                 if(epoch!==session)return;if(can('tasks:read'))go('task',{id:Number(savedId)},edit);else draw();loadTimer(true);
-                if(failed.length||linkError){const detail=['Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',linkError?'Вложения сохранены в разделе файлов, но ссылки не добавлены: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);
+                if(failed.length||linkError){const detail=['Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',linkError?'Не удалось сохранить итоговое описание: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);
             }
         }, {cleanup:pick.cleanup,submit:edit ? 'Сохранить изменения' : 'Создать', intro:!edit && customFields.length ?
             'Поля проекта доступны после выбора соответствующего проекта. Время срока — как в Tasky.' :
@@ -2307,7 +2359,8 @@ async function taskScreen(host, alive, currentRoute) {
             can('projects:read') ? b('Доска', () => go('board', {id:link.project_id, stageId:link.stage_id}), 'quiet') : null,
             writable ? b('Переместить', () => moveStageForm(task, link, result.linked?.stages?.[link.project_id]), 'secondary') : null
         )) : p('Нет проектов', 'muted')));
-    add(main, card(H('Описание'), task.body_markdown ? markdown(task.body_markdown,true,task) : task.body_text ? markdown(task.body_text,true,task) : p('Нет описания', 'muted')));
+    const description=task.body_markdown||task.body_text?markdown(task.body_markdown||task.body_text,true,task):p('Нет описания','muted');
+    add(main,card(H('Описание'),description));
     const subtasks = new Map((result.linked?.subtasks || []).map(item => [String(item.id), item]));
     add(main, card(section('Подзадачи', writable ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
         (task.subtasks || []).length ? task.subtasks.map(id => b([
@@ -2331,13 +2384,15 @@ async function taskScreen(host, alive, currentRoute) {
                     () => timerAction(task.id, 'clear')), 'quiet')) : null));
     }
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
-    add(side, card(section('Вложения', writable ? b('+ Файл', () => uploadFile(task.id), 'quiet') : null),
-        files.length ? files.map(file => div('linked-row',
-            div('grow',fileIsImage(file)?imageTile(task,file,null,file.name):fileTile(task,file)),
-            fileIsImage(file)?b('Скачать', () => downloadFile(task.id, file), 'secondary'):null,
-            can('tasks:delete') ? b('×', () => confirmAction('Удалить файл?', 'Файл «' + (file.name || file.id) + '» будет удалён безвозвратно.',
-                () => mutate('deleteTaskFile', {path:{task_id:task.id, file_id:file.id}})), 'danger-text', {'aria-label':'Удалить файл ' + file.name}) : null
-        )) : p('Нет файлов', 'muted')));
+    const describedIds=new Set([...description.querySelectorAll('[data-attachment-id]')].map(el=>el.dataset.attachmentId));
+    const described=files.filter(f=>describedIds.has(String(f.id))), standalone=files.filter(f=>!describedIds.has(String(f.id)));
+    // This is the server's file registry, not a second gallery. Keep downloads/deletion available.
+    const registryRow=file=>div('linked-row',div('grow',fileTile(task,file)),
+        fileIsImage(file)?b(ico('image'),()=>imageViewer(task,file,null,file.name),'icon-btn',{'aria-label':'Открыть изображение '+file.name,title:'Открыть изображение'}):null,
+        can('tasks:delete')?b('×',()=>confirmAction('Удалить файл?','Файл «'+(file.name||file.id)+'» будет удалён безвозвратно.',()=>mutate('deleteTaskFile',{path:{task_id:task.id,file_id:file.id}})),'danger-text',{'aria-label':'Удалить файл '+file.name}):null);
+    add(side,card(section('Вложения',writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),
+        standalone.map(registryRow),described.length?h('details',{class:'inline-file-registry'},h('summary',{text:'Файлы из описания · '+described.length}),described.map(registryRow)):null,
+        files.length?null:p('Нет файлов','muted')));
     if (task.cfields_named?.length || Object.keys(task.cfields || {}).length) {
         add(side, card(H('Кастомные поля'), (task.cfields_named || []).length ? task.cfields_named.map(field =>
             infoRow(field.name, Array.isArray(field.value_name) ? field.value_name.join(', ') : String(field.value_name ?? field.value ?? '—'))) :
@@ -2501,7 +2556,7 @@ function commentForm(taskId, reply) {
     let textarea = null, sent = false;
     const saveDraft = () => {
         if (epoch !== session || sent || !textarea) return true;
-        const value = textarea.value;
+        const value = pick.draftText(textarea.value);
         if (value) {
             preferences.drafts[key] = {text:value, replyId, updatedAt:Date.now()};
         } else delete preferences.drafts[key];
@@ -2529,8 +2584,31 @@ function commentForm(taskId, reply) {
     ], async values => {
         saveDraft();
         if (replyId) values.reply_id = replyId;
-        if (!values.text && !pick.get().length) throw Error('Введите текст или добавьте файлы');
-        await call('addComment', {path:{task_id:taskId}, body:values, files:pick.get()});
+        const queued=pick.get();
+        if(!values.text?.trim()&&!queued.length)throw Error('Введите текст или добавьте файлы');
+        // Native multipart adds files at the end of text. Upload inline images separately
+        // to retain the editor's exact placement. Document images require the same path.
+        const nativeInline=f=>/^(?:image\/(?:jpeg|png|gif))$/i.test(f.mime||'')||/\.(?:jpe?g|jfif|png|gif)$/i.test(f.name||'');
+        const initial=values.text||'';const canUpload=can('tasks:write');
+        const images=queued.filter(f=>f.presentation==='image');
+        const docImages=queued.filter(f=>f.presentation==='document'&&(fileIsImage(f)||/^image\//i.test(f.mime||'')));
+        if(!canUpload&&(docImages.length||images.some(f=>!nativeInline(f))||!tailInlineImages(initial,queued)))throw Error('Для изображения в произвольном месте текста или изображения как документа нужен доступ на изменение задачи (tasks:write). С этим ключом JPEG/PNG/GIF можно добавлять только в конец комментария.');
+        const special=queued.filter(f=>f.uploadedLink||f.uploadUncertain||canUpload&&(f.presentation==='image'||docImages.includes(f)));
+        if(special.some(f=>f.uploadUncertain))throw Error('Проверьте уже отправленные файлы во вложениях задачи и удалите неопределённое вложение из очереди перед повтором.');
+        const estimate=attachmentBody(initial,queued,f=>special.includes(f)?estimatedAttachmentLink(taskId,f):'');
+        if(estimate.length>8000)throw Error('Недостаточно места в тексте комментария для ссылок на файлы');
+        for(const f of special){if(f.uploadedLink)continue;if(epoch!==session)return;
+            try{const response=await call('uploadTaskFile',{path:{task_id:taskId},files:[f]});f.uploadedLink=attachmentLink(taskId,response?.file,f);}
+            catch(e){f.uploadUncertain=true;pick.refresh();throw Error('Файл «'+f.name+'»: '+errText(e)+'\nПроверьте вложения задачи; повторная загрузка автоматически не выполняется.');}
+            pick.refresh();saveDraft();
+        }
+        if(epoch!==session)return;
+        const commentText=attachmentBody(initial,queued,f=>f.uploadedLink||'');
+        if(commentText.length>8000)throw Error('Лимит комментария. Уже загруженные файлы будут использованы при повторной отправке.');
+        if(commentText.trim())values.text=commentText;else delete values.text;
+        const remaining=queued.filter(f=>!f.uploadedLink);const order=pendingIds(initial);const multipart=[...remaining.filter(f=>f.presentation==='image').sort((a,b)=>order.indexOf(String(a.id))-order.indexOf(String(b.id))),...remaining.filter(f=>f.presentation!=='image')];
+        try{await call('addComment',{path:{task_id:taskId},body:values,files:multipart});}
+        catch(e){if(special.length)throw Error(errText(e)+'\nОтдельно загруженные файлы останутся во вложениях задачи. Проверьте, не создан ли комментарий, перед повторной отправкой.');throw e;}
         sent = true;
         delete preferences.drafts[key];
         persistPreferences(true);
@@ -2744,7 +2822,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.8 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.9 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}

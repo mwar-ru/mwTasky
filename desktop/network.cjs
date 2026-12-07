@@ -5,7 +5,7 @@ const {pipeline}=require('node:stream/promises');
 const {Readable,Transform}=require('node:stream');
 const P=require('./policy.cjs');
 const API=require('../app/src/main/assets/api.js');
-const MIME={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.pdf':'application/pdf','.txt':'text/plain','.zip':'application/zip','.mp4':'video/mp4','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
+const MIME={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.jfif':'image/jpeg','.bmp':'image/bmp','.heic':'image/heic','.heif':'image/heif','.avif':'image/avif','.gif':'image/gif','.webp':'image/webp','.pdf':'application/pdf','.txt':'text/plain','.zip':'application/zip','.mp4':'video/mp4','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'};
 const path=require('node:path');
 const mimeFor=file=>MIME[path.extname(file).toLowerCase()]||'application/octet-stream';
 const fileLimit=mime=>mime.startsWith('image/')?P.LIMIT:100*1024*1024;
@@ -104,9 +104,12 @@ async function preview(nativeImage,raw,{token,attachment=false,onlyTasky=false,t
     const response=await publicResponse(url.href,{signal,onlyTasky,trustedSource:avatar||attachment,firstAuthenticated:attachment,headers:attachment?{'X-Api-Key':token,Accept:'image/*, application/octet-stream'}:{}});
     const max=avatar?2*1024*1024:P.LIMIT;
     if(Number(response.headers.get('content-length'))>max){response.body.destroy?.();throw Error('Image exceeds size limit');}
-    const bytes=await readLimited(response.body,max);boundedImage(bytes);let image=nativeImage.createFromBuffer(bytes);if(image.isEmpty())throw Error('Image format unavailable');
+    const bytes=await readLimited(response.body,max);return encodePreview(nativeImage,bytes,{thumbnail,avatar});
+}
+function encodePreview(nativeImage,bytes,{thumbnail=false,avatar=false}={}){
+    boundedImage(bytes);let image=nativeImage.createFromBuffer(bytes);if(image.isEmpty())throw Error('Image format unavailable');
     const {width,height}=image.getSize(),edge=avatar?128:thumbnail?1600:3072,ratio=Math.min(1,edge/Math.max(width,height));if(ratio<1)image=image.resize({width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),quality:'best'});
     let data=image.toPNG(),mime='png';if(!avatar&&data.length>6*1024*1024){data=image.toJPEG(93);mime='jpeg';}if(data.length>6*1024*1024)throw Error('Image too large after decoding');return `data:image/${mime};base64,${data.toString('base64')}`;
 }
 async function saveDownload(response,filename,signal){const tmp=filename+'.tasky-'+require('node:crypto').randomUUID()+'.part';let size=0;try{const max=250*1024*1024;if(Number(response.headers.get('content-length'))>max)throw Error('File too large');const limiter=new Transform({transform(chunk,_,cb){size+=chunk.length;cb(size>max?Error('File too large'):null,chunk);}});const src=response.body instanceof Readable?response.body:Readable.fromWeb(response.body);await pipeline(src,limiter,fs.createWriteStream(tmp,{flags:'wx',mode:0o600}),{signal});if(signal?.aborted)throw Error('Connection changed');await fsp.rename(tmp,filename);return {saved:true};}finally{try{await fsp.unlink(tmp);}catch{}}}
-module.exports={API,fetchApi,readLimited,preview,mimeFor,fileLimit,boundedImage,saveDownload,mediaHeaders,publicResponse,chromiumRequest,guardExternal,diagnostics,discard,networkError};
+module.exports={API,fetchApi,readLimited,preview,encodePreview,mimeFor,fileLimit,boundedImage,saveDownload,mediaHeaders,publicResponse,chromiumRequest,guardExternal,diagnostics,discard,networkError};

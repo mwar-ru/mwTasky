@@ -32,10 +32,10 @@ taskList.push(
 let comments=[{id:'66f1c0a2b3e4d5f6a7b8c9d0',owner_id:17,text:'Согласовала первый вариант. **Можно проверять.**',reactions:{like:[10]},created_at:fixtureDate(-1,'14:30')}];
 taskList[0].files[9033]={id:9033,name:'скриншот.png',mime:'image/png',size:42000,owner_id:17};
 taskList[0].files[9033].remote_hash='fixture-image-hash-9033';
-taskList[0].body_markdown+='\n\n![Макет в описании](https://cdn.example.test/files/fixture-image-hash-9033.png)';
-comments[0].text+='\n\n![Скриншот](https://api.tasky.online/v2/tasks/5513/files/9033)\n\n[Инструкция](https://example.test/guide_(new))\n\n[Изображение по ссылке](https://example.test/picture.png)';
+taskList[0].body_markdown+='\n\n![Макет в описании](https://cdn.example.test/files/fixture-image-hash-9033.png)\n\n[Макет как файл](https://api.tasky.online/v2/tasks/5513/files/9033)';
+comments[0].text+='\n\n![Скриншот](https://api.tasky.online/v2/tasks/5513/files/9033)\n\n[Скриншот как файл](https://api.tasky.online/v2/tasks/5513/files/9033)\n\n[Инструкция](https://example.test/guide_(new))\n\n[Изображение по ссылке](https://example.test/picture.png)';
 let timer=null,hasToken=false,nextTask=5520,nextProject=304,nextComment=1;
-const importedFiles=new Map();let importedSequence=0,uploadedSequence=9100;
+const importedFiles=new Map();let importedSequence=0,uploadedSequence=9100,nextPickedFiles=null;
 
 window.__requests=[];
 window.__avatarRequests=[];
@@ -245,7 +245,7 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
    work_time:t.work_time||0,start_stamp:t.start_stamp||null,
    total_time:(t.work_time||0)+(t.start_stamp?Math.max(0,epochSeconds()-t.start_stamp):0)},changed});
  }
- case 'listComments':return response({comments,next_before_id:null});case 'addComment':{let text=body.text||p.body?.fields?.find(x=>x.name==='text')?.value||'Вложение';for(const field of p.body?.fields||[]){const f=importedFiles.get(contextProfileId+':'+field.fileId);if(field.name==='files[]'&&f?.complete){const id=uploadedSequence++;t.files[id]={id,name:f.name,mime:f.mime,size:f.size};text+='\n\n'+(f.mime.startsWith('image/')?'!':'')+'['+f.name+'](https://api.tasky.online/v2/tasks/'+t.id+'/files/'+id+')';}}const comment={id:String(nextComment++).padStart(24,'0'),owner_id:me.user.id,text,created_at:'2026-12-04 10:00:00',reactions:{}};comments.unshift(comment);t.comments=comments.length;return response({comment},201);}case 'deleteComment':comments=comments.filter(c=>c.id!==u.pathname.split('/').pop());return response({deleted:true});case 'getTaskFeed':return response({events:[{id:'66f1c0a2b3e4d5f6a7b8c9d1',type:'resp_changed',owner_id:peerId(),created_at:'2026-12-02 13:15:00',data:{old_val:peerId(),new_val:me.user.id}}],next_before_id:null});
+ case 'listComments':return response({comments,next_before_id:null});case 'addComment':{let text=body.text||p.body?.fields?.find(x=>x.name==='text')?.value||'Вложение';for(const field of p.body?.fields||[]){const f=importedFiles.get(contextProfileId+':'+field.fileId);if(field.name==='files[]'&&f?.complete){const id=uploadedSequence++;t.files[id]={id,name:f.name,mime:f.mime,size:f.size};text+='\n\n'+(/^image\/(jpeg|png|gif)$/.test(f.mime)?'!':'')+'['+f.name+'](https://api.tasky.online/v2/tasks/'+t.id+'/files/'+id+')';}}const comment={id:String(nextComment++).padStart(24,'0'),owner_id:me.user.id,text,created_at:'2026-12-04 10:00:00',reactions:{}};comments.unshift(comment);t.comments=comments.length;return response({comment},201);}case 'deleteComment':comments=comments.filter(c=>c.id!==u.pathname.split('/').pop());return response({deleted:true});case 'getTaskFeed':return response({events:[{id:'66f1c0a2b3e4d5f6a7b8c9d1',type:'resp_changed',owner_id:peerId(),created_at:'2026-12-02 13:15:00',data:{old_val:peerId(),new_val:me.user.id}}],next_before_id:null});
  case 'uploadTaskFile':{const f=importedFiles.get(contextProfileId+':'+p.body?.fields?.find(x=>x.name==='file')?.fileId);const id=f?.complete?uploadedSequence++:9032;t.files[id]=f?.complete?{id,name:f.name,mime:f.mime,size:f.size}:{id,name:'тест.pdf',mime:'application/pdf',size:17000};return response({file:t.files[id]},201);}case 'downloadTaskFile':return {saved:true};case 'deleteTaskFile':delete t.files[u.pathname.split('/').pop()];return response({deleted:true});
  case 'listProjects':case 'searchProjects':{
   const selected=u.searchParams.get('id'),q=u.searchParams.get('query'),fav=u.searchParams.get('favorite');
@@ -345,7 +345,7 @@ function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  case 'networkDiagnostics':return {online:true,proxy:'direct',apiStatus:200,lastError:''};
  case 'retryNetwork':return {done:true};
  case 'timerDock':case 'projectIconImport':case 'deviceNotifications':{const record=profileRecord(capturedProfileId);if(!record)throw Error('Нет активного профиля');const extra=local.extras[record.id]||(local.extras[record.id]={});if(command==='timerDock'){if(p.action==='write')extra.collapsed=clone(p.collapsed);return {collapsed:extra.collapsed||null};}if(command==='projectIconImport'){if(p.action==='write')extra.catalogue=clone(p.catalogue);if(p.action==='clear')extra.catalogue={};return {catalogue:extra.catalogue||{}};}if(p.action==='write')extra.settings=clone(p.settings);return {settings:extra.settings||{enabled:false,fast:false,seconds:900,types:['comments','mentions','tasks','other']},pending:[],overflow:0,permission:true,fastRunning:!!extra.settings?.fast,lastPoll:''};}
- case 'pick':{const selected=[{id:'file-1',name:p.photo?'фото.png':'тест.pdf',mime:p.photo?'image/png':'application/pdf',size:17000}];if(p.multiple)selected.push({id:'file-2',name:'данные.txt',mime:'text/plain',size:12});return selected;}
+ case 'pick':{if(nextPickedFiles){const batch=nextPickedFiles;nextPickedFiles=null;return batch.map(f=>{const file={id:'picked-'+(++importedSequence),name:f.name,mime:f.mime,size:f.size??32,complete:true};importedFiles.set(capturedProfileId+':'+file.id,file);return {id:file.id,name:file.name,mime:file.mime,size:file.size};});}const selected=[{id:'file-1',name:p.photo?'фото.png':'тест.pdf',mime:p.photo?'image/png':'application/pdf',size:17000}];if(p.multiple)selected.push({id:'file-2',name:'данные.txt',mime:'text/plain',size:12});return selected;}
  case 'updates':window.__updateChecks=(window.__updateChecks||0)+1;return {done:true};
  case 'copy':window.__lastCopiedText=p.text;return {done:true};
  case 'takeTaskLink':{const url=window.__pendingTaskLink||null;window.__pendingTaskLink=null;return {url};}
@@ -379,6 +379,7 @@ window.__taskyFixture={
  exportLocalState,localState:exportLocalState,importLocalState,
  failNextProfileSwitch(status=401){failProfileSwitch={status,message:'Не удалось подключиться к сохранённому аккаунту'};},
  failNextCommentWrite(){failCommentWrite=true;},
+ nextPick(files){nextPickedFiles=clone(files);},
  setRevoked(profileId,enabled=true){const record=profileRecord(profileId);if(!record)throw Error('Unknown fixture profile');enabled?revoked.add(record.fixture):revoked.delete(record.fixture);},
  delayNext(operation,ms=250,profileId=null){delayRules.push({operation,ms,profileId});},
  holdNext(operation,profileId=null){holdRules.push({operation,profileId});},
@@ -410,7 +411,7 @@ if(legacyAuthenticated&&!profileRecord())saveProfile('primary');
 window.TaskyNative={call(id,command,payload){
  let p;try{p=JSON.parse(payload);}catch(error){setTimeout(()=>window.taskyReply(id,false,String(error)),0);return;}
  const profileId=local.activeProfileId,legacyFixture=local.legacyActive?local.legacyFixture:null,operation=operationName(command,p);
- window.__nativeRequests.push({id,command,operation,profileId,expectedProfileId:p.expectedProfileId??null,action:p.action||null,...(command==='timerDock'?{collapsed:p.collapsed??null}:{}),...(command==='previewImage'?{thumbnail:!!p.thumbnail,file_id:p.file_id??null,allowExternal:!!p.allowExternal,url:p.url??null}:{})});
+ window.__nativeRequests.push({id,command,operation,profileId,expectedProfileId:p.expectedProfileId??null,action:p.action||null,...(command==='timerDock'?{collapsed:p.collapsed??null}:{}),...(command==='previewImage'?{thumbnail:!!p.thumbnail,file_id:p.file_id??null,local_file_id:p.local_file_id??null,allowExternal:!!p.allowExternal,url:p.url??null}:{})});
  const sessionBound=['send','avatar','timerHistory','uiState','pick','importFile','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig'].includes(command);
  const hasExpected=Object.prototype.hasOwnProperty.call(p,'expectedProfileId');
  const bootstrap=command==='send'&&p.method==='GET'&&p.url==='https://api.tasky.online/v2/me';

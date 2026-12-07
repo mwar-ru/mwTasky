@@ -678,3 +678,6 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 /* Attachment input is deliberately scoped to text editors. */
 .markdown-editor.attachment-drag{outline:2px dashed var(--accent);outline-offset:3px;border-radius:8px;background:var(--tint)}
 .attachment-import-status:empty{display:none}.attachment-hint{margin:0;font-size:.82rem}.picked-files .grow{min-width:0;overflow-wrap:anywhere}.attachment-result{white-space:pre-wrap;overflow-wrap:anywhere}.picked-files .icon-svg{flex:none}
+
+/* Local inline previews follow the Markdown text order and never expand the editor. */
+.pending-inline-preview{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:100%;margin:6px 0;color:var(--muted);overflow-wrap:anywhere}.pending-inline-preview img{display:block;width:auto;height:auto;max-width:100%;max-height:420px;object-fit:contain;border-radius:6px}

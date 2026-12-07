@@ -516,6 +516,7 @@ public final class MainActivity extends Activity {
     }
     private static boolean taskyImageHost(HttpUrl url){return url.host().equals("tasky.online")||url.host().endsWith(".tasky.online");}
     private JSONObject previewImage(JSONObject p,Scope scope)throws Exception{
+        if(p.has("local_file_id")){SelectedFile f;synchronized(sessionLock){requireCurrent(scope,false);f=files.get(p.getString("local_file_id"));}if(f==null||f.size>IMAGE_LIMIT)throw new IOException("file_limit");try(InputStream in=f.local!=null?new FileInputStream(f.local):getContentResolver().openInputStream(f.uri)){if(in==null)throw new IOException("image unavailable");return encodePreview(readLimited(in,(int)IMAGE_LIMIT),true,scope);}}
         final String token;HttpUrl url;final boolean attachment=p.has("task_id"),thumbnail=p.optBoolean("thumbnail");
         synchronized(sessionLock){requireCurrent(scope,false);token=vault.get();}
         if(attachment){long task=NativeDataPolicy.positiveId(p.opt("task_id")),file=NativeDataPolicy.positiveId(p.opt("file_id"));if(task==0||file==0||token.isEmpty())throw new IllegalArgumentException();url=trusted("https://api.tasky.online/v2/tasks/"+task+"/files/"+file);}
@@ -540,6 +541,9 @@ public final class MainActivity extends Activity {
             }finally{synchronized(sessionLock){activeCalls.remove(call);}}
         }
         if(bytes==null)throw new IOException("image unavailable");
+        return encodePreview(bytes,thumbnail,scope);
+    }
+    private JSONObject encodePreview(byte[] bytes,boolean thumbnail,Scope scope)throws Exception{
         android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
         if(options.outWidth<1||options.outHeight<1||options.outWidth>50000||options.outHeight>50000)throw new IOException("invalid image");
         int max=thumbnail?1600:3072;int sample=1;int edge=Math.max(options.outWidth,options.outHeight);
