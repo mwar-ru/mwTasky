@@ -103,6 +103,10 @@ with sync_playwright() as pw:
     button('Подключиться').click()
     heading('Задачи').wait_for()
     task_title('Подготовить договор для клиента').wait_for()
+    activity=page.locator('.task-row[data-task-row-id="5513"] .task-last-activity')
+    expect(activity).to_be_visible()
+    page.wait_for_function("!document.querySelector('.task-row[data-task-row-id=\"5513\"] .task-last-activity')?.textContent.includes('загрузка')")
+    assert activity.evaluate("n=>getComputedStyle(n).whiteSpace==='nowrap'&&getComputedStyle(n).textOverflow==='ellipsis'")
     assert request_query('listTasks')['resp_id[]'] == ['10']
     expect(button('Только мои')).to_have_attribute('aria-pressed', 'true')
     avatar_loaded(page.locator('.tasks-list'), 10)

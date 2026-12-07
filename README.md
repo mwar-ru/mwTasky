@@ -154,3 +154,5 @@
 На странице запуска [CI](https://github.com/mwar-ru/mwTaskyAndroid/actions/workflows/build.yml) доступны созданные им артефакты: подписанный APK, отчёты и `mwTaskyAndroid-ui` со скриншотами тестовых сценариев. Для ПК публикуются `mwTaskyAndroid-desktop-windows`, `mwTaskyAndroid-desktop-linux` и скриншоты `mwTaskyAndroid-desktop-ui-windows` / `mwTaskyAndroid-desktop-ui-linux`. Скриншоты используют демонстрационные данные. Результат конкретной версии следует проверять по запуску для её коммита или тега.
 
 Если возникла ошибка, создайте [issue](https://github.com/mwar-ru/mwTaskyAndroid/issues) и укажите версию приложения, Android, шаги воспроизведения и текст ошибки. Не публикуйте API-ключ, ключ подписи или приватные данные рабочего пространства.
+
+В 0.6.5 доступны последние действия по видимым задачам, диагностика уведомлений и внешний профильный конфиг на ПК.

@@ -134,13 +134,13 @@ final class DeviceNotifications {
         Feed feed=new Feed();boolean baseline=!old.optBoolean("baseline");String prior=old.optString("watermark","");feed.watermark=prior;
         Set<String> seenAt=new HashSet<>();JSONArray prev=old.optJSONArray("atWatermark");if(prev!=null)for(int i=0;i<prev.length();i++)seenAt.add(prev.optString(i));feed.atWatermark.addAll(seenAt);
         for(String cat:new String[]{"active","archive"}){
-            String cursor=null;Set<String> cursors=new HashSet<>();
+            String cursor=null;boolean useDate=!baseline&&!prior.isEmpty();Set<String> cursors=new HashSet<>();
             for(int page=0;;page++){
                 if(!id.equals(active(c)))throw new IOException("Подключение изменено");
                 if(page>=100)throw new IOException("Слишком много новых событий; курсор сохранён, повторите проверку");
-                HttpUrl.Builder u=HttpUrl.get("https://api.tasky.online/v2/notifications").newBuilder().addQueryParameter("category",cat).addQueryParameter("limit","50");
-                if(!prior.isEmpty()&&!baseline)u.addQueryParameter("created_from",prior);if(cursor!=null)u.addQueryParameter("before_id",cursor);
-                JSONObject result=get(token,"",u.build());JSONArray events=result.optJSONArray("events");if(events==null)throw new IOException("Некорректный ответ ленты");
+                HttpUrl.Builder u=HttpUrl.get("https://api.tasky.online/v2/notifications").newBuilder().addQueryParameter("category",cat).addQueryParameter("limit","20");
+                if(useDate)u.addQueryParameter("created_from",prior);if(cursor!=null)u.addQueryParameter("before_id",cursor);
+                JSONObject result;try{result=get(token,"",u.build());}catch(IOException ex){if(!String.valueOf(ex.getMessage()).contains("HTTP 422")||!useDate)throw ex;useDate=false;result=get(token,"",u.removeAllQueryParameters("created_from").build());}JSONArray events=result.optJSONArray("events");if(events==null)throw new IOException("Некорректный ответ ленты");
                 JSONObject linked=result.optJSONObject("linked");JSONArray tasks=linked==null?null:linked.optJSONArray("tasks");if(tasks!=null)for(int i=0;i<tasks.length();i++){JSONObject t=tasks.optJSONObject(i);if(t!=null)feed.taskNames.put(t.optLong("id"),limit(t.optString("title"),300));}
                 boolean reached=false;
                 for(int i=0;i<events.length();i++){
@@ -167,8 +167,8 @@ final class DeviceNotifications {
             synchronized(LOCK){JSONObject latest=state(c,id);if(!id.equals(active(c))||latest.optLong("configVersion")!=version)return;latest.put("attemptAt",now);save(c,id,latest);}
             String token=TokenVault.shared(c).tokenFor(id);
             JSONObject identity=get(token,"/me",null);if(!TokenVault.shared(c).identityMatches(id,identity))throw new IOException("Владелец ключа изменился; откройте приложение");
-            JSONArray scopes=identity.getJSONObject("apikey").optJSONArray("scopes");boolean allowed=false,usersAllowed=false,commentsAllowed=false;
-            if(scopes!=null)for(int i=0;i<scopes.length();i++){String scope=scopes.optString(i);if("notifications:read".equals(scope))allowed=true;if("account:read".equals(scope))usersAllowed=true;if("comments:read".equals(scope))commentsAllowed=true;}
+            JSONArray scopes=identity.getJSONObject("apikey").optJSONArray("scopes");boolean allowed=false,usersAllowed=false,commentsAllowed=false,tasksAllowed=false;
+            if(scopes!=null)for(int i=0;i<scopes.length();i++){String scope=scopes.optString(i);if("notifications:read".equals(scope))allowed=true;if("account:read".equals(scope))usersAllowed=true;if("comments:read".equals(scope))commentsAllowed=true;if("tasks:read".equals(scope))tasksAllowed=true;}
             if(!allowed){nextAllowed=System.currentTimeMillis()+900000;throw new IOException("Ключу не хватает notifications:read");}
             Feed feed=scan(c,id,token,old);Map<Long,String> people=new HashMap<>();JSONObject self=identity.optJSONObject("user");if(self!=null)people.put(self.optLong("id"),self.optString("name"));
             List<JSONObject> selected=new ArrayList<>();for(JSONObject e:feed.fresh.values())if(accepted(cfg,e))selected.add(e);
@@ -178,6 +178,7 @@ final class DeviceNotifications {
             if(commentsAllowed)for(JSONObject e:selected){long task=e.optLong("task_id");String cid=commentId(e);if(task<=0||cid.isEmpty()||!comment(e).isEmpty()||comments.containsKey(task)||lookups>=10)continue;lookups++;
                 try{JSONArray rows=get(token,"/tasks/"+task+"/comments?limit=50",null).optJSONArray("comments");Map<String,String> values=new HashMap<>();if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);values.put(row.optString("id"),limit(row.optString("text"),8000));}comments.put(task,values);}catch(Exception ignored){}
             }
+            if(tasksAllowed){Set<Long> attempted=new HashSet<>();for(JSONObject e:selected){long task=e.optLong("task_id");if(task<=0||feed.taskNames.containsKey(task)||attempted.size()>=10||!attempted.add(task))continue;try{JSONObject item=get(token,"/tasks/"+task,null).optJSONObject("task");if(item!=null&&!item.optString("title").isEmpty())feed.taskNames.put(task,limit(item.optString("title"),300));}catch(Exception ignored){}}}
             selected.sort(Comparator.comparing((JSONObject e)->e.optString("date")).thenComparing(e->e.optString("id")));
             synchronized(LOCK){
                 if(!id.equals(active(c))||!permitted(c))return;JSONObject latest=state(c,id);if(latest.optLong("configVersion")!=version||!settings(latest).optBoolean("enabled"))return;
@@ -185,7 +186,7 @@ final class DeviceNotifications {
                 long seq=latest.optLong("sequence");if(!latest.has("alertedSequence"))latest.put("alertedSequence",seq);int added=0;
                 for(JSONObject e:selected){String eid=e.optString("id");if(!pendingIds.add(eid))continue;long tid=e.optLong("task_id"),actor=e.optLong("owner_id");String text=comment(e);if(text.isEmpty()&&comments.containsKey(tid))text=comments.get(tid).getOrDefault(commentId(e),"");
                     JSONObject item=new JSONObject().put("id",eid).put("seq",++seq).put("date",e.optString("date")).put("type",limit(e.optString("type"),100)).put("title",limit(title(e),300))
-                        .put("task_id",tid).put("task",feed.taskNames.getOrDefault(tid,tid>0?"Задача #"+tid:"Другие события")).put("actor",people.getOrDefault(actor,actor>0?"Сотрудник #"+actor:"Tasky")).put("comment",text);
+                        .put("task_id",tid).put("task",tid>0?"#"+tid+(feed.taskNames.containsKey(tid)?" "+feed.taskNames.get(tid):""):"Другие события").put("actor",people.getOrDefault(actor,actor>0?"Сотрудник #"+actor:"Tasky")).put("comment",text);
                     pending.put(item);added++;
                 }
                 int overflow=latest.optInt("overflow");long overflowThrough=latest.optLong("overflowThrough");

@@ -22,7 +22,7 @@
   --nav: #ffffff;
   --radius: 8px;
   --bottom-nav-height: 66px;
-  --timer-dock-height: 88px;
+  --timer-dock-height: 104px;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
   -webkit-tap-highlight-color: transparent;
@@ -671,3 +671,6 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 .schedule-fields{display:grid;gap:8px;min-width:0}.schedule-fields[hidden]{display:none!important}
 .schedule-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.schedule-pair input,.schedule-fields input[type=date]{min-width:0;width:100%}
 .schedule-week{display:flex;flex-wrap:wrap;gap:6px 12px}.schedule-week .choice{flex:none;min-width:0}
+
+/* v0.6.5: compact activity never widens the card or dock. */
+.task-last-activity{display:block;min-width:0;max-width:100%;margin:3px 0 0;color:var(--muted);font-size:11px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:400}.timer-dock-main .task-last-activity{grid-column:1 / -1;margin:0}.notification-task{overflow-wrap:anywhere;min-width:0}

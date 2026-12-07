@@ -7,6 +7,7 @@ if(desktop)document.documentElement.classList.add('tasky-desktop');
 let sequence=0, pending=new Map(), session=0, dataRevision=0, me=null, route={name:'tasks'}, history=[], screenEpoch=0, activeModal=null, busy=false, loadingLogin=false;
 const cache=new Map(), inflight=new Map(), users=new Map(), groups=new Map(), projects=new Map(), stages=new Map();let customFields=[], activeTimer=null, timerLoadedAt=0;
 const timerTasks = new Map(), timerStates = new Map();
+const activityCache=new Map(), taskTitles=new Map(), titleRetries=new Map();let activityWorker=null,activityNext=0,activityBackoff=0,sharedReload=false;
 // Session-local successful state changes bridge eventual consistency in the task list.
 const recentTransitions = new Map();
 let closedClockOffset = null;
@@ -44,7 +45,7 @@ let projectDirectoryPending = null, projectDirectoryIds = null;
 let projectDirectoryLoadedAt = 0, projectDirectoryRevision = -1;
 let reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
 function native(command, parameters = {}) {
-    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock'];
+    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig'];
     const payload = scoped.includes(command) && activeProfileId ? {...parameters, expectedProfileId:activeProfileId} : parameters;
     if(desktopBridge)return desktopBridge.request(command,payload).then(result=>{if(!result?.ok)throw Error(result?.error||'Ошибка системного интерфейса');return result.value;});
     return new Promise((resolve, reject) => {
@@ -66,7 +67,7 @@ function errText(e){return e?.message||String(e);}
 class ApiError extends Error{constructor(r){let data;try{data=JSON.parse(r.text);}catch{}const e=data?.error||{};const details=Object.entries(e.fields||{}).map(([k,v])=>k+': '+(Array.isArray(v)?v.join(', '):v)).join('\n');super([e.message||({401:'Ключ недействителен или отозван',403:'Недостаточно прав или ограничение тарифа',404:'Объект не найден',409:'Конфликт трекера',413:'Файл слишком большой',429:'Слишком много запросов',500:'Ошибка сервера'}[r.status])||('HTTP '+r.status),e.required?'Требуется: '+e.required:'',details,e.task_id?'Задача с таймером: #'+e.task_id:'',e.max_size?'Лимит: '+Math.round(e.max_size/1048576*10)/10+' МБ':'',r.status===429&&r.retryAfter?'Retry-After: '+r.retryAfter:''].filter(Boolean).join('\n'));this.status=r.status;this.code=e.code;this.data=e;}}
 function can(scope){return !scope||!!me?.apikey?.scopes?.includes(scope);}
 function normalizeResponse(r){if(r.saved!==undefined)return r;if(r.status<200||r.status>=300)throw new ApiError(r);if(!r.text)return {};try{return JSON.parse(r.text);}catch{throw Error('Сервер вернул не JSON');}}
-function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;rememberTimerData(data, operation, timerVersion);for(const u of data.users||[]){if(u.id)users.set(String(u.id),{...users.get(String(u.id)),...u});}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}V.refresh(data.user&&Object.prototype.hasOwnProperty.call(data.user,'photo')?[data.user.id]:undefined);for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
+function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;rememberTimerData(data, operation, timerVersion);for(const t of [...(Array.isArray(data.tasks)?data.tasks:[]),...Object.values(data.linked?.tasks||{}),...(data.task?[data.task]:[])])if(t?.id&&t.title)taskTitles.set(String(t.id),String(t.title));for(const u of data.users||[]){if(u.id)users.set(String(u.id),{...users.get(String(u.id)),...u});}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}V.refresh(data.user&&Object.prototype.hasOwnProperty.call(data.user,'photo')?[data.user.id]:undefined);for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
 async function call(id, args = {}, force = false) {
     const operation = A.operations[id];
     if (!operation) throw Error('Неизвестный метод');
@@ -97,6 +98,7 @@ async function call(id, args = {}, force = false) {
             if(id==='updateTask'&&args.body?.state&&result.task)rememberRecentTransition(result.task,previousTask);
             else if(id==='updateTask'&&result.task&&!isMyTimerTask(result.task))recentTransitions.delete(String(result.task.id));
             if(id==='deleteTask')recentTransitions.delete(String(args.path?.task_id));
+            const affected=args.path?.task_id||result.task?.id; if(affected)activityCache.delete(String(affected));
             applyMutationToViews(id, args, result);
         }
         return result;
@@ -134,7 +136,7 @@ function clearSession() {
     customFields = [];
     activeTimer = null;
     timerLoadedAt = 0;
-    timerTasks.clear();
+    timerTasks.clear();activityCache.clear();taskTitles.clear();titleRetries.clear();activityWorker=null;activityNext=0;activityBackoff=0;sharedReload=false;
     recentTransitions.clear();closedClockOffset=null;
     timerStates.clear();
     lastTimerTaskId = null;
@@ -602,7 +604,7 @@ function desktopCompanion(){
     const signature=JSON.stringify(selected.map(id=>[id,timerTasks.get(String(id))?.title,timerTasks.get(String(id))?.state,taskTimerModel(id).known,taskTimerModel(id).running,taskTimerModel(id).work_time,route.id]));
     panel.dataset.signature=signature;
     for(const id of selected){const task=timerTasks.get(String(id)),model=taskTimerModel(id),active=Number(route.id)===id;
-        add(list,b([h('span',{class:'desktop-task-name',text:task.title||'Задача #'+id}),row(status(task.state),timerCounter(model,'desktop-task-time timer-digits'))],()=>{if(!active)go('task',{id},true);},'desktop-task-link '+(active?'active':''),{'aria-current':active?'page':undefined,'data-desktop-task-id':String(id)}));}
+        add(list,b([h('span',{class:'desktop-task-name',text:task.title||'Задача #'+id}),row(status(task.state),timerCounter(model,'desktop-task-time timer-digits')),activityLine(id)],()=>{if(!active)go('task',{id},true);},'desktop-task-link '+(active?'active':''),{'aria-current':active?'page':undefined,'data-desktop-task-id':String(id)}));}
     if(!selected.length)add(list,empty('Откройте список задач, чтобы переключаться между ними здесь.'));
     return panel;
 }
@@ -1395,6 +1397,34 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
 function canReviewTask(task) {
     return me?.user?.role === 'admin' || String(task.created_by) === String(me?.user?.id);
 }
+
+function notificationTaskText(id){const title=taskTitles.get(String(id))||timerTasks.get(String(id))?.title;return '#'+id+(title?' '+title:'');}
+function notificationTaskLine(id){return h('p',{class:'notification-task','data-notification-task':String(id),text:notificationTaskText(id)});}
+const activityNames={status_changed_closed:'завершил(а) задачу',status_changed:'изменил(а) статус',text_changed:'изменил(а) описание',resp_changed:'изменил(а) ответственного',title_changed:'изменил(а) название',deadline_changed:'изменил(а) срок',complete_changed:'изменил(а) срок',stage_changed:'изменил(а) этап',coworkers_changed:'изменил(а) соисполнителей',file_added:'добавил(а) файл',file_deleted:'удалил(а) файл',timer_started:'запустил(а) таймер',timer_paused:'остановил(а) таймер',work_time_changed:'изменил(а) время',cfields_changed:'изменил(а) поля'};
+function activityComment(text){return String(text||'').replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/[*_`~]/g,'').replace(/\s+/g,' ').trim().slice(0,240);}
+function activityDate(e){const value=String(e?.created_at||e?.date||'').replace('T',' ');return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(value)?value:'';}
+function activityText(id){const entry=activityCache.get(String(id));if(!entry)return 'Последнее действие: загрузка…';if(entry.error)return entry.last?activityTextValue(entry.last)+' · не обновлено':'Последнее действие недоступно';if(!entry.last)return 'Нет доступных событий';return activityTextValue(entry.last)+(entry.partial?' · неполные данные':'');}
+function activityTextValue(e){const actor=e.owner_id?userName(e.owner_id):'Tasky';const verb=e.comment?'Комментарий'+(e.text?': '+activityComment(e.text):''):activityNames[e.type]||eventNames[e.type]||'Событие: '+(e.type||'неизвестно');return actor+' · '+dateText(activityDate(e))+' · '+verb;}
+function activityLine(id){const text=activityText(id);return h('p',{class:'task-last-activity','data-task-activity':String(id),text,title:text});}
+function visibleActivityNode(n){const r=n.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<window.innerHeight&&r.right>0&&r.left<window.innerWidth;}
+function repaintActivity(){for(const n of document.querySelectorAll('[data-task-activity]')){const text=activityText(n.dataset.taskActivity);if(n.textContent!==text)n.textContent=text;n.title=text;}for(const n of document.querySelectorAll('[data-notification-task]')){const text=notificationTaskText(n.dataset.notificationTask);if(n.textContent!==text)n.textContent=text;}}
+async function hydrateVisibleActivity(){
+    if(!me||profileBusy||!foreground||document.visibilityState==='hidden'||activeModal||busy||timerBusy||activityWorker||Date.now()<Math.max(activityNext,activityBackoff))return;
+    repaintActivity();const nodes=[...document.querySelectorAll('[data-task-activity],[data-notification-task]')].filter(visibleActivityNode);
+    const title=nodes.find(n=>n.dataset.notificationTask&&!taskTitles.has(n.dataset.notificationTask)&&!timerTasks.get(n.dataset.notificationTask)?.title&&(titleRetries.get(n.dataset.notificationTask)||0)<Date.now());
+    const next=nodes.find(n=>n.dataset.taskActivity&&(!activityCache.has(n.dataset.taskActivity)||Date.now()-activityCache.get(n.dataset.taskActivity).at>90000));
+    if(!can('tasks:read')||!title&&!next)return;
+    const epoch=session,rev=dataRevision,worker={};activityWorker=worker;
+    try{
+        if(title){const id=title.dataset.notificationTask;titleRetries.set(id,Date.now()+120000);try{const data=await call('getTask',{path:{task_id:Number(id)}});if(epoch===session&&data.task?.title)taskTitles.set(id,data.task.title);}catch(e){if(e.status===429)throw e;} }
+        else{const id=next.dataset.taskActivity,args={path:{task_id:Number(id)},query:{limit:1}},parts=[];let partial=!can('comments:read');
+            for(const op of ['getTaskFeed',...(can('comments:read')?['listComments']:[])]){try{const data=await call(op,args,true);if(epoch!==session||rev!==dataRevision)return;const event=op==='getTaskFeed'?data.events?.[0]:data.comments?.[0];if(event&&activityDate(event))parts.push({...event,comment:op==='listComments'});}catch(e){if(e.status===429)throw e;partial=true;}}
+            if(epoch===session&&rev===dataRevision){parts.sort((a,b)=>activityDate(b).localeCompare(activityDate(a))||String(b.id||'').localeCompare(String(a.id||'')));activityCache.set(id,{at:Date.now(),last:parts[0]||(partial?activityCache.get(id)?.last:null)||null,partial,error:partial&&!parts.length});if(activityCache.size>400)activityCache.delete(activityCache.keys().next().value);}
+        }
+    }catch(e){if(epoch===session){if(e.status===429){const seconds=Number(/Retry-After: (\d+)/.exec(e.message)?.[1])||60;activityBackoff=Date.now()+Math.max(60,Math.min(seconds,3600))*1000;}else if(next)activityCache.set(next.dataset.taskActivity,{...activityCache.get(next.dataset.taskActivity),at:Date.now(),error:true});}}
+    finally{if(activityWorker===worker){activityWorker=null;activityNext=Date.now()+650;repaintActivity();}}
+}
+
 function taskCard(task) {
     return b(h('strong',{class:'task-title',text:task.title||'Без названия'}),()=>go('task',{id:task.id}),'task-card task-row-main',{'aria-label':'Открыть задачу: '+(task.title||'#'+task.id)});
 }
@@ -1409,7 +1439,7 @@ function taskRow(task) {
         div('task-row-meta',div('task-subline', (task.projects||[]).map(projectBadge),
             task.resp_id?h('span',{class:'task-assignee'},userBadge(task.resp_id)):null,
             task.complete_at?h('span',{class:'task-due'},ico('clock'),dateText(task.complete_at)):null,
-            task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null)));
+            task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null),activityLine(task.id)));
 }
 function taskActions(task) {
     const actions = [b('Открыть задачу', () => go('task', {id:task.id}), 'secondary full'),b([ico('link'),'Копировать ссылку'],()=>copyTaskLink(task),'secondary full')];
@@ -1592,7 +1622,7 @@ function refreshTimerDock() {
     const main = b([
         h('strong', {class:'timer-dock-title', text:model.title}),
         h('span', {class:'timer-dock-state', text:state}),
-        timerCounter(model, 'timer-dock-time timer-digits')
+        timerCounter(model, 'timer-dock-time timer-digits'),activityLine(model.id)
     ], () => go('task', {id:model.id}), 'timer-dock-main', {'aria-label':'Открыть задачу таймера #' + model.id});
     const toggle=b(collapsed?'⌃':'⌄',()=>{changeDock(collapsed?null:signature);refreshTimerDock();},'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер'});
     const close=b('×',()=>{changeDock({...signature,hidden:true});refreshTimerDock();},'icon-btn dock-close',{'aria-label':'Скрыть плашку таймера',title:'Скрыть до следующей активности таймера'});
@@ -1792,7 +1822,7 @@ window.taskyPause=()=>{foreground=false;};
 window.taskyResume = () => { foreground=true;refreshCurrent(); receiveTaskLink(); presentTaskLink(); receiveNotificationInbox(); };
 window.addEventListener('focus', resumeTimerSync);
 document.addEventListener('visibilitychange', resumeTimerSync);
-setInterval(tickTimerCounters, 1000);
+setInterval(tickTimerCounters, 1000);setInterval(hydrateVisibleActivity,900);setInterval(reloadSharedPreferences,2000);
 window.taskyRefreshNow=refreshCurrent;
 if(!window.__fixtureDisableAutoRefresh)setInterval(refreshCurrent,15000);
 function stateSwitch(current,setter,labels=states){return div('chips',labels.map(([value,title])=>b(title,()=>setter(value),'filter-chip '+(current===value?'selected':''))));}
@@ -2586,7 +2616,7 @@ async function boardScreen(host, alive, currentRoute) {
     }, 'tasks', renderTask, {empty:mode === 'board' ? 'Колонка пуста' : 'По выбранным условиям задач нет', listClass:'tasks-list'});
 }
 
-function notificationsScreen(host,alive){const f=notificationFilters;add(host,row(b('Фильтры',notificationFilterForm,'secondary'),b('На устройстве',()=>go('deviceFeed'),'secondary')),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('Лента доступна только для чтения: API не отмечает события прочитанными.'));listPage(host,alive,'listNotifications',{query:f},'events',e=>b([div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title||eventNames[e.type]||e.type}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?p('Задача #'+e.task_id,'notification-task'):null,e.data&&Object.keys(e.data).length?markdown(Object.values(e.data).filter(x=>typeof x==='string').slice(0,2).join(' · '),false):null),e.task_id&&can('tasks:read')?ico('chevron'):null],()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||e.type),h('pre',{class:'mono',text:JSON.stringify(e,null,2)})));},'notification-card'),{empty:'Уведомлений нет'});}
+function notificationsScreen(host,alive){const f=notificationFilters;add(host,row(b('Фильтры',notificationFilterForm,'secondary'),b('На устройстве',()=>go('deviceFeed'),'secondary')),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('Лента доступна только для чтения: API не отмечает события прочитанными.'));listPage(host,alive,'listNotifications',{query:f},'events',e=>b([div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title||eventNames[e.type]||e.type}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,e.data&&Object.keys(e.data).length?markdown(Object.values(e.data).filter(x=>typeof x==='string').slice(0,2).join(' · '),false):null),e.task_id&&can('tasks:read')?ico('chevron'):null],()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||e.type),h('pre',{class:'mono',text:JSON.stringify(e,null,2)})));},'notification-card'),{empty:'Уведомлений нет'});}
 const noticeTypeNames={comments:'Комментарии',mentions:'Упоминания',tasks:'Действия с задачами',other:'Другие события'};
 function notificationScheduleEditor(raw={}){
     const cfg=raw||{},mode=h('select',{'aria-label':'График уведомлений'},[['always','Всегда'],['week','Рабочие дни недели'],['cycle','Циклический график']].map(([value,text])=>h('option',{value,text})));mode.value=cfg.mode||'always';
@@ -2613,12 +2643,13 @@ async function deviceFeedScreen(host,alive){
         info(desktop?'Проверка от 30 секунд, пока приложение работает, в том числе в системном трее. После полного выхода и во время сна компьютера проверки не выполняются.':'В быстром режиме — от 30 секунд. В обычном режиме Android запускает фоновую проверку не чаще 15 минут; после остановки быстрой службы используется обычный режим.'),
         checks.map(x=>h('label',{class:'choice'},x.check,x.title)),schedule.node,b('Сохранить настройки',async()=>{try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()}});if(alive())draw();}catch(e){toast(errText(e));}},'primary full'),
         p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),state.permission===false?info(desktop?'Системные уведомления недоступны. Проверьте настройки ОС.':'Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
-        cfg.enabled?p((desktop?'Фоновая проверка: ':'Фоновая служба: ')+(state.fastRunning?'работает':'обычный режим')+' · '+(state.lastPoll?'Последняя проверка: '+state.lastPoll:'Ещё не проверено'),'muted'):null,state.error?div('error',state.error):null),result);
+        div('stack',h('p',{class:'muted','data-poll-status':'true'}),div('error hidden')),desktop?row(b('Проверить сейчас',async()=>{try{renderInbox(await native('deviceNotifications',{action:'check'}));}catch(e){toast(errText(e));}},'secondary'),b('Тест уведомления',async()=>{try{renderInbox(await native('deviceNotifications',{action:'test'}));}catch(e){toast(errText(e));}},'secondary')):null),result);
     function renderInbox(data){
-        const events=Array.isArray(data.pending)?data.pending:[],grouped=new Map();for(const e of [...events].reverse()){const key=String(e.task_id);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(e);}
+        const status=host.querySelector('[data-poll-status]');if(status){status.textContent=data.settings?.enabled?(desktop?'Фоновая проверка: '+(data.checking?'выполняется':data.error?'ошибка':'включена'):'Фоновая служба: '+(data.fastRunning?'работает':'обычный режим'))+' · '+(data.lastPoll?'Последняя успешная: '+data.lastPoll:'Ещё не проверено')+(data.lastAttempt?' · Попытка: '+data.lastAttempt:''):'Фоновая проверка отключена';const error=status.nextElementSibling;error.textContent=data.error||'';error.classList.toggle('hidden',!data.error);}
+        const events=Array.isArray(data.pending)?data.pending:[],grouped=new Map();for(const e of events){const name=String(e.task||'').replace(/^(?:Задача )?#\d+\s*/, '').trim();if(e.task_id&&name&&!taskTitles.has(String(e.task_id)))taskTitles.set(String(e.task_id),name);}for(const e of [...events].reverse()){const key=String(e.task_id);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(e);}
         replace(result,section('Получено: '+(events.length+(data.overflow||0)),b('Обновить',()=>native('deviceNotifications',{action:'read'}).then(renderInbox).catch(e=>toast(errText(e))),'quiet')),
             p(desktop?'События хранятся локально. Windows может передать ручное закрытие уведомления; если ОС не передала это событие, очистите сводку здесь. Открытие не отмечает событие прочитанным в Tasky.':'Смахивание системного уведомления очищает показанные события только на устройстве. Открытие уведомления не отмечает его прочитанным.','muted'),desktop&&events.length+(data.overflow||0)>0?b('Очистить локальную сводку',()=>confirmAction('Очистить уведомления?','Серверная лента Tasky не изменится.',async()=>{const next=await native('deviceNotifications',{action:'acknowledge'});if(alive())renderInbox(next);}), 'quiet'):null,
-            ...[...grouped.values()].map(items=>{const byActor=new Map();for(const e of items){if(!byActor.has(e.actor))byActor.set(e.actor,[]);byActor.get(e.actor).push(e);}return card(row(H(items[0].task||'События'),items[0].task_id&&can('tasks:read')?b('Открыть',()=>go('task',{id:items[0].task_id}),'quiet'):null),...[...byActor].map(([actor,rows])=>div('notice-actor',h('strong',{text:actor+' · '+rows.length+' событий'}),p(dateText(rows[0].date)+' — '+rows[0].title,'muted'),...rows.map(e=>e.comment?div('notice-comment',p(dateText(e.date),'muted'),markdown(e.comment,false)):e.type?.includes('comment')?p(dateText(e.date)+' · Текст комментария недоступен','muted'):null))));}),!events.length?empty('Новых уведомлений нет'):null,data.overflow?info('Ещё '+data.overflow+' более ранних событий доступны в ленте Tasky.'):null);
+            ...[...grouped.values()].map(items=>{const byActor=new Map();for(const e of items){if(!byActor.has(e.actor))byActor.set(e.actor,[]);byActor.get(e.actor).push(e);}return card(row(items[0].task_id?h('h2',{'data-notification-task':String(items[0].task_id),text:notificationTaskText(items[0].task_id)}):H(items[0].task||'События'),items[0].task_id&&can('tasks:read')?b('Открыть',()=>go('task',{id:items[0].task_id}),'quiet'):null),...[...byActor].map(([actor,rows])=>div('notice-actor',h('strong',{text:actor+' · '+rows.length+' событий'}),p(dateText(rows[0].date)+' — '+rows[0].title,'muted'),...rows.map(e=>e.comment?div('notice-comment',p(dateText(e.date),'muted'),markdown(e.comment,false)):e.type?.includes('comment')?p(dateText(e.date)+' · Текст комментария недоступен','muted'):null))));}),!events.length?empty('Новых уведомлений нет'):null,data.overflow?info('Ещё '+data.overflow+' более ранних событий доступны в ленте Tasky.'):null);
     }renderInbox(state);
     if(currentView?.node===host)currentView.refreshers.push(async()=>{const data=await native('deviceNotifications',{action:'read'});if(alive()&&currentView?.node===host)renderInbox(data);});
 }
@@ -2627,6 +2658,8 @@ async function receiveNotificationInbox(){
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
 async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
+async function reloadSharedPreferences(){if(!sharedReload||!desktop||!me||profileBusy||activeModal||busy||timerBusy||route.name==='deviceFeed'||document.activeElement?.matches('input,textarea,select'))return;const epoch=session,id=activeProfileId;sharedReload=false;try{if(!await P.flush()){sharedReload=true;return;}if(epoch!==session)return;preferences=await P.activate(id);if(epoch===session){applyPreferences();history=[];for(const view of viewSnapshots.values())view.valid=false;viewSnapshots.clear();draw();}}catch(e){if(epoch===session){sharedReload=true;toast(errText(e));}}}
+async function profileConfigSettings(){try{const state=await native('profileConfig',{action:'read'});const content=div('stack');const paint=s=>replace(content,H('Внешний конфиг',3),p('Общие настройки текущего подключения: фильтры, отчёты, изображения и расписание уведомлений. Токен, черновики, история таймера и полученные события остаются на устройстве.','muted'),s.enabled?info(s.folder+' · '+s.file):info('Внешняя папка не выбрана'),s.error?div('error',s.error):null,b(s.enabled?'Изменить папку':'Выбрать папку',async()=>{try{if(!await P.flush())throw Error('Сначала сохраните локальные настройки');const next=await native('profileConfig',{action:'choose'});paint(next);sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'),s.enabled?b('Синхронизировать сейчас',async()=>{try{paint(await native('profileConfig',{action:'sync'}));sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'):null,s.enabled?b('Отключить внешний конфиг',async()=>{try{paint(await native('profileConfig',{action:'disconnect'}));toast('Локальные настройки сохранены');}catch(e){toast(errText(e));}},'danger-outline full'):null,p('Если в папке уже есть конфиг этого профиля, его настройки будут загружены. При одновременных изменениях одной группы настроек действует последнее сохранение.','muted'));paint(state);modal('Настройки профиля',content);}catch(e){toast(errText(e));}}
 async function desktopSettings(){
     try{
         const state=await native('desktopSettings',{action:'read'});
@@ -2635,7 +2668,7 @@ async function desktopSettings(){
         const status=div('stack');
         const diagnose=b('Проверить сеть',async()=>{diagnose.disabled=true;replace(status,busyBox());try{const d=await native('networkDiagnostics');replace(status,info('Подключение: '+(d.online?'доступно':'нет сети')+' · '+(d.proxy==='system'?'системный прокси':'прямое соединение')),d.apiStatus!=null?p('Tasky API: HTTP '+d.apiStatus,'muted'):null,d.lastError?div('error',d.lastError):null);}catch(e){replace(status,div('error',errText(e)));}finally{diagnose.disabled=false;}},'secondary full');
         modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,
-            H('Обновления',3),h('label',{class:'choice'},updates,'Автоматически проверять обновления'),h('label',{class:'choice'},download,'Автоматически скачивать обновления'),p('Установка — только после подтверждения. Для DEB используется пакетный менеджер.','muted'),state.updateProgress!=null?info('Загрузка обновления: '+state.updateProgress+'%'):null,
+            H('Обновления',3),h('label',{class:'choice'},updates,'Автоматически проверять обновления'),h('label',{class:'choice'},download,'Автоматически скачивать обновления'),p('Установка — после подтверждения. Windows обновляется в тихом режиме с автоматическим запуском; для DEB используется пакетный менеджер.','muted'),state.updateProgress!=null?info('Загрузка обновления: '+state.updateProgress+'%'):null,
             H('Сеть',3),p('Используются системные настройки сети.','muted'),diagnose,b('Повторить загрузку изображений',async()=>{try{await native('retryNetwork');toast('Повторяем загрузку');}catch(e){toast(errText(e));}},'secondary full'),status,
             b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked,autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full')));
     }catch(e){toast(errText(e));}
@@ -2661,6 +2694,7 @@ function moreScreen(host) {
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
         desktop?menu('Настройки ПК','Трей, автозапуск, сеть и обновления',desktopSettings):null,
+        desktop?menu('Внешний конфиг профиля','Общие настройки в выбранной папке',profileConfigSettings):null,
         menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
@@ -2669,7 +2703,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.4 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.5 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}
@@ -2718,6 +2752,6 @@ async function reportFilter(r){
     form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
-if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='updateProgress'){if(value===0||value===25||value===50||value===75||value===100)toast('Загрузка обновления: '+value+'%');}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
+if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='updateProgress'){if(value===0||value===25||value===50||value===75||value===100)toast('Загрузка обновления: '+value+'%');}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
 boot();
 })();
