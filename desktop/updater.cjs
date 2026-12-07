@@ -56,7 +56,18 @@ async function replaceAppImage(current,file,asset){
     if(!path.isAbsolute(current)||!current.toLowerCase().endsWith('.appimage'))throw Error('Invalid AppImage location');
     const target=await fsp.realpath(current),st=await fsp.stat(target);if(!st.isFile())throw Error('Invalid AppImage location');
     const tmp=target+'.'+crypto.randomUUID()+'.part';
-    try{await verify(file,asset);await fsp.copyFile(file,tmp,fs.constants.COPYFILE_EXCL);await verify(tmp,asset);await fsp.chmod(tmp,(st.mode&0o777)|0o100);const fd=await fsp.open(tmp,'r');try{await fd.sync();}finally{await fd.close();}await fsp.rename(tmp,target);return target;}
+    try{
+        await verify(file,asset);
+        await fsp.copyFile(file,tmp,fs.constants.COPYFILE_EXCL);
+        await verify(tmp,asset);
+        // FlushFileBuffers on Windows requires a write-capable handle. Open
+        // without truncating, before restoring the installed file's mode.
+        await fsp.chmod(tmp,0o600);
+        const fd=await fsp.open(tmp,'r+');
+        try{await fsp.chmod(tmp,(st.mode&0o777)|0o100);await fd.sync();}
+        finally{await fd.close();}
+        await fsp.rename(tmp,target);return target;
+    }
     finally{await fsp.unlink(tmp).catch(()=>{});}
 }
 module.exports={releaseInfo,releaseUrl,getRelease,verify,download,replaceAppImage};

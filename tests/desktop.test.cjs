@@ -30,6 +30,17 @@ test('desktop updates validate release asset, size, digest and redirect hosts',a
     const data={tag_name:tag,draft:false,prerelease:false,assets:[{name,state:'uploaded',size:bytes.length,digest:'sha256:'+digest,browser_download_url:url}]};
     const info=U.releaseInfo(data,'0.6.3','win32',false);assert.equal(info.newer,true);assert.equal(info.asset.digest,digest);assert.equal(U.releaseInfo({...data,assets:[{...data.assets[0],digest:null}]},'0.6.3','win32',false).asset,null);assert.throws(()=>U.releaseInfo({...data,prerelease:true},'0.6.3','win32',false));assert.throws(()=>U.releaseUrl('https://evil.example.test/a.exe'));
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-update-'));try{const request=async()=>({status:200,headers:{get:()=>null},body:Readable.from([bytes])});const file=await U.download(info.asset,dir,{request});assert.equal(await U.verify(file,info.asset),true);fs.writeFileSync(file,Buffer.alloc(bytes.length));await assert.rejects(U.verify(file,info.asset),/SHA-256/);await assert.rejects(U.download(info.asset,dir,{request:async()=>({status:200,headers:{get:()=>null},body:Readable.from([Buffer.alloc(bytes.length)])})}),/SHA-256/);await assert.rejects(U.download(info.asset,dir,{request:async()=>({status:302,headers:{get:()=> 'https://evil.example.test/a.exe'},body:null})}),/release host/);
-    const image=path.join(dir,'test.AppImage');fs.writeFileSync(image,'old',{mode:0o700});fs.writeFileSync(file,bytes);await U.replaceAppImage(image,file,info.asset);assert.deepEqual(fs.readFileSync(image),bytes);
+    const imageName='mwTaskyAndroid-Linux-x64.AppImage';
+    const imageInfo=U.releaseInfo({...data,assets:[{...data.assets[0],name:imageName,browser_download_url:'https://github.com/mwar-ru/mwTaskyAndroid/releases/download/'+tag+'/'+imageName}]},'0.6.3','linux',true);
+    assert.equal(imageInfo.canInstall,true);assert.ok(imageInfo.asset);
+    const image=path.join(dir,'test.AppImage');fs.writeFileSync(image,'old',{mode:0o700});
+    const imageFile=await U.download(imageInfo.asset,dir,{request});
+    fs.writeFileSync(imageFile,Buffer.alloc(bytes.length));
+    await assert.rejects(U.replaceAppImage(image,imageFile,imageInfo.asset),/SHA-256/);
+    assert.equal(fs.readFileSync(image,'utf8'),'old');
+    fs.writeFileSync(imageFile,bytes);
+    await U.replaceAppImage(image,imageFile,imageInfo.asset);assert.deepEqual(fs.readFileSync(image),bytes);
+    if(process.platform!=='win32')assert.equal(fs.statSync(image).mode&0o777,0o700);
+    assert.equal(fs.readdirSync(dir).some(n=>n.endsWith('.part')),false);
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
