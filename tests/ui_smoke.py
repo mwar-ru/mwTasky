@@ -463,35 +463,64 @@ with sync_playwright() as pw:
     editor.evaluate('''el=>{const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII='),c=>c.charCodeAt(0))],'capture.png',{type:'application/octet-stream'}));const same=d.files[0];d.items.add(new File([same],'capture.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}''')
     expect(page.locator('.picked-files [data-presentation=image]').get_by_text('capture.png',exact=True)).to_be_visible()
     expect(page.locator('.picked-files .row')).to_have_count(1)
-    expect(page.locator('.markdown-preview .pending-inline-preview img')).to_have_count(1)
+    expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     # Insert another image after the existing text, then type a caption after it.
     editor.evaluate("el=>{el.setSelectionRange(el.value.length,el.value.length);const d=new DataTransfer();d.items.add(new File(['fixture image'],'second.webp',{type:'image/webp'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.picked-files [data-presentation=image]').get_by_text('second.webp',exact=True)).to_be_visible()
     editor.evaluate("el=>{el.setRangeText('Текст после второй картинки',el.value.length,el.value.length,'end');el.dispatchEvent(new Event('input',{bubbles:true}));}")
-    expect(page.locator('.markdown-preview .pending-inline-preview img')).to_have_count(2)
-    assert page.evaluate("document.querySelector('.markdown-preview .markdown').textContent.includes('Текст между картинками')")
+    expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(2)
+    assert page.evaluate("Array.from(document.querySelectorAll('.inline-editor-text')).some(el=>el.value.includes('Текст между картинками'))")
     # Remove a third image and its marker before submit.
     editor.evaluate("el=>{const d=new DataTransfer();d.items.add(new File(['remove image'],'remove.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.picked-files [data-presentation=image]').get_by_text('remove.png',exact=True)).to_be_visible()
     button('Удалить remove.png').click()
     assert 'remove.png' not in editor.input_value()
-    expect(page.locator('.markdown-preview .pending-inline-preview')).to_have_count(2)
+    expect(page.locator('.inline-editor .pending-inline-preview')).to_have_count(2)
     editor.evaluate("el=>{const d=new DataTransfer();d.items.add(new File(['sample'],'drop.txt',{type:'text/plain'}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:d}));}")
     expect(page.locator('.picked-files [data-presentation=document]').get_by_text('drop.txt',exact=True)).to_be_visible()
     assert page.evaluate("window.__requests.filter(r=>r.operation==='addComment').length") == previous_comments
     button('Удалить drop.txt').click()
     expect(page.locator('.picked-files').get_by_text('drop.txt',exact=True)).to_have_count(0)
-    button('Отправить').click()
+    expect(editor).not_to_be_visible()
+    page.locator('.inline-editor-text').last.press('Control+Enter')
     page.locator('.overlay').wait_for(state='detached')
     comment_request=last_req('addComment')
     assert comment_request['body']['type']=='application/json'
     comment_text=json.loads(comment_request['body']['text'])['text']
     assert comment_text.index('Текст перед первой картинкой') < comment_text.index('![capture.png](') < comment_text.index('Текст между картинками') < comment_text.index('![second.webp](') < comment_text.index('Текст после второй картинки')
     assert 'mw-pending:' not in comment_text and 'remove.png' not in comment_text
+    assert 'https://cdn.example.test/files/' in comment_text
+    assert '![capture.png](https://api.tasky.online' not in comment_text
     expect(button('Просмотр capture.png')).to_have_count(1)
     expect(button('Просмотр second.webp')).to_have_count(1)
     expect(button('Скачать second.webp')).to_have_count(0)
     expect(button('Скачать capture.png')).to_have_count(0)
+
+    # With no direct CDN URL from Tasky, exact placement requires explicit consent.
+    button('+ Комментарий').click()
+    editor = page.get_by_label('Комментарий (Markdown)', exact=True)
+    editor.fill('НачалоКонец')
+    editor.evaluate("el=>{el.setSelectionRange(6,6);const d=new DataTransfer();d.items.add(new File(['fixture image'],'protected.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
+    expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
+    page.evaluate('window.__taskyFixture.omitImageUrl(true)')
+    prior=page.evaluate("window.__requests.filter(r=>r.operation==='addComment').length")
+    button('Отправить').click()
+    expect(page.locator('.overlay .error')).to_be_visible()
+    assert page.evaluate("window.__requests.filter(r=>r.operation==='addComment').length")==prior
+    page.get_by_label(re.compile('Сохранить точное расположение')).check()
+    button('Отправить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    page.evaluate('window.__taskyFixture.omitImageUrl(false)')
+    # Native tail upload uses the server's Markdown instead of constructing a protected link.
+    button('+ Комментарий').click()
+    editor = page.get_by_label('Комментарий (Markdown)', exact=True)
+    editor.fill('Картинка в конце')
+    editor.evaluate("el=>{el.setSelectionRange(el.value.length,el.value.length);const d=new DataTransfer();d.items.add(new File(['fixture image'],'tail.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
+    expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
+    page.locator('.inline-editor-text').last.press('Control+Enter')
+    page.locator('.overlay').wait_for(state='detached')
+    assert last_req('addComment')['body']['type']=='multipart/form-data'
+    expect(button('Просмотр tail.png')).to_have_count(1)
 
     # The paperclip must preserve a PNG as a downloadable document, not a second preview.
     button('+ Комментарий').click()
@@ -523,7 +552,7 @@ with sync_playwright() as pw:
     expect(page.locator('.picked-files [data-presentation=document]').get_by_text('description.txt',exact=True)).to_be_visible()
     description.evaluate("el=>{const d=new DataTransfer();d.items.add(new File(['fixture image'],'inline.JPG',{type:'application/octet-stream'}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:d}));}")
     expect(page.locator('.picked-files [data-presentation=image]').get_by_text('inline.JPG',exact=True)).to_be_visible()
-    expect(page.locator('.markdown-preview .pending-inline-preview img')).to_have_count(1)
+    expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     page.evaluate("window.__taskyFixture.nextPick([{name:'description-paperclip.jpg',mime:'image/jpeg'}])")
     button('Выбрать файлы').click()
     expect(page.locator('.picked-files [data-presentation=document]').get_by_text('description-paperclip.jpg',exact=True)).to_be_visible()
@@ -540,6 +569,18 @@ with sync_playwright() as pw:
     expect(page.locator('.markdown').get_by_role('button',name='Скачать description-paperclip.jpg',exact=True)).to_have_count(1)
     expect(page.locator('.markdown').get_by_role('button',name='Просмотр description-paperclip.jpg',exact=True)).to_have_count(0)
     expect(page.locator('.inline-file-registry button[aria-label="Скачать inline.JPG"]')).not_to_be_visible()
+
+    # Progress and ready update button, including the same state on re-entering More.
+    nav('Ещё')
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.11',percent:42})")
+    expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
+    expect(page.locator('.update-control progress')).to_be_visible()
+    assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
+    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.11',percent:100})")
+    expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')
+    page.locator('.update-control').click()
+    page.wait_for_function('window.__updateInstalls===1')
+    page.evaluate("window.__taskyFixture.updateState({phase:'idle'})")
 
     # Project board moves and reports keep their original API contracts.
     nav('Проекты')

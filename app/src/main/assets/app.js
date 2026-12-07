@@ -62,6 +62,20 @@ function replace(target,...children){target.replaceChildren(...children.flat(Inf
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
 const icons={tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
+let updateUiState={phase:'idle'}, updateUiReading=false;
+function paintUpdateControls(){
+    const state=updateUiState,phase=state.phase||'idle',percent=Math.max(0,Math.min(100,Number(state.percent)||0));
+    const title=phase==='checking'?'Проверяем обновления…':phase==='downloading'?'Скачивание обновления · '+percent+'%':phase==='verifying'?'Проверяем файл обновления…':phase==='ready'?'Установить обновление':phase==='installing'?'Установка обновления…':'Проверить обновления';
+    for(const node of document.querySelectorAll('.update-control')){
+        node.querySelector('.update-title').textContent=title;
+        node.querySelector('.update-details').textContent=state.version?(state.version+(phase==='ready'?' · Файл готов к установке':phase==='error'?' · '+(state.error||'Проверьте сеть'):'')):phase==='error'?(state.error||'Не удалось проверить обновление. Проверьте настройки сети.'):'GitHub Releases';
+        const bar=node.querySelector('progress');bar.hidden=phase!=='downloading'&&phase!=='verifying';bar.value=phase==='verifying'?100:percent;
+        node.disabled=['checking','downloading','verifying','installing'].includes(phase);
+    }
+}
+async function readUpdateState(){if(updateUiReading||!document.querySelector('.update-control'))return;updateUiReading=true;try{const state=await native('updates',{action:'status'});if(state&&typeof state.phase==='string'){updateUiState=state;paintUpdateControls();}}catch{}finally{updateUiReading=false;}}
+function updateControl(){const node=b([div('menu-icon',ico('refresh')),div('grow',h('strong',{class:'update-title',text:'Проверить обновления'}),p('GitHub Releases','muted update-details'),h('progress',{max:100,value:0,hidden:'', 'aria-label':'Прогресс скачивания обновления'})),ico('chevron')],async()=>{if(node.disabled)return;const action=updateUiState.phase==='ready'?'install':'check';node.disabled=true;try{await native('updates',{action});}catch(e){toast(errText(e));}finally{node.disabled=false;void readUpdateState();}},'menu-item update-control');queueMicrotask(()=>{paintUpdateControls();void readUpdateState();});return node;}
+setInterval(()=>{if(foreground&&!document.hidden)void readUpdateState();},750);
 function toast(text){const node=document.getElementById('toast');node.textContent=String(text);node.classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>node.classList.remove('visible'),3500);}
 function errText(e){return e?.message||String(e);}
 class ApiError extends Error{constructor(r){let data;try{data=JSON.parse(r.text);}catch{}const e=data?.error||{};const details=Object.entries(e.fields||{}).map(([k,v])=>k+': '+(Array.isArray(v)?v.join(', '):v)).join('\n');super([e.message||({401:'Ключ недействителен или отозван',403:'Недостаточно прав или ограничение тарифа',404:'Объект не найден',409:'Конфликт трекера',413:'Файл слишком большой',429:'Слишком много запросов',500:'Ошибка сервера'}[r.status])||('HTTP '+r.status),e.required?'Требуется: '+e.required:'',details,e.task_id?'Задача с таймером: #'+e.task_id:'',e.max_size?'Лимит: '+Math.round(e.max_size/1048576*10)/10+' МБ':'',r.status===429&&r.retryAfter?'Retry-After: '+r.retryAfter:''].filter(Boolean).join('\n'));this.status=r.status;this.code=e.code;this.data=e;}}
@@ -385,7 +399,7 @@ function login(error = '', stored = false) {
             savedProfiles.find(profile => profile.id === activeProfileId) || {id:activeProfileId}), 'secondary full') : null,
         card(H('Вход по API-ключу'), tokenConnectionForm(error)),
         desktopStorageWarning?info('Защищённое хранилище недоступно: подключения сохраняются только до выхода. '+desktopStorageWarning):p('Ключи хранятся зашифрованно на этом устройстве. Текст токена обратно в интерфейс не передаётся.', 'footnote'),
-        b('Проверить обновления', () => native('updates').catch(failure => toast(errText(failure))), 'quiet full')));
+        updateControl()));
 }
 async function startSession(data, profileId) {
     clearSession();
@@ -812,16 +826,24 @@ function pendingImageMarker(file){return '!['+String(file.name||'Изображ�
 function pendingIds(text){return Array.from(String(text||'').matchAll(pendingImagePattern()),m=>m[1]);}
 function replacePendingImages(text,files,resolve){const byId=new Map(files.map(f=>[String(f.id),f]));return String(text||'').replace(pendingImagePattern(),(_,id)=>{const f=byId.get(id);return f?resolve(f):'';});}
 function attachmentBody(text,files,resolve,appendDocuments=true){const known=new Set(files.map(f=>String(f.id)));if(pendingIds(text).some(id=>!known.has(id)))throw Error('Изображение больше не прикреплено. Удалите его маркер или вставьте файл заново.');const rewritten=replacePendingImages(text,files,resolve);if(/mw-pending:/i.test(rewritten))throw Error('Удалите неполный маркер изображения из текста');const tail=appendDocuments?files.filter(f=>f.presentation==='document').map(resolve).filter(Boolean):[];return [rewritten,...tail].filter(Boolean).join('\n\n');}
-function estimatedAttachmentLink(taskId,f){return f.uploadedLink||attachmentLink(taskId,{id:Number.MAX_SAFE_INTEGER,name:'x'.repeat(Math.max(200,String(f.name||'').length))},f);}
+function estimatedAttachmentLink(taskId,f){return f.uploadedLink||attachmentLink(taskId,{id:Number.MAX_SAFE_INTEGER,name:'x'.repeat(Math.max(200,String(f.name||'').length))},{...f});}
 // Without task-write permission, native comment attachments can only appear after all text.
 function tailInlineImages(text,files){const ids=pendingIds(text),images=files.filter(f=>f.presentation==='image');const first=String(text||'').search(pendingImagePattern());if(first<0)return images.length===0;return ids.length===images.length&&new Set(ids).size===ids.length&&!String(text).slice(first).replace(pendingImagePattern(),'').trim();}
+function publicAttachmentUrl(uploaded){
+    for(const raw of [uploaded?.url,uploaded?.download_url,uploaded?.file_url,uploaded?.remote_url,uploaded?.remote_id]){
+        if(typeof raw!=='string'||raw.length>2048)continue;
+        try{const u=new URL(raw);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&(!u.port||u.port==='443')&&u.hostname!=='api.tasky.online')return u.href.replace(/\)/g,'%29');}catch{}
+    }return null;
+}
 function attachmentLink(taskId,uploaded,selected){
     const id=Number(uploaded?.id);if(!Number.isSafeInteger(id)||id<=0)throw Error('Сервер не вернул номер файла');
     const title=String(uploaded.name||selected.name||'Вложение').replace(/[\\\[\]\r\n]/g,'_');
     const image=selected.presentation==='image';
     // Canonical download links have no presentation flag in the REST contract.
     // A standard URL fragment records an explicit document choice without changing the download URL.
-    return (image?'!':'')+'['+title+'](https://api.tasky.online/v2/tasks/'+taskId+'/files/'+id+(!image&&selected.source==='picker'?'#mw-document':'')+')';
+    const direct=image?publicAttachmentUrl(uploaded):null;
+    if(image)selected.apiOnlyImage=!direct;
+    return (image?'!':'')+'['+title+']('+(direct||'https://api.tasky.online/v2/tasks/'+taskId+'/files/'+id+(!image&&selected.source==='picker'?'#mw-document':''))+')';
 }
 function canonicalAttachmentLink(url,task,file){try{const u=new URL(url);return u.hostname==='api.tasky.online'&&u.protocol==='https:'&&u.pathname==='/v2/tasks/'+task.id+'/files/'+file.id;}catch{return false;}}
 function explicitDocumentLink(url,task,file){return canonicalAttachmentLink(url,task,file)&&new URL(url).hash==='#mw-document';}
@@ -844,7 +866,7 @@ function attachmentFor(task,url,title,isImage=false){
     let path;try{path=decodeURIComponent(u.pathname);}catch{return null;}
     const segments=path.split('/').filter(Boolean),last=segments[segments.length-1]||'',values=[...segments,...u.searchParams.values()];
     const remoteMatch=value=>{const key=String(value);return values.includes(key)||key.length>=8&&values.some(part=>part.startsWith(key+'.'))||key.length>=8&&key.includes('/')&&('/'+path.replace(/^\/+/, '')).endsWith('/'+key.replace(/^\/+/,''));};
-    const matches=entries.filter(f=>[f.remote_hash,f.remote_id].filter(Boolean).some(value=>remoteMatch(value))||trusted&&f.cdn_id&&values.includes(String(f.cdn_id)));
+    const matches=entries.filter(f=>publicAttachmentUrl(f)===u.href||[f.remote_hash,f.remote_id].filter(Boolean).some(value=>remoteMatch(value))||trusted&&f.cdn_id&&values.includes(String(f.cdn_id)));
     if(matches.length===1)return matches[0];
     // Filenames alone are accepted only from Tasky URLs. On external hosts use
     // exact remote identifiers or display the explicitly selected remote image.
@@ -869,7 +891,7 @@ function previewData(task,file,url,thumbnail){
     }return request;
 }
 async function resolvedPreview(task,file,url,thumbnail){
-    const epoch=session;try{return await previewData(task,file,url,thumbnail);}catch(e){if(epoch!==session||!file||!url||!url.startsWith('https://'))throw e;return previewData(task,null,url,thumbnail);}
+    const epoch=session;try{return await previewData(task,file,url,thumbnail);}catch(e){if(epoch!==session||!file||!url||!url.startsWith('https://')||canonicalAttachmentLink(url,task,file))throw e;return previewData(task,null,url,thumbnail);}
 }
 // Start decoding only near the viewport. Scope changes disconnect the observer.
 let mediaObserver=null;
@@ -1042,8 +1064,8 @@ async function importBrowserFile(file,epoch,progress,cancelled=()=>false){const 
 function bindEditorAttachments(el,pick){if(!el||!pick)return;pick.bindEditor(el);const area=el.closest('.markdown-editor')||el;const insertText=text=>{if(typeof text!=='string'||!text)return;const start=el.selectionStart,end=el.selectionEnd;const available=el.maxLength>0?Math.max(0,el.maxLength-(el.value.length-(end-start))):text.length;el.setRangeText(text.slice(0,available),start,end,'end');el.dispatchEvent(new Event('input',{bubbles:true}));};
     const pasteNative=()=>pick.fromClipboard(insertText);
     // Native desktop clipboard preserves Explorer/file-manager file references even when Chromium exposes no File objects.
-    if(desktopBridge)el.addEventListener('keydown',e=>{if(e.isTrusted&&!e.repeat&&(e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='v'){e.preventDefault();pasteNative();}});
-    el.addEventListener('paste',e=>{const files=transferredFiles(e.clipboardData);if(files.length){e.preventDefault();pick.import(files);return;}if(desktopBridge&&e.isTrusted&&!e.clipboardData?.getData('text/plain')){e.preventDefault();pasteNative();}});
+    if(desktopBridge)area.addEventListener('keydown',e=>{if(e.target instanceof HTMLTextAreaElement&&e.isTrusted&&!e.isComposing&&!e.repeat&&(e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='v'){e.preventDefault();pasteNative();}});
+    area.addEventListener('paste',e=>{if(!(e.target instanceof HTMLTextAreaElement))return;const files=transferredFiles(e.clipboardData);if(files.length){e.preventDefault();pick.import(files);return;}if(desktopBridge&&e.isTrusted&&!e.clipboardData?.getData('text/plain')){e.preventDefault();pasteNative();}});
     const hasFiles=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
     area.addEventListener('dragover',e=>{if(hasFiles(e)){e.preventDefault();e.dataTransfer.dropEffect='copy';area.classList.add('attachment-drag');}});
     area.addEventListener('dragleave',e=>{if(!area.contains(e.relatedTarget))area.classList.remove('attachment-drag');});
@@ -1052,12 +1074,33 @@ function bindEditorAttachments(el,pick){if(!el||!pick)return;pick.bindEditor(el)
 }
 window.addEventListener('dragover',e=>{if(Array.from(e.dataTransfer?.types||[]).includes('Files'))e.preventDefault();});window.addEventListener('drop',e=>{if(Array.from(e.dataTransfer?.types||[]).includes('Files'))e.preventDefault();});
 function markdownEditor(el){
-    const preview=div('markdown-preview hidden');
-    const format=(before,after='',sample='текст',literal=false)=>{if(el.readOnly||busy)return;const start=el.selectionStart,end=el.selectionEnd;const value=literal?sample:el.value.slice(start,end)||sample;const next=before+value+after;if(el.maxLength>0&&el.value.length-(end-start)+next.length>el.maxLength){toast('Достигнут лимит текста');return;}el.setRangeText(next,start,end,'end');el.focus();el.setSelectionRange(start+before.length,start+before.length+value.length);el.dispatchEvent(new Event('input',{bubbles:true}));};
+    const preview=div('markdown-preview hidden'), visual=div('inline-editor hidden');
+    let blocks=[],markers=[],syncing=false;
+    function split(){const matches=[...el.value.matchAll(pendingImagePattern())],parts=[];let pos=0;for(const m of matches){parts.push(el.value.slice(pos,m.index));pos=m.index+m[0].length;}parts.push(el.value.slice(pos));return {matches,parts};}
+    function offsetAt(i){let n=0;for(let j=0;j<i;j++)n+=blocks[j].value.length+markers[j].length;return n;}
+    function rememberBlock(i){const field=blocks[i];if(!field||syncing)return;const start=offsetAt(i);el.setSelectionRange(start+field.selectionStart,start+field.selectionEnd);}
+    function resizeBlock(field){field.style.height='auto';field.style.height=Math.max(42,Math.min(320,field.scrollHeight+2))+'px';}
+    function writeBlock(i){if(syncing||el.readOnly||busy)return;const field=blocks[i];const start=offsetAt(i)+field.selectionStart,end=offsetAt(i)+field.selectionEnd;el.value=blocks.map((x,j)=>x.value+(markers[j]||'')).join('');el.setSelectionRange(start,end);el.dispatchEvent(new Event('input',{bubbles:true}));resizeBlock(field);}
+    function syncVisual(){
+        const {matches,parts}=split(),next=matches.map(m=>m[0]);
+        if(!next.length){blocks=[];markers=[];replace(visual);visual.classList.add('hidden');el.classList.remove('hidden');return;}
+        const changed=next.length!==markers.length||next.some((v,i)=>v!==markers[i]);
+        syncing=true;
+        if(changed){markers=next;blocks=parts.map((value,i)=>{const field=h('textarea',{class:'inline-editor-text',rows:1,'aria-label':'Фрагмент текста '+(i+1),placeholder:i===parts.length-1?'Продолжить текст…':'Текст…'});field.value=value;field.readOnly=el.readOnly;for(const name of ['focus','click','keyup','select'])field.addEventListener(name,()=>rememberBlock(i));field.addEventListener('input',()=>writeBlock(i));return field;});
+            replace(visual,...blocks.flatMap((field,i)=>[field,i<matches.length?h('div',{class:'inline-editor-image'},h('span',{class:'pending-inline-preview','data-pending-attachment':matches[i][1]},ico('image'),h('span',{text:'Загрузка превью…'}))):null]));
+        }else for(let i=0;i<blocks.length;i++)if(blocks[i].value!==parts[i])blocks[i].value=parts[i];
+        visual.classList.remove('hidden');el.classList.add('hidden');for(const field of blocks){field.readOnly=el.readOnly;resizeBlock(field);}syncing=false;
+        el.__renderPendingPreview?.(visual);
+    }
+    function focusMarkdown(){if(!blocks.length){el.focus();return;}const start=el.selectionStart,end=el.selectionEnd;for(let i=0;i<blocks.length;i++){const off=offsetAt(i),last=off+blocks[i].value.length;if(start<=last||i===blocks.length-1){const field=blocks[i];field.focus();field.setSelectionRange(Math.max(0,start-off),Math.min(field.value.length,Math.max(0,end-off)));return;}}}
+    el.__focusMarkdown=focusMarkdown;el.__syncMarkdownLock=()=>{for(const field of blocks)field.readOnly=el.readOnly;};
+    const lockObserver=new MutationObserver(()=>el.__syncMarkdownLock());lockObserver.observe(el,{attributes:true,attributeFilter:['readonly']});
+    el.addEventListener('input',syncVisual);
+    const format=(before,after='',sample='текст',literal=false)=>{if(el.readOnly||busy)return;const start=el.selectionStart,end=el.selectionEnd;const value=literal?sample:el.value.slice(start,end)||sample;const next=before+value+after;if(el.maxLength>0&&el.value.length-(end-start)+next.length>el.maxLength){toast('Достигнут лимит текста');return;}el.setRangeText(next,start,end,'end');el.setSelectionRange(start+before.length,start+before.length+value.length);el.dispatchEvent(new Event('input',{bubbles:true}));focusMarkdown();};
     const tool=(title,name,before,after,sample)=>b(title,()=>format(before,after,sample),'format-button',{'aria-label':name,title:name});
     const renderPreview=()=>{if(!preview.classList.contains('hidden')){replace(preview,markdown(el.value,false));el.__renderPendingPreview?.(preview);}};
     const toggle=b('Предпросмотр',()=>{preview.classList.toggle('hidden');renderPreview();toggle.setAttribute('aria-pressed',String(!preview.classList.contains('hidden')));},'format-button',{'aria-pressed':'false'});
-    el.__showMarkdownPreview=()=>{preview.classList.remove('hidden');toggle.setAttribute('aria-pressed','true');renderPreview();};el.__refreshMarkdownPreview=renderPreview;
+    el.__showMarkdownPreview=()=>{syncVisual();if(!blocks.length){preview.classList.remove('hidden');toggle.setAttribute('aria-pressed','true');renderPreview();}};el.__refreshMarkdownPreview=()=>{el.__renderPendingPreview?.(visual);renderPreview();};
     el.addEventListener('input',renderPreview);
     const insertPanel=div('format-insert hidden');
     const hidePanel=()=>{insertPanel.classList.add('hidden');replace(insertPanel);};
@@ -1066,7 +1109,7 @@ function markdownEditor(el){
         const select=h('select',{'aria-label':'Сотрудник для упоминания'},choices.map(u=>h('option',{value:String(u.id)},u.name||'Сотрудник')));
         replace(insertPanel,select,row(b('Вставить',()=>{const u=choices.find(x=>String(x.id)===select.value);if(!u)return;format('','',`[@${String(u.name||'Сотрудник').replace(/[\[\]\n]/g,' ')}](user:${u.id})`,true);hidePanel();},'secondary'),b('Отмена',hidePanel,'quiet')));insertPanel.classList.remove('hidden');};
     const addLink=()=>{const url=h('input',{type:'url','aria-label':'Адрес ссылки',placeholder:'https://…'});const title=h('input',{type:'text','aria-label':'Текст ссылки',placeholder:'Текст ссылки',value:el.value.slice(el.selectionStart,el.selectionEnd)||''});replace(insertPanel,title,url,row(b('Вставить',()=>{const safe=safeWebLink(url.value.trim());if(!safe){toast('Введите адрес HTTP или HTTPS');return;}const text=(title.value.trim()||safe).replace(/[\[\]\n]/g,' ');format('','',`[${text}](${safe.replace(/\)/g,'%29')})`,true);hidePanel();},'secondary'),b('Отмена',hidePanel,'quiet')));insertPanel.classList.remove('hidden');};
-    return div('markdown-editor',div('format-toolbar',tool('B','Жирный','**','**'),tool('I','Курсив','*','*'),tool('S','Зачёркнутый','~~','~~'),tool('H','Заголовок','\n## ','\n'),tool('•','Список','\n- ','\n'),tool('1.','Нумерованный список','\n1. ','\n'),tool('❯','Цитата','\n> ','\n'),tool('</>','Код','`','`'),b(ico('link'),addLink,'format-button',{'aria-label':'Гиперссылка',title:'Гиперссылка'}),b('@',addMention,'format-button',{'aria-label':'Упомянуть сотрудника',title:'Упомянуть сотрудника'}),toggle),insertPanel,el,preview);
+    return div('markdown-editor',div('format-toolbar',tool('B','Жирный','**','**'),tool('I','Курсив','*','*'),tool('S','Зачёркнутый','~~','~~'),tool('H','Заголовок','\n## ','\n'),tool('•','Список','\n- ','\n'),tool('1.','Нумерованный список','\n1. ','\n'),tool('❯','Цитата','\n> ','\n'),tool('</>','Код','`','`'),b(ico('link'),addLink,'format-button',{'aria-label':'Гиперссылка',title:'Гиперссылка'}),b('@',addMention,'format-button',{'aria-label':'Упомянуть сотрудника',title:'Упомянуть сотрудника'}),toggle),insertPanel,el,visual,preview);
 }
 
 function userName(id){if(id===null||id===undefined||Number(id)===0)return 'Не назначен';return users.get(String(id))?.name||'#'+id;}
@@ -1239,7 +1282,7 @@ function control(f) {
         return value;
     }};
 }
-function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');add(content,submit,b('Отмена',()=>{if(!busy)closeModal();},'quiet full'));modal(title,content,opts.cleanup);return {controls,content};}
+function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');add(content,submit,b('Отмена',()=>{if(!busy)closeModal();},'quiet full'));modal(title,content,opts.cleanup);return {controls,content,submit};}
 function picker({multiple=false,photo=false,accumulate=false}={}){
     let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
@@ -1247,11 +1290,11 @@ function picker({multiple=false,photo=false,accumulate=false}={}){
     const paste=b('Вставить из буфера',()=>pasteAction?.(),'quiet full hidden');
     function remove(f){if(f.uploadedLink||f.uploadUncertain)toast('Уже отправленный файл может остаться во вложениях задачи.');selected=selected.filter(x=>x.id!==f.id);release([f.id]);if(editor&&f.presentation==='image'){editor.value=editor.value.replace(pendingImagePattern(),(m,id)=>id===String(f.id)?'':m);editor.dispatchEvent(new Event('input',{bubbles:true}));}render();}
     function render(){replace(box,...selected.map(f=>h('div',{class:'row','data-presentation':f.presentation},ico(f.presentation==='image'?'image':'file'),div('grow',h('strong',{text:f.name}),p((f.presentation==='image'?'Изображение':'Документ')+' · '+(f.size>=0?(f.size/1048576).toFixed(2)+' МБ':f.mime)+(f.uploadedLink?' · Уже загружен':f.uploadUncertain?' · Проверьте вложения задачи':''),'muted')),b('×',()=>{if(!busy&&!loading)remove(f);},'icon-btn',{'aria-label':'Удалить '+f.name}))));}
-    function previewLocal(root){for(const node of root.querySelectorAll('[data-pending-attachment]')){const f=selected.find(x=>String(x.id)===node.dataset.pendingAttachment);if(!f)continue;if(f.previewSrc){replace(node,h('img',{src:f.previewSrc,alt:f.name,draggable:'false'}));continue;}if(f.previewFailed){replace(node,ico('image'),h('span',{text:f.name+' · Предпросмотр недоступен'}));continue;}if(!f.previewPending){f.previewPending=true;runPreviewRequest(()=>native('previewImage',{local_file_id:f.id,thumbnail:true}),epoch).then(v=>{if(disposed||epoch!==session||!selected.includes(f))return;if(!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v?.data_url||''))throw Error('Некорректное превью');f.previewSrc=v.data_url;}).catch(()=>{f.previewFailed=true;}).finally(()=>{f.previewPending=false;if(!disposed&&epoch===session&&selected.includes(f))editor?.__refreshMarkdownPreview?.();});}}}
+    function previewLocal(root){for(const node of root.querySelectorAll('[data-pending-attachment]')){const f=selected.find(x=>String(x.id)===node.dataset.pendingAttachment);if(!f)continue;if(f.previewSrc){if(!node.querySelector('img'))replace(node,h('img',{src:f.previewSrc,alt:f.name,draggable:'false'}));continue;}if(f.previewFailed){replace(node,ico('image'),h('span',{text:f.name+' · Предпросмотр недоступен'}));continue;}if(!f.previewPending){f.previewPending=true;runPreviewRequest(()=>native('previewImage',{local_file_id:f.id,thumbnail:true}),epoch).then(v=>{if(disposed||epoch!==session||!selected.includes(f))return;if(!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v?.data_url||''))throw Error('Некорректное превью');f.previewSrc=v.data_url;}).catch(()=>{f.previewFailed=true;}).finally(()=>{f.previewPending=false;if(!disposed&&epoch===session&&selected.includes(f))editor?.__refreshMarkdownPreview?.();});}}}
     function onTextChanged(){if(!editor)return;const present=new Set(pendingIds(editor.value));const removed=selected.filter(f=>f.presentation==='image'&&!present.has(String(f.id)));if(!removed.length)return;selected=selected.filter(f=>!removed.includes(f));release(removed.map(f=>f.id));if(removed.some(f=>f.uploadedLink||f.uploadUncertain))toast('Уже загруженные файлы остались во вложениях задачи.');render();}
     function addMarkers(next){const images=next.filter(f=>f.presentation==='image');if(!editor||!images.length)return;const start=selection?.start??editor.selectionStart,end=selection?.end??editor.selectionEnd;const before=editor.value.slice(0,start),after=editor.value.slice(end);const chunk=(before&&!before.endsWith('\n\n')?'\n\n':'')+images.map(pendingImageMarker).join('\n\n')+'\n\n';if(editor.maxLength>0&&before.length+chunk.length+after.length>editor.maxLength)throw Error('Достигнут лимит текста');return {start,end,chunk};}
     async function accept(fs,source='auto'){if(!Array.isArray(fs)||!fs.length)return;fs=[...new Map(fs.map(f=>[f.id,f])).values()];if(disposed||epoch!==session){await release(fs.map(x=>x.id));return;}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await release(fs.map(x=>x.id));throw Error('Требуется JPEG или PNG');}if(accumulate)fs=fs.filter(f=>!selected.some(x=>x.id===f.id));const room=accumulate?10-selected.length:multiple?10:1;if(fs.length>room){await release(fs.map(x=>x.id));throw Error('Можно прикрепить не более '+(multiple?10:1)+' файлов');}const old=selected;const next=fs.map(f=>({...f,source,presentation:photo?'image':attachmentPresentation(f,source)}));let placement;try{placement=addMarkers(next);}catch(e){await release(next.map(f=>f.id));throw e;}selected=accumulate?[...selected,...next]:next;if(!accumulate)await release(old.filter(x=>!next.some(f=>f.id===x.id)).map(x=>x.id));if(placement){editor.setRangeText(placement.chunk,placement.start,placement.end,'end');selection={start:editor.selectionStart,end:editor.selectionEnd};editor.dispatchEvent(new Event('input',{bubbles:true}));editor.__showMarkdownPreview?.();}render();}
-    async function run(fn){if(busy||loading||disposed||epoch!==session)return;loading=true;choose.disabled=true;paste.disabled=true;const wasReadOnly=editor?.readOnly;selection=editor?{start:editor.selectionStart,end:editor.selectionEnd}:null;if(editor)editor.readOnly=true;try{await fn();}catch(e){if(!disposed&&epoch===session)toast(errText(e));}finally{loading=false;choose.disabled=false;paste.disabled=false;status.textContent='';if(editor){editor.readOnly=!!wasReadOnly;if(selection&&editor.isConnected&&epoch===session&&!disposed){editor.focus();editor.setSelectionRange(selection.start,selection.end);}}selection=null;}}
+    async function run(fn){if(busy||loading||disposed||epoch!==session)return;loading=true;choose.disabled=true;paste.disabled=true;const wasReadOnly=editor?.readOnly;selection=editor?{start:editor.selectionStart,end:editor.selectionEnd}:null;if(editor)editor.readOnly=true;try{await fn();}catch(e){if(!disposed&&epoch===session)toast(errText(e));}finally{loading=false;choose.disabled=false;paste.disabled=false;status.textContent='';if(editor){editor.readOnly=!!wasReadOnly;if(selection&&editor.isConnected&&epoch===session&&!disposed){editor.setSelectionRange(selection.start,selection.end);(editor.__focusMarkdown||(()=>editor.focus()))();}}selection=null;}}
     const api={node:stack(choose,paste,accumulate?p('Ctrl+V или перетаскивание: картинки вставляются в позицию курсора, документы — в очередь. Выбор файлов: только документы. До 10 файлов.','muted attachment-hint'):null,status,box),bindEditor:el=>{editor=el;el.__renderPendingPreview=previewLocal;el.addEventListener('input',onTextChanged);},get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},refresh:render,setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{fs=await uniqueTransferredFiles(fs);if(disposed||epoch!==session)return;if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([{...f,mime:f.mime||attachmentMime(file)}],'auto');}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files,'auto');else if(result?.text){if(editor&&selection)editor.setSelectionRange(selection.start,selection.end);insert(result.text);if(editor)selection={start:editor.selectionStart,end:editor.selectionEnd};}else toast('В буфере обмена нет файлов или текста');}),draftText:text=>[replacePendingImages(text,selected,f=>f.uploadedLink||'').replace(/mw-pending:[A-Za-z0-9_-]*/gi,''),...selected.filter(f=>f.presentation==='document'&&f.uploadedLink).map(f=>f.uploadedLink)].filter(x=>x&&x.trim()).join('\n\n'),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
     return api;
 }
@@ -2187,6 +2230,7 @@ async function taskForm(task = null, parent = null, presetProject = null) {
         if (epoch !== session || view !== screenEpoch) return;
         const edit = !!task, source = task || {};
         const pick=picker({multiple:true,accumulate:true});
+        const allowProtectedImages=h('input',{type:'checkbox'}),allowProtectedRow=h('label',{class:'choice'},allowProtectedImages,'Сохранять изображения с защищёнными ссылками API, если Tasky не вернул прямой адрес (в веб-версии могут быть недоступны)');
         const existingCoworkers = source.coworkers || [];
         const existingProjects = (source.projects || []).map(link => link.project_id);
         const relevant = customFields.filter(field => !edit || !(field.projects || []).length ||
@@ -2265,14 +2309,14 @@ async function taskForm(task = null, parent = null, presetProject = null) {
                 const links=[],failed=[];let ambiguous=false;
                 if(!Number.isSafeInteger(Number(savedId))||Number(savedId)<=0){toast('Задача сохранена, но сервер не вернул её номер. Вложения не отправлены. Проверьте список задач.');draw();return;}
                 for(let i=0;i<pendingFiles.length;i++){const f=pendingFiles[i];try{if(epoch!==session)return;const result=await call('uploadTaskFile',{path:{task_id:savedId},files:[f]});f.uploadedLink=attachmentLink(savedId,result?.file,f);links.push(f.uploadedLink);}catch(e){if(epoch!==session)return;failed.push(f.name+': '+errText(e),...pendingFiles.slice(i+1).map(x=>x.name+' (не отправлен)'));ambiguous=true;break;}}
-                let linkError='';try{const body=attachmentBody(template,pendingFiles,f=>f.uploadedLink||'');if(body.length>100000)throw Error('Достигнут лимит описания');if(edit&&can('tasks:read')){const latest=await call('getTask',{path:{task_id:savedId}},true);if(epoch!==session)return;const current=latest.task?.body_markdown??latest.task?.body_text??'';const original=source.body_markdown??source.body_text??'';if(current!==original)throw Error('Описание изменено на другом устройстве. Проверьте актуальное описание и вложения.');}if(edit||body!==cleanBody)await call('updateTask',{path:{task_id:savedId},body:{body}});}catch(e){if(epoch!==session)return;linkError=errText(e);}
+                let linkError='';const protectedOnly=pendingFiles.filter(f=>f.uploadedLink&&f.apiOnlyImage&&!allowProtectedImages.checked);try{const body=attachmentBody(template,pendingFiles,f=>protectedOnly.includes(f)?'':f.uploadedLink||'');if(body.length>100000)throw Error('Достигнут лимит описания');if(edit&&can('tasks:read')){const latest=await call('getTask',{path:{task_id:savedId}},true);if(epoch!==session)return;const current=latest.task?.body_markdown??latest.task?.body_text??'';const original=source.body_markdown??source.body_text??'';if(current!==original)throw Error('Описание изменено на другом устройстве. Проверьте актуальное описание и вложения.');}if(edit||body!==cleanBody)await call('updateTask',{path:{task_id:savedId},body:{body}});}catch(e){if(epoch!==session)return;linkError=errText(e);}
                 if(epoch!==session)return;if(can('tasks:read'))go('task',{id:Number(savedId)},edit);else draw();loadTimer(true);
-                if(failed.length||linkError){const detail=['Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',linkError?'Не удалось сохранить итоговое описание: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);
+                if(failed.length||linkError||protectedOnly.length){const detail=['Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',protectedOnly.length?'Для '+protectedOnly.length+' изображений Tasky не вернул прямой адрес; они сохранены во вложениях, без битых ссылок в описании.':'',linkError?'Не удалось сохранить итоговое описание: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);
             }
         }, {cleanup:pick.cleanup,submit:edit ? 'Сохранить изменения' : 'Создать', intro:!edit && customFields.length ?
             'Поля проекта доступны после выбора соответствующего проекта. Время срока — как в Tasky.' :
             'Время срока — как в Tasky. В описании доступны Markdown и упоминания сотрудников.'});
-        const text=editor.content.querySelector('textarea');if(text){const area=text.closest('.markdown-editor');area.after(pick.node);bindEditorAttachments(text,pick);}
+        const text=editor.content.querySelector('textarea');if(text){const area=text.closest('.markdown-editor');area.after(pick.node,allowProtectedRow);bindEditorAttachments(text,pick);}
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }
 async function refreshAfterTaskState(){
@@ -2385,13 +2429,13 @@ async function taskScreen(host, alive, currentRoute) {
     }
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
     const describedIds=new Set([...description.querySelectorAll('[data-attachment-id]')].map(el=>el.dataset.attachmentId));
-    const described=files.filter(f=>describedIds.has(String(f.id))), standalone=files.filter(f=>!describedIds.has(String(f.id)));
+    const described=files.filter(f=>describedIds.has(String(f.id))||fileIsImage(f)), standalone=files.filter(f=>!describedIds.has(String(f.id))&&!fileIsImage(f));
     // This is the server's file registry, not a second gallery. Keep downloads/deletion available.
     const registryRow=file=>div('linked-row',div('grow',fileTile(task,file)),
         fileIsImage(file)?b(ico('image'),()=>imageViewer(task,file,null,file.name),'icon-btn',{'aria-label':'Открыть изображение '+file.name,title:'Открыть изображение'}):null,
         can('tasks:delete')?b('×',()=>confirmAction('Удалить файл?','Файл «'+(file.name||file.id)+'» будет удалён безвозвратно.',()=>mutate('deleteTaskFile',{path:{task_id:task.id,file_id:file.id}})),'danger-text',{'aria-label':'Удалить файл '+file.name}):null);
     add(side,card(section('Вложения',writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),
-        standalone.map(registryRow),described.length?h('details',{class:'inline-file-registry'},h('summary',{text:'Файлы из описания · '+described.length}),described.map(registryRow)):null,
+        standalone.map(registryRow),described.length?h('details',{class:'inline-file-registry'},h('summary',{text:'Изображения и файлы из текста · '+described.length}),described.map(registryRow)):null,
         files.length?null:p('Нет файлов','muted')));
     if (task.cfields_named?.length || Object.keys(task.cfields || {}).length) {
         add(side, card(H('Кастомные поля'), (task.cfields_named || []).length ? task.cfields_named.map(field =>
@@ -2554,6 +2598,7 @@ function commentForm(taskId, reply) {
     const pick = picker({multiple:true,accumulate:true});
     const draftState = p('', 'comment-draft-state');
     let textarea = null, sent = false;
+    const apiOnlyConsent=h('input',{type:'checkbox'}),apiOnlyRow=h('label',{class:'choice hidden'},apiOnlyConsent,'Сохранить точное расположение с защищёнными ссылками API (в веб-версии изображения могут быть недоступны)');
     const saveDraft = () => {
         if (epoch !== session || sent || !textarea) return true;
         const value = pick.draftText(textarea.value);
@@ -2593,7 +2638,8 @@ function commentForm(taskId, reply) {
         const images=queued.filter(f=>f.presentation==='image');
         const docImages=queued.filter(f=>f.presentation==='document'&&(fileIsImage(f)||/^image\//i.test(f.mime||'')));
         if(!canUpload&&(docImages.length||images.some(f=>!nativeInline(f))||!tailInlineImages(initial,queued)))throw Error('Для изображения в произвольном месте текста или изображения как документа нужен доступ на изменение задачи (tasks:write). С этим ключом JPEG/PNG/GIF можно добавлять только в конец комментария.');
-        const special=queued.filter(f=>f.uploadedLink||f.uploadUncertain||canUpload&&(f.presentation==='image'||docImages.includes(f)));
+        const nativeTail=tailInlineImages(initial,queued)&&images.every(nativeInline)&&!images.some(f=>f.uploadedLink||f.uploadUncertain);
+        const special=queued.filter(f=>f.uploadedLink||f.uploadUncertain||canUpload&&((f.presentation==='image'&&!nativeTail)||docImages.includes(f)));
         if(special.some(f=>f.uploadUncertain))throw Error('Проверьте уже отправленные файлы во вложениях задачи и удалите неопределённое вложение из очереди перед повтором.');
         const estimate=attachmentBody(initial,queued,f=>special.includes(f)?estimatedAttachmentLink(taskId,f):'');
         if(estimate.length>8000)throw Error('Недостаточно места в тексте комментария для ссылок на файлы');
@@ -2603,6 +2649,7 @@ function commentForm(taskId, reply) {
             pick.refresh();saveDraft();
         }
         if(epoch!==session)return;
+        if((special.some(f=>f.apiOnlyImage)||/!\[[^\]\r\n]*\]\(https:\/\/api\.tasky\.online\/v2\/tasks\/\d+\/files\/\d+\)/i.test(initial))&&!apiOnlyConsent.checked){apiOnlyRow.classList.remove('hidden');throw Error('Tasky не вернул прямой адрес картинки. Файлы уже загружены и не будут загружаться повторно. Чтобы сохранить точное расположение, разрешите защищённые ссылки ниже; официальная веб-версия может не отображать их.');}
         const commentText=attachmentBody(initial,queued,f=>f.uploadedLink||'');
         if(commentText.length>8000)throw Error('Лимит комментария. Уже загруженные файлы будут использованы при повторной отправке.');
         if(commentText.trim())values.text=commentText;else delete values.text;
@@ -2617,7 +2664,7 @@ function commentForm(taskId, reply) {
         draw();
         toast(saved ? 'Комментарий отправлен' : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
     }, {
-        extra:stack(pick.node, draftState, clearDraft),
+        extra:stack(pick.node, apiOnlyRow, draftState, clearDraft),
         cleanup:() => {
             if (!sent) saveDraft();
             if (activeDraftSaver === saveDraft) activeDraftSaver = null;
@@ -2626,11 +2673,12 @@ function commentForm(taskId, reply) {
         submit:'Отправить',
         intro:reply?.owner_id ? div('row muted', h('span', {text:'Ответ для'}), userBadge(reply.owner_id)) :
             replyId ? 'Ответ на сохранённый комментарий. Текст черновика доступен только в этом подключении.' :
-            'До 10 файлов. После сбоя проверьте ленту перед повторной отправкой.'
+            'Ctrl+Enter — отправить. До 10 файлов. После сбоя проверьте ленту перед повторной отправкой.'
     });
     textarea = editor.content.querySelector('textarea');
     bindEditorAttachments(textarea,pick);
     textarea.addEventListener('input', saveDraft);
+    textarea.closest('.markdown-editor')?.addEventListener('keydown',e=>{if(e.target instanceof HTMLTextAreaElement&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.isComposing){e.preventDefault();e.stopPropagation();if(!e.repeat&&!busy&&!textarea.readOnly&&!editor.submit.disabled)editor.submit.click();}});
     draftState.dataset.hasDraft = String(!!textarea.value);
     draftState.textContent = textarea.value ? 'Восстановлен сохранённый черновик' :
         'Текст сохраняется на устройстве. После перезапуска файлы нужно прикрепить заново.';
@@ -2638,7 +2686,7 @@ function commentForm(taskId, reply) {
     if (activeModal) activeModal.beforeClose = () => sent || epoch !== session || saveDraft();
 }
 
-function commentsPanel(host,alive,t){if(can('comments:write'))add(host,b('+ Комментарий',()=>commentForm(t.id),'primary full'));if(!can('comments:read')){add(host,info('Ключ позволяет писать, но не читать комментарии.'));return;}listPage(host,alive,'listComments',{path:{task_id:t.id},query:{limit:30}},'comments',c=>card(row(userAvatar(c.owner_id),div('grow',h('strong',{},userLabel(c.owner_id)),p(dateText(c.created_at),'muted'))),c.reply_id?p('Ответ на комментарий','muted'):null,markdown(c.text,true,t),Object.keys(c.reactions||{}).length?div('tags',Object.entries(c.reactions).filter(([,v])=>v?.length).map(([k,v])=>div('reaction-users',chip(k+' '+v.length),v.map(id=>userAvatar(id,{size:'small'}))))):null,row(can('comments:write')?b('Ответить',()=>commentForm(t.id,c),'quiet'):null,can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',()=>mutate('deleteComment',{path:{task_id:t.id,comment_id:c.id}})),'danger-text'):null)),{empty:'Комментариев пока нет'});}
+function commentsPanel(host,alive,t){if(can('comments:write'))add(host,b('+ Комментарий',()=>commentForm(t.id),'primary full'));if(!can('comments:read')){add(host,info('Ключ позволяет писать, но не читать комментарии.'));return;}listPage(host,alive,'listComments',{path:{task_id:t.id},query:{limit:30}},'comments',c=>card(row(userAvatar(c.owner_id),div('grow',h('strong',{},userLabel(c.owner_id)),p(dateText(c.created_at),'muted'))),c.reply_id?p('Ответ на комментарий','muted'):null,markdown(c.text,true,t),Object.keys(c.reactions||{}).length?div('tags',Object.entries(c.reactions).filter(([,v])=>v?.length).map(([k,v])=>div('reaction-users',chip(k+' '+v.length),v.map(id=>userAvatar(id,{size:'small'}))))):null,row(can('comments:write')?b('Ответить',()=>commentForm(t.id,c),'quiet'):null,String(c.owner_id)===String(me?.user?.id)?b('Копировать текст',()=>native('copy',{text:c.text||''}).then(()=>toast('Текст скопирован')).catch(e=>toast(errText(e))),'quiet'):null,can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',()=>mutate('deleteComment',{path:{task_id:t.id,comment_id:c.id}})),'danger-text'):null)),{empty:'Комментариев пока нет'});}
 const eventNames={status_changed_closed:'Задача завершена',status_changed:'Статус изменён',text_changed:'Описание изменено',resp_changed:'Ответственный изменён',task_comment_created:'Новый комментарий',task_comment_mention:'Упоминание',task_resp_changed:'Ответственный изменён'};
 function feedPanel(host,alive,task){
     listPage(host,alive,'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},'events',event=>card(
@@ -2817,12 +2865,12 @@ function moreScreen(host) {
         menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
-        menu('Проверить обновления', desktop?'GitHub Releases · последняя версия для ПК':'GitHub Releases · подписанный APK', () => native('updates').catch(error => toast(errText(error)))),
+        updateControl(),
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.9 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.10 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}
@@ -2871,6 +2919,6 @@ async function reportFilter(r){
     form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
-if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='updateProgress'){if(value===0||value===25||value===50||value===75||value===100)toast('Загрузка обновления: '+value+'%');}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
+if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
 boot();
 })();

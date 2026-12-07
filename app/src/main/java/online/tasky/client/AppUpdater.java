@@ -2,7 +2,6 @@ package online.tasky.client;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -33,7 +32,10 @@ final class AppUpdater {
     private volatile boolean closed=false;
     private boolean resumed, busy;
     private File pendingInstall;
-    private ProgressDialog progress;
+    private String phase="idle", statusVersion="", statusError="";
+    private int percent=0;
+    private Candidate ready;
+    private boolean restored;
     private AlertDialog prompt;
 
     AppUpdater(Activity activity){
@@ -41,19 +43,23 @@ final class AppUpdater {
         prefs=activity.getSharedPreferences("release_updates",Activity.MODE_PRIVATE);
         folder=new File(activity.getCacheDir(),"updates");
     }
+    JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);}catch(JSONException ignored){}return result;}
+    private void state(String value,String version,int progress,String error){phase=value;statusVersion=version==null?"":version;percent=progress;statusError=error==null?"":error;}
+    private void idle(){if(ready!=null)state("ready",ready.version,100,null);else state("idle",null,0,null);}
     void onPause(){resumed=false;}
     void onResume(){
         resumed=true;
         if(pendingInstall!=null){
             File file=pendingInstall;pendingInstall=null;
             if(activity.getPackageManager().canRequestPackageInstalls())openInstaller(file);
-            else {file.delete();message("Установка не разрешена. Откройте проверку обновлений повторно.");}
+            else {message("Установка не разрешена. Готовый файл сохранён.");}
             return;
         }
-        long now=System.currentTimeMillis(), last=prefs.getLong("lastAttempt",0L);
-        if(now<last||now-last>=DAILY)check(false);
+        if(!restored){restored=true;String record=prefs.getString("ready",null);if(record!=null){restore(record);return;}}
+        automaticCheck();
     }
-    void close(){closed=true;github.dispatcher().cancelAll();worker.shutdownNow();if(progress!=null)progress.dismiss();if(prompt!=null)prompt.dismiss();}
+    private void automaticCheck(){long now=System.currentTimeMillis(), last=prefs.getLong("lastAttempt",0L);if(ready==null&&(now<last||now-last>=DAILY))check(false);}
+    void close(){closed=true;github.dispatcher().cancelAll();worker.shutdownNow();if(prompt!=null)prompt.dismiss();}
     private boolean visible(){return !closed&&resumed&&!activity.isFinishing()&&!activity.isDestroyed();}
     private void message(String text){if(visible())Toast.makeText(activity,text,Toast.LENGTH_LONG).show();}
     private void ui(Runnable r){activity.runOnUiThread(()->{if(!closed)r.run();});}
@@ -61,7 +67,8 @@ final class AppUpdater {
     void check(boolean manual){
         if(closed)return;
         if(busy||(prompt!=null&&prompt.isShowing())){if(manual)message("Проверка обновлений уже открыта");return;}
-        busy=true;
+        if(ready!=null){if(manual)installReady();return;}
+        busy=true;state("checking",null,0,null);
         prefs.edit().putLong("lastAttempt",System.currentTimeMillis()).apply();
         if(manual)message("Проверяем GitHub Releases…");
         worker.execute(()->{
@@ -77,12 +84,12 @@ final class AppUpdater {
                 Candidate next=new Candidate(tag,root+APK,meta,release.isNull("body")?"":release.optString("body",""));
                 if(!UpdatePolicy.validMetadata(meta.getInt("schemaVersion"),meta.getString("applicationId"),activity.getPackageName(),next.code,tag,next.version,meta.getString("apk"),next.size,next.sha,meta.getString("signingCertificateSha256"),cert)||!tag.equals(meta.getString("tag"))||apkAsset.getLong("size")!=next.size)throw new IOException("Метаданные релиза или сертификат не совпадают.");
                 if(!UpdatePolicy.newer(versionCode(installed),next.code)){
-                    ui(()->{busy=false;if(manual)alert("Обновлений нет",UpdatePolicy.noUpdateMessage(installed.versionName,next.version,next.notes));});return;
+                    ui(()->{busy=false;idle();if(manual)alert("Обновлений нет",UpdatePolicy.noUpdateMessage(installed.versionName,next.version,next.notes));});return;
                 }
-                ui(()->{busy=false;if(visible())offer(installed.versionName,next);});
+                ui(()->{busy=false;idle();if(visible())offer(installed.versionName,next);});
             }catch(Exception e){
                 String msg=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Не удалось проверить релиз.";
-                ui(()->{busy=false;if(manual)alert("Обновление недоступно",msg+"\nРепозиторий: "+REPO);});
+                ui(()->{busy=false;state("error",null,0,msg);if(manual)alert("Обновление недоступно",msg+"\nРепозиторий: "+REPO);});
             }
         });
     }
@@ -90,53 +97,76 @@ final class AppUpdater {
         JSONArray assets=release.getJSONArray("assets");for(int i=0;i<assets.length();i++){JSONObject a=assets.getJSONObject(i);if(name.equals(a.optString("name"))&&"uploaded".equals(a.optString("state")))return a;}throw new IOException("В релизе отсутствует "+name+".");
     }
     private static final class Candidate{
-        final long code,size;final String version,sha,url,notes;
-        Candidate(String tag,String url,JSONObject meta,String notes)throws JSONException{this.url=url;code=meta.getLong("versionCode");size=meta.getLong("size");version=meta.getString("versionName");sha=meta.getString("sha256");this.notes=notes;}
+        final long code,size;final String version,sha,url,notes,tag;final JSONObject meta;
+        Candidate(String tag,String url,JSONObject meta,String notes)throws JSONException{this.tag=tag;this.url=url;this.meta=meta;code=meta.getLong("versionCode");size=meta.getLong("size");version=meta.getString("versionName");sha=meta.getString("sha256");this.notes=notes;}
     }
     private void offer(String current,Candidate c){
         prompt=new AlertDialog.Builder(activity).setTitle("Доступно обновление")
             .setMessage("Установлена: "+current+"\nНовая версия: "+c.version+"\nРазмер: "+String.format(java.util.Locale.ROOT,"%.1f МБ",c.size/1048576.0)+"\n\n"+UpdatePolicy.releaseNotes(c.notes))
-            .setNegativeButton("Позже",null).setPositiveButton("Скачать и установить",(d,w)->download(c)).show();
+            .setNegativeButton("Позже",null).setPositiveButton("Скачать",(d,w)->download(c)).show();
+    }
+    private void validateCandidate(Candidate next,PackageInfo current)throws Exception{
+        JSONObject m=next.meta;
+        if(!UpdatePolicy.validMetadata(m.getInt("schemaVersion"),m.getString("applicationId"),activity.getPackageName(),next.code,next.tag,next.version,m.getString("apk"),next.size,next.sha,m.getString("signingCertificateSha256"),certificate(current))||!next.tag.equals(m.getString("tag"))||!UpdatePolicy.newer(versionCode(current),next.code))throw new IOException("Метаданные обновления недействительны.");
+    }
+    private void validateFile(File dest,Candidate next)throws Exception{
+        PackageInfo current=installedInfo();validateCandidate(next,current);
+        if(!dest.isFile()||dest.length()!=next.size)throw new IOException("Неверный размер APK.");
+        MessageDigest hash=MessageDigest.getInstance("SHA-256");long count=0;
+        try(InputStream in=new FileInputStream(dest)){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){count+=n;if(count>next.size)throw new IOException("Неверный размер APK.");hash.update(buf,0,n);}}
+        if(count!=next.size||!UpdatePolicy.sameDigest(UpdatePolicy.hex(hash.digest()),next.sha))throw new IOException("SHA-256 или размер APK не совпадает.");
+        PackageInfo archive=activity.getPackageManager().getPackageArchiveInfo(dest.getAbsolutePath(),signatureFlags());
+        if(archive==null||!next.version.equals(archive.versionName)||!UpdatePolicy.validArchive(activity.getPackageName(),archive.packageName,next.code,versionCode(archive),versionCode(current),certificate(current),certificate(archive)))throw new IOException("APK имеет другую подпись, пакет или версию.");
+    }
+    private void restore(String record){
+        if(busy||closed)return;busy=true;state("verifying",null,100,null);
+        worker.execute(()->{File dest=new File(folder,APK);try{
+            JSONObject saved=new JSONObject(record),meta=saved.getJSONObject("meta");String tag=meta.getString("tag");Candidate c=new Candidate(tag,"https://github.com/"+REPO+"/releases/download/"+tag+"/"+APK,meta,saved.optString("notes"));validateFile(dest,c);
+            ui(()->{ready=c;busy=false;idle();});
+        }catch(Exception e){dest.delete();prefs.edit().remove("ready").apply();ui(()->{ready=null;busy=false;idle();automaticCheck();});}});
     }
     private void download(Candidate next){
-        if(busy||closed)return;busy=true;
-        progress=new ProgressDialog(activity);progress.setTitle("Скачиваем обновление");progress.setMessage("Проверка подписи и контрольной суммы…");progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);progress.setMax(100);progress.setCancelable(false);
-        progress.setButton(ProgressDialog.BUTTON_NEGATIVE,"Отмена",(d,w)->github.dispatcher().cancelAll());progress.show();
+        if(busy||closed)return;busy=true;state("downloading",next.version,0,null);
         worker.execute(()->{
             File tmp=new File(folder,"pending.part"),dest=new File(folder,APK);
             try {
+                validateCandidate(next,installedInfo());
                 if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Не удалось создать временную папку.");
-                tmp.delete();dest.delete();
+                tmp.delete();dest.delete();prefs.edit().remove("ready").apply();
                 MessageDigest hash=MessageDigest.getInstance("SHA-256");long count=0;int lastProgress=-1;
-                try(Response r=get(next.url,"application/octet-stream");InputStream in=r.body().byteStream();OutputStream out=new FileOutputStream(tmp)){
+                try(Response r=get(next.url,"application/octet-stream");InputStream in=r.body().byteStream();FileOutputStream out=new FileOutputStream(tmp)){
                     byte[] buf=new byte[65536];int n;
-                    while((n=in.read(buf))!=-1){count+=n;if(count>next.size||count>UpdatePolicy.MAX_APK)throw new IOException("Неверный размер APK.");out.write(buf,0,n);hash.update(buf,0,n);int value=(int)(count*100/next.size);if(value!=lastProgress){lastProgress=value;final int p=value;ui(()->{if(progress!=null)progress.setProgress(p);});}}
+                    while((n=in.read(buf))!=-1){count+=n;if(count>next.size||count>UpdatePolicy.MAX_APK)throw new IOException("Неверный размер APK.");out.write(buf,0,n);hash.update(buf,0,n);int value=(int)(count*100/next.size);if(value!=lastProgress){lastProgress=value;final int p=value;ui(()->state("downloading",next.version,p,null));}}out.getFD().sync();
                 }
+                ui(()->state("verifying",next.version,100,null));
                 if(count!=next.size||!UpdatePolicy.sameDigest(UpdatePolicy.hex(hash.digest()),next.sha))throw new IOException("SHA-256 или размер APK не совпадает.");
-                // The package parser must receive an .apk extension.
                 if(!tmp.renameTo(dest))throw new IOException("Не удалось сохранить APK.");
-                PackageInfo current=installedInfo(), archive=activity.getPackageManager().getPackageArchiveInfo(dest.getAbsolutePath(),signatureFlags());
-                if(archive==null||!next.version.equals(archive.versionName)||!UpdatePolicy.validArchive(activity.getPackageName(),archive.packageName,next.code,versionCode(archive),versionCode(current),certificate(current),certificate(archive)))throw new IOException("APK имеет другую подпись, пакет или версию.");
-                ui(()->{finishProgress();if(visible())requestInstall(dest);else dest.delete();});
-            }catch(Exception e){tmp.delete();dest.delete();String msg=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Не удалось проверить скачанный APK.";ui(()->{finishProgress();alert("Установка отменена",msg);});}
+                validateFile(dest,next);
+                JSONObject record=new JSONObject().put("meta",next.meta).put("notes",next.notes==null?"":next.notes.substring(0,Math.min(next.notes.length(),32000)));
+                prefs.edit().putString("ready",record.toString()).commit();
+                ui(()->{ready=next;busy=false;idle();message("Обновление скачано. Откройте «Ещё» и нажмите «Установить обновление».");});
+            }catch(Exception e){tmp.delete();dest.delete();prefs.edit().remove("ready").apply();String msg=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Не удалось проверить скачанный APK.";ui(()->{ready=null;busy=false;state("error",next.version,0,msg);message(msg);});}
         });
     }
-    private void finishProgress(){busy=false;if(progress!=null){progress.dismiss();progress=null;}}
+    void installReady(){
+        if(closed||busy)return;if(ready==null){check(true);return;}final Candidate candidate=ready;File dest=new File(folder,APK);busy=true;state("verifying",candidate.version,100,null);
+        worker.execute(()->{try{validateFile(dest,candidate);ui(()->{busy=false;idle();if(visible())requestInstall(dest);});}catch(Exception e){dest.delete();prefs.edit().remove("ready").apply();ui(()->{ready=null;busy=false;state("error",candidate.version,0,"Файл обновления повреждён или устарел. Скачайте его снова.");message(statusError);});}});
+    }
     private void requestInstall(File file){
         if(activity.getPackageManager().canRequestPackageInstalls()){openInstaller(file);return;}
         prompt=new AlertDialog.Builder(activity).setTitle("Разрешение Android")
             .setMessage("Разрешите mwTaskyAndroid устанавливать обновления. Затем вернитесь в приложение, чтобы подтвердить установку.")
-            .setNegativeButton("Отмена",(d,w)->file.delete()).setPositiveButton("Открыть настройки",(d,w)->{
+            .setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(d,w)->{
                 pendingInstall=file;
-                try{activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));}catch(Exception e){pendingInstall=null;file.delete();alert("Установка недоступна","Не удалось открыть настройки Android.");}
-            }).setOnCancelListener(d->file.delete()).show();
+                try{activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));}catch(Exception e){pendingInstall=null;alert("Установка недоступна","Не удалось открыть настройки Android.");}
+            }).show();
     }
     private void openInstaller(File file){
         try{
             Uri uri=FileProvider.getUriForFile(activity,activity.getPackageName()+".updates",file);
             Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivity(intent);
-        }catch(Exception e){file.delete();alert("Установка недоступна","Не удалось запустить системный установщик APK.");}
+        }catch(Exception e){alert("Установка недоступна","Не удалось запустить системный установщик APK.");}
     }
     private PackageInfo installedInfo()throws PackageManager.NameNotFoundException{return activity.getPackageManager().getPackageInfo(activity.getPackageName(),signatureFlags());}
     @SuppressWarnings("deprecation") private static int signatureFlags(){return Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;}

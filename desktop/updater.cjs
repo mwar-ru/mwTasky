@@ -31,11 +31,15 @@ async function verify(file,asset){
     const h=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(file))h.update(chunk);
     if(h.digest('hex')!==asset.digest)throw Error('Invalid update SHA-256');return true;
 }
-async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress=()=>{}}={}){
-    if(!/^v\d+\.\d+\.\d+$/.test(asset.tag)||!/^(mwTaskyAndroid-Windows-x64\.exe|mwTaskyAndroid-Linux-x64\.AppImage)$/.test(asset.name)||asset.url!==ROOT+'/download/'+asset.tag+'/'+asset.name||!/^[a-f0-9]{64}$/.test(asset.digest)||!Number.isSafeInteger(asset.size)||asset.size<=0||asset.size>MAX)throw Error('Invalid update asset');
+function cacheFile(asset,cache){
+    if(!/^v\d+\.\d+\.\d+$/.test(asset?.tag)||!/^(mwTaskyAndroid-Windows-x64\.exe|mwTaskyAndroid-Linux-x64\.AppImage)$/.test(asset.name)||asset.url!==ROOT+'/download/'+asset.tag+'/'+asset.name||!/^[a-f0-9]{64}$/.test(asset.digest)||!Number.isSafeInteger(asset.size)||asset.size<=0||asset.size>MAX)throw Error('Invalid update asset');
+    return path.join(cache,asset.tag+'-'+asset.digest.slice(0,16)+'-'+asset.name);
+}
+async function cachedFile(asset,cache){const file=cacheFile(asset,cache);try{await verify(file,asset);return file;}catch{return null;}}
+async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress=()=>{},onVerify=()=>{}}={}){
+    const final=cacheFile(asset,cache);
     await fsp.mkdir(cache,{recursive:true,mode:0o700});
-    const final=path.join(cache,asset.tag+'-'+asset.digest.slice(0,16)+'-'+asset.name);
-    try{await verify(final,asset);onProgress(100);return final;}catch{}
+    if(await cachedFile(asset,cache)){onProgress(100);onVerify();return final;}
     const tmp=final+'.'+crypto.randomUUID()+'.part';let response=null;
     try{
         let u=releaseUrl(asset.url);for(let i=0;i<8;i++){
@@ -48,7 +52,7 @@ async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress
         let count=0,last=-1;const hash=crypto.createHash('sha256');
         const check=new Transform({transform(chunk,_,cb){count+=chunk.length;if(count>asset.size){cb(Error('Update exceeds declared size'));return;}hash.update(chunk);const percent=Math.floor(count*100/asset.size);if(percent!==last){last=percent;onProgress(percent);}cb(null,chunk);}});
         await pipeline(response.body,check,fs.createWriteStream(tmp,{flags:'wx',mode:0o600}),{signal});
-        if(count!==asset.size||hash.digest('hex')!==asset.digest)throw Error('Invalid update SHA-256 or size');
+        onVerify();if(count!==asset.size||hash.digest('hex')!==asset.digest)throw Error('Invalid update SHA-256 or size');
         await verify(tmp,asset);await fsp.rename(tmp,final);return final;
     }finally{await N.discard(response?.body);await fsp.unlink(tmp).catch(()=>{});}
 }
@@ -72,4 +76,4 @@ async function replaceAppImage(current,file,asset){
 }
 function windowsUpdateArgs(){return ['--updated','/S','--force-run'];}
 async function launchWindowsUpdate(file,asset,{spawn=require('node:child_process').spawn}={}){await verify(file,asset);if(!file.toLowerCase().endsWith('.exe'))throw Error('Invalid update installer');const child=spawn(file,windowsUpdateArgs(),{detached:true,stdio:'ignore',windowsHide:true,shell:false});await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});child.unref();}
-module.exports={releaseInfo,releaseUrl,getRelease,verify,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate};
+module.exports={releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate};
