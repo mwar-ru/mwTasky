@@ -13,7 +13,7 @@ const mimeFor=file=>MIME[path.extname(file).toLowerCase()]||'application/octet-s
 const fileLimit=mime=>mime.startsWith('image/')?P.LIMIT:100*1024*1024;
 function signalFor(signal,ms=35000){return signal?AbortSignal.any([signal,AbortSignal.timeout(ms)]):AbortSignal.timeout(ms);}
 async function readLimited(body,limit){const chunks=[];let size=0;for await(const chunk of body||[]){size+=chunk.length;if(size>limit){try{body.destroy?.();}catch{}throw Error('Response exceeds size limit');}chunks.push(Buffer.from(chunk));}return Buffer.concat(chunks,size);}
-async function fetchApi(request,token,signal,files=new Map()){
+async function fetchApi(request,token,signal,files=new Map(),{allowFakeIp=false}={}){
     const url=P.operationFor(API.operations,request);if(!P.token(token))throw Error('No valid connection');const headers={'X-Api-Key':token,Accept:'application/json, application/octet-stream, */*'};let body;
     const b=request.body;
     async function selected(id,mime){const entry=files.get(id);if(!entry||mime&&entry.mime!==mime)throw Error('File selection expired');const st=await fsp.stat(entry.path);if(!st.isFile()||st.size!==entry.size||st.mtimeMs!==entry.mtimeMs||st.size>fileLimit(entry.mime))throw Error('Selected file changed');return {...entry,blob:await fs.openAsBlob(entry.path,{type:entry.mime})};}
@@ -22,7 +22,7 @@ async function fetchApi(request,token,signal,files=new Map()){
     else if(['image/jpeg','image/png'].includes(b.type)){body=(await selected(b.fileId,b.type)).blob;headers['Content-Type']=b.type;}else throw Error('Invalid request body');}
     const begin=Date.now();const response=await fetch(url,{method:request.method,headers,body,redirect:'manual',credentials:'omit',signal:signalFor(signal)});
     if(request.download&&response.ok)return {response,ms:Date.now()-begin};
-    if(request.download&&[301,302,303,307,308].includes(response.status)){const location=response.headers.get('location');await response.body?.cancel();if(!location)throw Error('Invalid download redirect');return {response:await publicResponse(new URL(location,url).href,{signal}),ms:Date.now()-begin};}
+    if(request.download&&[301,302,303,307,308].includes(response.status)){const location=response.headers.get('location');await response.body?.cancel();if(!location)throw Error('Invalid download redirect');return {response:await publicResponse(new URL(location,url).href,{signal,allowFakeIp}),ms:Date.now()-begin};}
     const bytes=await readLimited(response.body,16*1024*1024);return {status:response.status,text:bytes.toString('utf8').replaceAll(token,'[REDACTED]'),ms:Date.now()-begin,retryAfter:response.headers.get('retry-after')||''};
 }
 // Tasky owns these HTTPS hosts. Use Chromium's system proxy/DNS (including VPN
@@ -57,9 +57,13 @@ function mediaHeaders(url,hop,firstAuthenticated,headers){
     }
     return accept;
 }
-// Untrusted external images still resolve to pinned public IPv4 addresses;
-// never route arbitrary Markdown URLs to private addresses or send credentials.
-async function publicResponse(raw,{signal,onlyTasky=false,headers={},firstAuthenticated=false,taskyRequest=taskyMediaRequest,resolveExternal=(host,opts)=>dns.lookup(host,opts)}={}){
+// Resolve each external hop and pin the validated address. No cookies or API key.
+// In the explicitly enabled TUN mode, DNS may return a Mihomo Fake-IP address.
+async function directMediaRequest(url,headers,signal,address){
+    const res=await new Promise((resolve,reject)=>{const req=https.request(url,{method:'GET',headers,agent:false,family:4,lookup:(_host,opts,cb)=>opts?.all?cb(null,[{address,family:4}]):cb(null,address,4),signal:signalFor(signal,60000)},resolve);req.on('error',reject);req.end();});
+    return {body:res,headers:{get:k=>res.headers[k.toLowerCase()]||null},status:res.statusCode};
+}
+async function publicResponse(raw,{signal,onlyTasky=false,headers={},firstAuthenticated=false,allowFakeIp=false,taskyRequest=taskyMediaRequest,externalRequest=directMediaRequest,resolveExternal=(host,opts)=>dns.lookup(host,opts)}={}){
     let url=P.publicUrl(raw);
     for(let i=0;i<=3;i++){
         if(onlyTasky&&!P.taskyHost(url))throw Error('External preview requires user action');
@@ -68,9 +72,8 @@ async function publicResponse(raw,{signal,onlyTasky=false,headers={},firstAuthen
         if(P.taskyHost(url))result=await taskyRequest(url,requestHeaders,signal);
         else{
             const addr=(await resolveExternal(url.hostname,{family:4,all:true})).map(x=>x.address);
-            if(!addr.length||addr.some(ip=>!P.publicIPv4(ip)))throw Error('Private network address rejected (external media host)');
-            const res=await new Promise((resolve,reject)=>{const req=https.request(url,{method:'GET',headers:requestHeaders,agent:false,family:4,lookup:(_host,opts,cb)=>opts?.all?cb(null,[{address:addr[0],family:4}]):cb(null,addr[0],4),signal:signalFor(signal,60000)},resolve);req.on('error',reject);req.end();});
-            result={body:res,headers:{get:k=>res.headers[k.toLowerCase()]||null},status:res.statusCode};
+            if(!addr.length||addr.some(ip=>!P.mediaIPv4(ip,allowFakeIp)))throw Error('Private network address rejected ('+url.hostname+')'+(addr.some(P.fakeIPv4)?' — проверьте режим Mihomo (Fake-IP) в настройках ПК':''));
+            result=await externalRequest(url,requestHeaders,signal,addr[0]);
         }
         if([301,302,303,307,308].includes(result.status)){const next=result.headers.get('location');result.body?.destroy?.();if(!next||i===3)throw Error('Redirect limit');url=P.publicUrl(new URL(next,url).href);continue;}
         if(result.status<200||result.status>=300){result.body?.destroy?.();throw Error('Media unavailable (HTTP '+result.status+')');}
@@ -85,9 +88,9 @@ function boundedImage(bytes){
     else if(bytes.length>=30&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'){const kind=bytes.toString('ascii',12,16);if(kind==='VP8X'){w=1+bytes.readUIntLE(24,3);h=1+bytes.readUIntLE(27,3);}else if(kind==='VP8L'&&bytes[20]===0x2f){const bits=bytes.readUInt32LE(21);w=(bits&0x3fff)+1;h=((bits>>>14)&0x3fff)+1;}else if(kind==='VP8 '&&bytes[23]===0x9d&&bytes[24]===1&&bytes[25]===0x2a){w=bytes.readUInt16LE(26)&0x3fff;h=bytes.readUInt16LE(28)&0x3fff;}}
     if(!w||!h||w>16384||h>16384||w*h>40*1024*1024)throw Error('Unsupported or oversized image');return {w,h};
 }
-async function preview(nativeImage,raw,{token,attachment=false,onlyTasky=false,thumbnail=false,avatar=false,signal}={}){
+async function preview(nativeImage,raw,{token,attachment=false,onlyTasky=false,thumbnail=false,avatar=false,allowFakeIp=false,signal}={}){
     const url=attachment?P.apiUrl(raw):P.publicUrl(raw);
-    const response=await publicResponse(url.href,{signal,onlyTasky,firstAuthenticated:attachment,headers:attachment?{'X-Api-Key':token,Accept:'image/*, application/octet-stream'}:{}});
+    const response=await publicResponse(url.href,{signal,onlyTasky,allowFakeIp,firstAuthenticated:attachment,headers:attachment?{'X-Api-Key':token,Accept:'image/*, application/octet-stream'}:{}});
     const max=avatar?2*1024*1024:P.LIMIT;
     if(Number(response.headers.get('content-length'))>max){response.body.destroy?.();throw Error('Image exceeds size limit');}
     const bytes=await readLimited(response.body,max);boundedImage(bytes);let image=nativeImage.createFromBuffer(bytes);if(image.isEmpty())throw Error('Image format unavailable');

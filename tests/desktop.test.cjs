@@ -21,3 +21,26 @@ test('trusted Tasky media uses its own proxy-aware path; external private DNS an
     await assert.rejects(N.publicResponse('https://media.tasky.online/a.png',{onlyTasky:true,taskyRequest:async()=>({status:302,headers:{get:()=> 'https://external.example.test/p.png'},body:null}),resolveExternal}),/External preview requires user action/);
     assert.throws(()=>N.mediaHeaders(new URL('https://media.tasky.online/a.png'),0,true,{'X-Api-Key':'fixture-token'}),/Invalid authenticated/);
 });
+
+
+test('Mihomo Fake-IP is explicit, DNS-only, pinned and never allows ordinary private networks',async()=>{
+    const calls=[];
+    const externalRequest=async(url,headers,signal,address)=>{calls.push({url:url.href,headers,address});return {status:200,headers:{get:()=>null},body:null};};
+    const resolveExternal=async()=>[{address:'198.18.12.34',family:4}];
+    const options={resolveExternal,externalRequest};
+    await assert.rejects(N.publicResponse('https://cdn.example.test/p.png',options),/Private network address rejected/);
+    await N.publicResponse('https://cdn.example.test/p.png',{...options,allowFakeIp:true});
+    assert.equal(calls[0].address,'198.18.12.34');assert.equal(calls[0].headers['X-Api-Key'],undefined);
+    for(const ip of ['127.0.0.1','10.1.1.1','192.168.0.1','169.254.169.254','198.19.1.2','100.64.0.1']){
+        assert.equal(P.mediaIPv4(ip,true),false);
+        await assert.rejects(N.publicResponse('https://cdn.example.test/p.png',{...options,allowFakeIp:true,resolveExternal:async()=>[{address:ip,family:4}]}),/Private network address rejected/);
+    }
+    await assert.rejects(N.publicResponse('https://198.18.12.34/p.png',{...options,allowFakeIp:true}),/Private host rejected/);
+    await assert.rejects(N.publicResponse('https://host.local/p.png',{...options,allowFakeIp:true}),/Private host rejected/);
+    // Tasky attachment redirects must not leak the API token, even in TUN mode.
+    const taskyRequest=async(url,headers)=>{assert.equal(headers['X-Api-Key'],'fixture-token');return {status:302,headers:{get:()=> 'https://cdn.example.test/p.png'},body:null};};
+    await N.publicResponse('https://api.tasky.online/v2/tasks/5513/files/9033',{...options,allowFakeIp:true,firstAuthenticated:true,headers:{'X-Api-Key':'fixture-token'},taskyRequest});
+    assert.equal(calls.at(-1).headers['X-Api-Key'],undefined);
+    // An attacker cannot move the request to a real private IP through a redirect.
+    await assert.rejects(N.publicResponse('https://cdn.example.test/p.png',{...options,allowFakeIp:true,externalRequest:async()=>({status:302,headers:{get:()=> 'https://127.0.0.1/p.png'},body:null})}),/Private host rejected/);
+});

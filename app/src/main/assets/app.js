@@ -587,7 +587,7 @@ function nav(){
     const active=desktop&&['reports','people','timer'].includes(route.name)?route.name:rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},desktop?div('desktop-brand',div('brand-mark','✓'),div('grow',h('strong',{text:'mwTaskyAndroid'}),p('Рабочее пространство','muted'))):null,
         desktop?b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Подключения'}):null,
-        items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(['reports','people','timer'].includes(k)?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),desktop?div('desktop-nav-footer','REST API v2 · 0.6.1'):null);
+        items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(['reports','people','timer'].includes(k)?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),desktop?div('desktop-nav-footer','REST API v2 · 0.6.2'):null);
 }
 function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
 function desktopCompanion(){
@@ -800,7 +800,7 @@ function markdownUrl(value){
     return safeWebLink(raw);
 }
 function openMarkdownLink(value){const url=markdownUrl(value);if(!url)return;if(parseTaskLink(url)){queueTaskLink(url);return;}native('openWeb',{url}).catch(e=>toast(errText(e)));}
-// Never insert untrusted HTML or fetch third-party images automatically.
+// Never insert untrusted HTML. Recognized HTTPS images are loaded through the native bounded media bridge.
 function fileIsImage(file){return /^image\/(?:jpeg|png|gif|webp|bmp|heic|heif|avif|x-ms-bmp)(?:;|$)/i.test(file?.mime||'')||/\.(?:png|jpe?g|gif|webp|bmp|heic|heif|avif)$/i.test(file?.name||'');}
 function imageUrl(url){try{const u=new URL(url);return /\.(?:png|jpe?g|gif|webp|bmp|heic|heif|avif)$/i.test(decodeURIComponent(u.pathname))||['filename','file','name'].some(k=>fileIsImage({name:u.searchParams.get(k)}));}catch{return false;}}
 function trustedTaskyUrl(url){try{const u=new URL(url);return u.protocol==='https:'&&(!u.port||u.port==='443')&&(u.hostname==='tasky.online'||u.hostname.endsWith('.tasky.online'));}catch{return false;}}
@@ -822,7 +822,7 @@ function attachmentFor(task,url,title,isImage=false){
     if(trusted){const names=entries.filter(f=>f.name&&(f.name===last||f.name===title||values.includes(f.name)));if(names.length===1)return names[0];}
     return null;
 }
-function previewRequest(task,file,url,thumbnail,allowExternal=false){return file?{task_id:task.id,file_id:file.id,thumbnail}:{url,thumbnail,allowExternal:!thumbnail||allowExternal};}
+function previewRequest(task,file,url,thumbnail){return file?{task_id:task.id,file_id:file.id,thumbnail}:{url,thumbnail,allowExternal:true};}
 let previewActive=0;const previewQueue=[];
 function runPreviewRequest(run,epoch){
     return new Promise((resolve,reject)=>{previewQueue.push({run,epoch,resolve,reject});drainPreviews();});
@@ -830,8 +830,8 @@ function runPreviewRequest(run,epoch){
 function drainPreviews(){
     while(previewActive<2&&previewQueue.length){const job=previewQueue.shift();if(job.epoch!==session){job.reject(Error('Подключение изменено'));continue;}previewActive++;Promise.resolve().then(()=>{if(job.epoch!==session)throw Error('Подключение изменено');return job.run();}).then(job.resolve,job.reject).finally(()=>{previewActive--;drainPreviews();});}
 }
-function previewData(task,file,url,thumbnail,allowExternal=false){
-    const params=previewRequest(task,file,url,thumbnail,allowExternal),key=JSON.stringify(params),epoch=session;
+function previewData(task,file,url,thumbnail){
+    const params=previewRequest(task,file,url,thumbnail),key=JSON.stringify(params),epoch=session;
     if(thumbnail&&previewCache.has(key))return previewCache.get(key);
     const request=runPreviewRequest(()=>native('previewImage',params),epoch).then(r=>{if(epoch!==session||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(r?.data_url||''))throw Error('Изображение недоступно');return r.data_url;});
     if(thumbnail){
@@ -839,8 +839,8 @@ function previewData(task,file,url,thumbnail,allowExternal=false){
         previewCache.set(key,request);request.then(src=>{if(previewCache.get(key)!==request)return;request.bytes=src.length;let total=[...previewCache.values()].reduce((sum,item)=>sum+(item.bytes||0),0);for(const [old,item] of previewCache){if(total<=24*1024*1024)break;total-=item.bytes||0;previewCache.delete(old);}},()=>{if(previewCache.get(key)===request)previewCache.delete(key);});
     }return request;
 }
-async function resolvedPreview(task,file,url,thumbnail,allowExternal=false){
-    const epoch=session;try{return await previewData(task,file,url,thumbnail,allowExternal);}catch(e){if(epoch!==session||!file||!trustedTaskyUrl(url))throw e;return previewData(task,null,url,thumbnail);}
+async function resolvedPreview(task,file,url,thumbnail){
+    const epoch=session;try{return await previewData(task,file,url,thumbnail);}catch(e){if(epoch!==session||!file||!url||!url.startsWith('https://'))throw e;return previewData(task,null,url,thumbnail);}
 }
 // Start decoding only near the viewport. Scope changes disconnect the observer.
 let mediaObserver=null;
@@ -906,19 +906,19 @@ function trackInlineGesture(node,controller){
 function imageTile(task,file,url,title){
     const name=title||file?.name||'Изображение',preview=h('span',{class:'attachment-preview'},ico('image'),h('span',{text:'Загрузка превью…'}));
     const tile=b([preview,h('span',{class:'attachment-name',text:name})],()=>imageViewer(task,file,url,title),'attachment-image',{'aria-label':'Просмотр '+name});
-    const epoch=session,trusted=!!file||trustedTaskyUrl(url),external=!trusted&&!!url&&url.startsWith('https://'),automatic=trusted&&preferences.autoImagePreviews!==false,wrapper=h('span',{class:'inline-image'},tile);
+    const epoch=session,eligible=!!file||!!url&&url.startsWith('https://'),automatic=eligible&&preferences.autoImagePreviews!==false,wrapper=h('span',{class:'inline-image'},tile);
     let loading=false,loaded=false,gestures=null;
     const reset=b('Сбросить масштаб',()=>gestures?.reset(),'quiet inline-zoom-reset',{'aria-label':'Сбросить масштаб превью '+name});reset.hidden=true;
-    const loadPreview=async(allowExternal=false)=>{if(loading||loaded||epoch!==session||!tile.isConnected)return;loading=true;loadButton.disabled=true;replace(preview,ico('image'),h('span',{text:'Загрузка превью…'}));
-        try{const src=await resolvedPreview(task,file,url,true,allowExternal);
+    const loadPreview=async()=>{if(loading||loaded||epoch!==session||!tile.isConnected)return;loading=true;loadButton.disabled=true;replace(preview,ico('image'),h('span',{text:'Загрузка превью…'}));
+        try{const src=await resolvedPreview(task,file,url,true);
             if(epoch!==session||!tile.isConnected)return;
             const image=h('img',{src,alt:name,decoding:'async',draggable:'false'});
             const prepare=()=>{if(epoch!==session||!tile.isConnected||!image.naturalWidth||gestures)return;preview.style.aspectRatio=image.naturalWidth+' / '+image.naturalHeight;preview.classList.add('inline-preview-zoom');gestures=imageGestures(preview,image,null,null,{inline:true,onZoom:scale=>{reset.hidden=scale<=1.001;}});trackInlineGesture(preview,gestures);};
             image.addEventListener('load',prepare,{once:true});loaded=true;replace(preview,image);if(image.complete)prepare();loadButton.hidden=true;
-        }catch{if(epoch===session&&tile.isConnected){replace(preview,ico('image'),h('span',{text:'Превью недоступно · открыть'}));loadButton.hidden=false;loadButton.textContent='Повторить превью';}}
+        }catch(e){if(epoch===session&&tile.isConnected){replace(preview,ico('image'),h('span',{text:'Превью недоступно · открыть',title:errText(e)}));loadButton.hidden=false;loadButton.textContent='Повторить превью';}}
         finally{loading=false;loadButton.disabled=false;}
     };
-    const loadButton=b('Загрузить превью',()=>loadPreview(external),'quiet image-preview-load',{'aria-label':'Загрузить превью '+name});loadButton.hidden=automatic||!trusted&&!external;wrapper.append(loadButton,reset);
+    const loadButton=b('Загрузить превью',()=>loadPreview(),'quiet image-preview-load',{'aria-label':'Загрузить превью '+name});loadButton.hidden=automatic||!eligible;wrapper.append(loadButton,reset);
     if(automatic)lazyPreview(tile,()=>loadPreview());else replace(preview,ico('image'),h('span',{text:'Нажмите для просмотра'}));
     return wrapper;
 }
@@ -950,7 +950,7 @@ function mdLinkNode(link,links,depth,task){
     const {title,image}=link,raw=link.url,mention=/^user:([1-9]\d*)$/.exec(raw);
     const url=markdownUrl(raw),attached=links?attachmentFor(task,url||raw,title,image):null;
     if(links&&attached)return (image||fileIsImage(attached)||imageUrl(url))?imageTile(task,attached,url,title):fileTile(task,attached);
-    if(links&&(image||imageUrl(url))&&url)return imageTile(task,null,url,title||'Изображение');
+    if(links&&(image||imageUrl(url))&&url?.startsWith('https://'))return imageTile(task,null,url,title||'Изображение');
     if(mention&&Number.isSafeInteger(Number(mention[1]))){const node=userBadge(Number(mention[1]),{name:title.replace(/^@/,'')});node.classList.add('user-mention');return node;}
     if(links&&url)return h('a',{class:'md-link',href:url,onclick:e=>{e.preventDefault();e.stopPropagation();openMarkdownLink(url);}},mdInline(title||url,false,depth+1,task));
     return h('span',{class:'md-link',text:title||raw});
@@ -1839,7 +1839,7 @@ function imagePreviewSettings(){
         previewCache.clear();mediaObserver?.disconnect();
         for(const view of allViews())if(view.route.name==='task')invalidateView(view);
         draw();toast(saved?'Настройки изображений сохранены':'Не удалось сохранить настройки');
-    },{submit:'Сохранить',intro:'Автозагрузка работает для файлов задачи и адресов Tasky. Внешние изображения всегда загружаются вручную. Настройка сохраняется отдельно для подключения.'});
+    },{submit:'Сохранить',intro:'Автозагрузка работает для файлов задачи, адресов Tasky и внешних HTTPS-изображений. Внешние серверы увидят запрос изображения, но не получат API-ключ. Настройка сохраняется отдельно для подключения.'});
 }
 function recentDoneSettings(){
     form('Недавно завершённые задачи', [numField('hours','Показывать после завершения (часов)',preferences.recentDoneHours,{required:true,min:0,max:168,help:'0 — скрывать сразу; 24 — сутки; 168 — 7 дней.'})], values=>{
@@ -2609,7 +2609,7 @@ async function receiveNotificationInbox(){
 window.taskyNotificationAvailable=receiveNotificationInbox;
 async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
 async function desktopSettings(){
-    try{const state=await native('desktopSettings',{action:'read'});const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable}),auto=h('input',{type:'checkbox',checked:state.autoStart});modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full')));}catch(e){toast(errText(e));}
+    try{const state=await native('desktopSettings',{action:'read'});const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable}),auto=h('input',{type:'checkbox',checked:state.autoStart}),fakeIp=h('input',{type:'checkbox',checked:state.mihomoFakeIp===true});modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),h('label',{class:'choice'},fakeIp,'Совместимость с Mihomo / TUN (Fake-IP)'),p('Включайте только для доверенного локального VPN с DNS Fake-IP 198.18.0.0/16. Обычные внутренние адреса остаются запрещены.','muted'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked,mihomoFakeIp:fakeIp.checked});closeModal();if(fakeIp.checked!==(state.mihomoFakeIp===true)){previewCache.clear();mediaObserver?.disconnect();V.reset();V.refresh();for(const view of allViews())if(view.route.name==='task')invalidateView(view);draw();}toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full')));}catch(e){toast(errText(e));}
 }
 function moreScreen(host) {
     const menu = (title, description, action, icon = 'more') => b([
@@ -2630,7 +2630,7 @@ function moreScreen(host) {
         !can('tasks:read') && can('tasks:write') ? menu('Создать задачу', 'Ключ разрешает создание без чтения', () => taskForm(), 'plus') : null,
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
-        desktop?menu('Настройки ПК','Системный трей и автозапуск',desktopSettings):null,
+        desktop?menu('Настройки ПК','Системный трей, автозапуск и сеть',desktopSettings):null,
         menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
@@ -2639,7 +2639,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.1 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.2 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}

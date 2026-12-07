@@ -57,6 +57,9 @@ const deadline=Date.now()+45000;
  await wait('!!document.querySelector(".desktop-session .task-row")');console.log('Login and task list loaded');assert.equal(await js('document.documentElement.classList.contains("tasky-desktop")'),true);assert.equal(await js('document.querySelector(".bottom-nav").getBoundingClientRect().left'),0);
  const summary=await js('window.TaskyDesktop.request("profiles",{action:"list"})');assert.ok(summary.ok);assert.equal(summary.value.profiles[0].userName,'CI User');assert.equal(Object.hasOwn(summary.value.profiles[0],'token'),false);assert.equal(fs.readFileSync(path.join(dir,'connections.enc')).includes(Buffer.from('fixture-desktop-token')),false);
  const scope=await js('window.TaskyDesktop.request("uiState",{action:"read",expectedProfileId:"different"})');assert.equal(scope.ok,false);
+ const mediaSettings=await js('window.TaskyDesktop.request("desktopSettings",{action:"read"})');assert.equal(mediaSettings.ok,true);assert.equal(mediaSettings.value.mihomoFakeIp,false);
+ const fakeEnabled=await js('window.TaskyDesktop.request("desktopSettings",{action:"write",mihomoFakeIp:true})');assert.equal(fakeEnabled.ok,true);assert.equal(fakeEnabled.value.mihomoFakeIp,true);
+ const fakeDisabled=await js('window.TaskyDesktop.request("desktopSettings",{action:"write",mihomoFakeIp:false})');assert.equal(fakeDisabled.ok,true);assert.equal(fakeDisabled.value.mihomoFakeIp,false);
  async function narrowWidths(label){
     for(const width of [320,400,580,720,980,1380]){
         win.setContentSize(width,760);await delay(400);
