@@ -91,4 +91,9 @@ public class ProfilePolicyTest {
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("tasks", map("filters", map("sort", map("unknown", "asc"))))));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("tasks", map("filters", map("cfields", map(field, Double.NaN))))));
     }
+    @Test public void automaticImagePreviewsAcceptsOnlyBoolean() {
+        assertEquals(false, UiStatePolicy.sanitize(map("autoImagePreviews",false)).get("autoImagePreviews"));
+        assertEquals(true, UiStatePolicy.sanitize(map("autoImagePreviews",true)).get("autoImagePreviews"));
+        assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("autoImagePreviews","false")));
+    }
 }

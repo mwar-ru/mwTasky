@@ -15,6 +15,9 @@ final class UiStatePolicy {
             if (ProfilePolicy.integer(source.get("version"), true) != 1) throw invalid();
             out.put("version", 1);
         }
+        if(source.containsKey("autoImagePreviews")){
+            if(!(source.get("autoImagePreviews") instanceof Boolean))throw invalid();out.put("autoImagePreviews",source.get("autoImagePreviews"));
+        }
         if(source.containsKey("recentDoneHours")){
             long hours=ProfilePolicy.integer(source.get("recentDoneHours"),false);
             if(hours>168)throw invalid();out.put("recentDoneHours",hours);

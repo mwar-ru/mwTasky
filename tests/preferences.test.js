@@ -153,3 +153,7 @@ test('recent completed period defaults to 24h and belongs to each connection', a
         assert.equal(h.stored.get('profile-b').recentDoneHours,168);
     } finally { h.prefs.reset(); }
 });
+
+test('automatic image previews default to on, are strictly boolean, and stay isolated per connection', async()=>{
+    const h=harness();try{const a=await h.prefs.activate('profile-a');assert.equal(a.autoImagePreviews,true);a.autoImagePreviews=false;h.prefs.save(a);assert.equal(await h.prefs.flush(),true);h.setActive('profile-b');assert.equal((await h.prefs.activate('profile-b')).autoImagePreviews,true);h.setActive('profile-a');assert.equal((await h.prefs.activate('profile-a')).autoImagePreviews,false);assert.equal(h.prefs.normalize({autoImagePreviews:'false'}).autoImagePreviews,true);}finally{h.prefs.reset();}
+});

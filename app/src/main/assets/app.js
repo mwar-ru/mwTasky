@@ -587,7 +587,7 @@ function nav(){
     const active=desktop&&['reports','people','timer'].includes(route.name)?route.name:rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},desktop?div('desktop-brand',div('brand-mark','✓'),div('grow',h('strong',{text:'mwTaskyAndroid'}),p('Рабочее пространство','muted'))):null,
         desktop?b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Подключения'}):null,
-        items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),desktop?div('desktop-nav-footer','REST API v2 · 0.6.0'):null);
+        items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(['reports','people','timer'].includes(k)?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),desktop?div('desktop-nav-footer','REST API v2 · 0.6.1'):null);
 }
 function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
 function desktopCompanion(){
@@ -823,11 +823,21 @@ function attachmentFor(task,url,title,isImage=false){
     return null;
 }
 function previewRequest(task,file,url,thumbnail,allowExternal=false){return file?{task_id:task.id,file_id:file.id,thumbnail}:{url,thumbnail,allowExternal:!thumbnail||allowExternal};}
+let previewActive=0;const previewQueue=[];
+function runPreviewRequest(run,epoch){
+    return new Promise((resolve,reject)=>{previewQueue.push({run,epoch,resolve,reject});drainPreviews();});
+}
+function drainPreviews(){
+    while(previewActive<2&&previewQueue.length){const job=previewQueue.shift();if(job.epoch!==session){job.reject(Error('Подключение изменено'));continue;}previewActive++;Promise.resolve().then(()=>{if(job.epoch!==session)throw Error('Подключение изменено');return job.run();}).then(job.resolve,job.reject).finally(()=>{previewActive--;drainPreviews();});}
+}
 function previewData(task,file,url,thumbnail,allowExternal=false){
     const params=previewRequest(task,file,url,thumbnail,allowExternal),key=JSON.stringify(params),epoch=session;
     if(thumbnail&&previewCache.has(key))return previewCache.get(key);
-    const request=native('previewImage',params).then(r=>{if(epoch!==session||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(r?.data_url||''))throw Error('Изображение недоступно');return r.data_url;});
-    if(thumbnail){if(previewCache.size>=24)previewCache.delete(previewCache.keys().next().value);previewCache.set(key,request);request.catch(()=>{if(previewCache.get(key)===request)previewCache.delete(key);});}return request;
+    const request=runPreviewRequest(()=>native('previewImage',params),epoch).then(r=>{if(epoch!==session||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(r?.data_url||''))throw Error('Изображение недоступно');return r.data_url;});
+    if(thumbnail){
+        while(previewCache.size>=10)previewCache.delete(previewCache.keys().next().value);
+        previewCache.set(key,request);request.then(src=>{if(previewCache.get(key)!==request)return;request.bytes=src.length;let total=[...previewCache.values()].reduce((sum,item)=>sum+(item.bytes||0),0);for(const [old,item] of previewCache){if(total<=24*1024*1024)break;total-=item.bytes||0;previewCache.delete(old);}},()=>{if(previewCache.get(key)===request)previewCache.delete(key);});
+    }return request;
 }
 async function resolvedPreview(task,file,url,thumbnail,allowExternal=false){
     const epoch=session;try{return await previewData(task,file,url,thumbnail,allowExternal);}catch(e){if(epoch!==session||!file||!trustedTaskyUrl(url))throw e;return previewData(task,null,url,thumbnail);}
@@ -841,15 +851,16 @@ function lazyPreview(tile,load){
 }
 // Viewer uses one coordinate system for the range input, pointer gestures and
 // bounds. Pinching preserves the point under the midpoint of the two fingers.
-function imageGestures(view,image,slider,readout){
+function imageGestures(view,image,slider,readout,options={}){
     let scale=1,x=0,y=0,w=0,h=0,baseW=0,baseH=0,gesture=null;
-    const pointers=new Map(),min=Number(slider.min)/100,max=Number(slider.max)/100;
+    const pointers=new Map(),min=slider?Number(slider.min)/100:1,max=slider?Number(slider.max)/100:3;
+    let suppressClickUntil=0, moved=false,lastTouchY=0;
     const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
     function paint(){
         x=clamp(x,-Math.max(0,(baseW*scale-w)/2),Math.max(0,(baseW*scale-w)/2));
         y=clamp(y,-Math.max(0,(baseH*scale-h)/2),Math.max(0,(baseH*scale-h)/2));
         image.style.transform=`translate(-50%, -50%) translate(${x}px, ${y}px) scale(${scale})`;
-        slider.value=String(Math.round(scale*100));readout.textContent=slider.value+'%';
+        if(slider)slider.value=String(Math.round(scale*100));if(readout)readout.textContent=Math.round(scale*100)+'%';options.onZoom?.(scale);
         view.classList.toggle('zoomed',scale>1.001);
     }
     function fit(){
@@ -863,19 +874,21 @@ function imageGestures(view,image,slider,readout){
     function measure(){const a=[...pointers.values()];if(!a.length)return null;if(a.length===1)return {x:a[0].x,y:a[0].y,d:0};return {x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,d:Math.max(1,Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y))};}
     function rebase(){const m=measure();gesture=m?{...m,scale,panX:x,panY:y}:null;}
     function setScale(value){const next=clamp(value,min,max);if(next===min){x=0;y=0;}else{x*=next/scale;y*=next/scale;}scale=next;paint();rebase();}
-    function down(e){if(e.pointerType==='mouse'&&e.button!==0||pointers.size>=2)return;e.preventDefault();pointers.set(e.pointerId,point(e));try{view.setPointerCapture(e.pointerId);}catch{}rebase();}
-    function move(e){if(!pointers.has(e.pointerId)||!gesture)return;e.preventDefault();pointers.set(e.pointerId,point(e));const m=measure();if(!m)return;
+    function down(e){if(e.pointerType==='mouse'&&e.button!==0||pointers.size>=2)return;if(!pointers.size){moved=false;lastTouchY=e.clientY;}e.preventDefault();pointers.set(e.pointerId,point(e));if(pointers.size===2)moved=true;try{view.setPointerCapture(e.pointerId);}catch{}rebase();}
+    function move(e){if(!pointers.has(e.pointerId)||!gesture)return;e.preventDefault();pointers.set(e.pointerId,point(e));const m=measure();if(!m)return;if(Math.hypot(m.x-gesture.x,m.y-gesture.y)>7||m.d&&Math.abs(m.d-gesture.d)>5)moved=true;
+        if(options.inline&&e.pointerType==='touch'&&pointers.size===1&&scale<=1.001){if(moved)window.scrollBy(0,lastTouchY-e.clientY);lastTouchY=e.clientY;pointers.set(e.pointerId,point(e));if(moved)rebase();return;}
         const next=gesture.d&&m.d?clamp(gesture.scale*m.d/gesture.d,min,max):gesture.scale;
         const ratio=next/gesture.scale;scale=next;x=m.x-(gesture.x-gesture.panX)*ratio;y=m.y-(gesture.y-gesture.panY)*ratio;paint();
     }
-    function up(e){if(pointers.delete(e.pointerId))rebase();}
+    function up(e){if(pointers.delete(e.pointerId)){if(moved)suppressClickUntil=Date.now()+450;rebase();if(pointers.size===1){const r=view.getBoundingClientRect();lastTouchY=[...pointers.values()][0].y+r.top+r.height/2;}}}
+    function guard(e){if(Date.now()<suppressClickUntil){e.preventDefault();e.stopImmediatePropagation();}}
     const input=()=>setScale(Number(slider.value)/100);
-    const wheel=e=>{if(!desktop||!image.naturalWidth)return;e.preventDefault();const p=point(e),next=clamp(scale*Math.exp(-e.deltaY*.002),min,max),ratio=next/scale;x=p.x-(p.x-x)*ratio;y=p.y-(p.y-y)*ratio;scale=next;paint();rebase();};
+    const wheel=e=>{if(!desktop||!image.naturalWidth||options.inline&&!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const p=point(e),next=clamp(scale*Math.exp(-e.deltaY*.002),min,max),ratio=next/scale;x=p.x-(p.x-x)*ratio;y=p.y-(p.y-y)*ratio;scale=next;paint();rebase();};
     if(desktop)view.addEventListener('wheel',wheel,{passive:false});
-    slider.addEventListener('input',input);view.addEventListener('pointerdown',down);view.addEventListener('pointermove',move);
+    slider?.addEventListener('input',input);if(options.inline)view.addEventListener('click',guard,true);view.addEventListener('pointerdown',down);view.addEventListener('pointermove',move);
     for(const ev of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(ev,up);
-    image.addEventListener('load',fit);const resize=typeof ResizeObserver==='function'?new ResizeObserver(fit):null;resize?.observe(view);window.addEventListener('resize',fit);
-    fit();paint();return {reset:()=>setScale(1),dispose:()=>{resize?.disconnect();window.removeEventListener('resize',fit);image.removeEventListener('load',fit);slider.removeEventListener('input',input);view.removeEventListener('pointerdown',down);view.removeEventListener('pointermove',move);if(desktop)view.removeEventListener('wheel',wheel);for(const ev of ['pointerup','pointercancel','lostpointercapture'])view.removeEventListener(ev,up);pointers.clear();}};
+    image.addEventListener('load',fit);const resize=typeof ResizeObserver==='function'?new ResizeObserver(fit):null;resize?.observe(view);if(!options.inline)window.addEventListener('resize',fit);
+    fit();paint();return {reset:()=>setScale(1),dispose:()=>{resize?.disconnect();window.removeEventListener('resize',fit);image.removeEventListener('load',fit);slider?.removeEventListener('input',input);view.removeEventListener('click',guard,true);view.removeEventListener('pointerdown',down);view.removeEventListener('pointermove',move);if(desktop)view.removeEventListener('wheel',wheel);for(const ev of ['pointerup','pointercancel','lostpointercapture'])view.removeEventListener(ev,up);pointers.clear();}};
 }
 function imageViewer(task,file,url,title){
     const epoch=session,body=div('image-viewer',busyBox()),zoom=h('input',{type:'range',min:100,max:300,value:100,step:1,'aria-label':'Масштаб изображения',disabled:true}),percent=h('span',{class:'zoom-percent',text:'100%'});let gestures=null;
@@ -884,19 +897,29 @@ function imageViewer(task,file,url,title){
     if(!sheet)return;sheet.classList.add('image-sheet');
     function load(){gestures?.dispose();gestures=null;zoom.disabled=true;reset.disabled=true;zoom.value=100;percent.textContent='100%';replace(body,busyBox());resolvedPreview(task,file,url,false).then(src=>{if(epoch!==session||!sheet.isConnected)return;const image=h('img',{src,alt:title||'Изображение',draggable:'false'});replace(body,image);zoom.disabled=false;reset.disabled=false;gestures=imageGestures(body,image,zoom,percent);}).catch(e=>{if(sheet.isConnected)replace(body,info('Не удалось показать изображение: '+errText(e)),b('Повторить',load,'secondary'));});}load();
 }
+const inlineGestures=new Map();let inlineCleanup=null;
+function trackInlineGesture(node,controller){
+    inlineGestures.set(node,controller);
+    if(!inlineCleanup)inlineCleanup=new MutationObserver(()=>{for(const [el,ctrl] of inlineGestures)if(!el.isConnected&&!allViews().some(v=>v.valid&&v.node.contains(el))){ctrl.dispose();inlineGestures.delete(el);}});
+    inlineCleanup.observe(document.body,{childList:true,subtree:true});
+}
 function imageTile(task,file,url,title){
     const name=title||file?.name||'Изображение',preview=h('span',{class:'attachment-preview'},ico('image'),h('span',{text:'Загрузка превью…'}));
     const tile=b([preview,h('span',{class:'attachment-name',text:name})],()=>imageViewer(task,file,url,title),'attachment-image',{'aria-label':'Просмотр '+name});
-    const epoch=session,automatic=!!file||trustedTaskyUrl(url),external=!automatic&&!!url&&url.startsWith('https://'),wrapper=h('span',{class:'inline-image'} ,tile);
-    let loading=false,loaded=false;
-    const loadPreview=async(allowExternal=false)=>{if(loading||loaded||epoch!==session||!tile.isConnected)return;loading=true;replace(preview,ico('image'),h('span',{text:'Загрузка превью…'}));
+    const epoch=session,trusted=!!file||trustedTaskyUrl(url),external=!trusted&&!!url&&url.startsWith('https://'),automatic=trusted&&preferences.autoImagePreviews!==false,wrapper=h('span',{class:'inline-image'},tile);
+    let loading=false,loaded=false,gestures=null;
+    const reset=b('Сбросить масштаб',()=>gestures?.reset(),'quiet inline-zoom-reset',{'aria-label':'Сбросить масштаб превью '+name});reset.hidden=true;
+    const loadPreview=async(allowExternal=false)=>{if(loading||loaded||epoch!==session||!tile.isConnected)return;loading=true;loadButton.disabled=true;replace(preview,ico('image'),h('span',{text:'Загрузка превью…'}));
         try{const src=await resolvedPreview(task,file,url,true,allowExternal);
-            if(epoch!==session||!tile.isConnected)return;loaded=true;replace(preview,h('img',{src,alt:name,decoding:'async'}));loadButton.remove();
+            if(epoch!==session||!tile.isConnected)return;
+            const image=h('img',{src,alt:name,decoding:'async',draggable:'false'});
+            const prepare=()=>{if(epoch!==session||!tile.isConnected||!image.naturalWidth||gestures)return;preview.style.aspectRatio=image.naturalWidth+' / '+image.naturalHeight;preview.classList.add('inline-preview-zoom');gestures=imageGestures(preview,image,null,null,{inline:true,onZoom:scale=>{reset.hidden=scale<=1.001;}});trackInlineGesture(preview,gestures);};
+            image.addEventListener('load',prepare,{once:true});loaded=true;replace(preview,image);if(image.complete)prepare();loadButton.hidden=true;
         }catch{if(epoch===session&&tile.isConnected){replace(preview,ico('image'),h('span',{text:'Превью недоступно · открыть'}));loadButton.hidden=false;loadButton.textContent='Повторить превью';}}
-        finally{loading=false;}
+        finally{loading=false;loadButton.disabled=false;}
     };
-    const loadButton=b('Загрузить превью',()=>loadPreview(external),'quiet image-preview-load',{'aria-label':'Загрузить превью '+name});loadButton.hidden=automatic||!external;wrapper.append(loadButton);
-    if(automatic)lazyPreview(tile,()=>loadPreview());else if(external&&previewCache.has(JSON.stringify(previewRequest(task,file,url,true,true))))lazyPreview(tile,()=>loadPreview(true));else replace(preview,ico('image'),h('span',{text:'Нажмите для просмотра'}));
+    const loadButton=b('Загрузить превью',()=>loadPreview(external),'quiet image-preview-load',{'aria-label':'Загрузить превью '+name});loadButton.hidden=automatic||!trusted&&!external;wrapper.append(loadButton,reset);
+    if(automatic)lazyPreview(tile,()=>loadPreview());else replace(preview,ico('image'),h('span',{text:'Нажмите для просмотра'}));
     return wrapper;
 }
 function fileTile(task,file){const ext=(file.name||'').split('.').pop().toUpperCase().slice(0,5);return b([h('span',{class:'file-type'},ico('file'),h('small',{text:ext||'ФАЙЛ'})),div('grow',h('strong',{text:file.name||'Вложение'}),p(file.size? (file.size/1048576).toFixed(2)+' МБ':'Скачать файл','muted'))],()=>downloadFile(task.id,file),'attachment-file',{'aria-label':'Скачать '+(file.name||'файл')});}
@@ -1810,6 +1833,14 @@ async function loadTaskFilterDirectory(){
     return data;
 }
 function recentDoneLabel(hours){return hours===0?'скрывать сразу':hours===24?'24 часа':hours%24===0?hours/24+' дн.':hours+' ч.';}
+function imagePreviewSettings(){
+    form('Изображения',[selectField('auto','Автоматически загружать превью',[['yes','Да'],['no','Нет, по нажатию']],preferences.autoImagePreviews===false?'no':'yes',{required:true})],async values=>{
+        preferences.autoImagePreviews=values.auto==='yes';const saved=persistPreferences(true)&&await P.flush();
+        previewCache.clear();mediaObserver?.disconnect();
+        for(const view of allViews())if(view.route.name==='task')invalidateView(view);
+        draw();toast(saved?'Настройки изображений сохранены':'Не удалось сохранить настройки');
+    },{submit:'Сохранить',intro:'Автозагрузка работает для файлов задачи и адресов Tasky. Внешние изображения всегда загружаются вручную. Настройка сохраняется отдельно для подключения.'});
+}
 function recentDoneSettings(){
     form('Недавно завершённые задачи', [numField('hours','Показывать после завершения (часов)',preferences.recentDoneHours,{required:true,min:0,max:168,help:'0 — скрывать сразу; 24 — сутки; 168 — 7 дней.'})], values=>{
         const hours=values.hours;
@@ -2600,6 +2631,7 @@ function moreScreen(host) {
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
         desktop?menu('Настройки ПК','Системный трей и автозапуск',desktopSettings):null,
+        menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
         menu('Проверить обновления', desktop?'GitHub Releases · последняя версия для ПК':'GitHub Releases · подписанный APK', () => native('updates').catch(error => toast(errText(error)))),
@@ -2607,7 +2639,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.0 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.1 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}

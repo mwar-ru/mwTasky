@@ -1,6 +1,6 @@
 /* Desktop-only layout. The Android WebView never receives the desktop class. */
 .tasky-desktop { --desktop-nav: 196px; --desktop-list: 320px; }
-.tasky-desktop body { min-width: 580px; }
+.tasky-desktop body { min-width: 0; }
 .tasky-desktop #app.desktop-session { padding-left: var(--desktop-nav); min-height: 100vh; }
 .tasky-desktop .topbar { padding: 8px 20px; min-height: 58px; }
 .tasky-desktop .content { max-width: 1320px; padding: 18px 22px 26px; --section-gap: 13px; }
@@ -46,3 +46,51 @@
 }
 @media (min-width:1600px) { .tasky-desktop .desktop-companion-open .task-detail-grid { grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr); gap:24px; } .tasky-desktop .desktop-companion-open .task-detail-side { padding-left:20px; border-left:1px solid var(--line); } }
 @media (max-width:900px) { .tasky-desktop { --desktop-nav:70px; } .tasky-desktop .desktop-brand { justify-content:center; } .tasky-desktop .desktop-brand .grow,.tasky-desktop .desktop-account-copy,.tasky-desktop .desktop-nav-footer { display:none; } .tasky-desktop .desktop-account,.tasky-desktop .nav-btn { justify-content:center; } .tasky-desktop .nav-btn { flex-direction:column; padding:7px 2px; min-height:52px; gap:3px; font-size:10px; text-align:center; } .tasky-desktop .content { padding-inline:14px; } .tasky-desktop .task-detail-grid { grid-template-columns:minmax(0,1fr); gap:0; } .tasky-desktop .task-detail-side { padding-left:0; border:0; } }
+
+/* v0.6.1: reflow against the actual remaining content width, not the
+   viewport width (which may include one or two navigation columns). */
+.tasky-desktop #app { width:100%; max-width:100%; min-width:0; }
+.tasky-desktop .content { width:100%; container-type:inline-size; }
+.tasky-desktop .content > *, .tasky-desktop .sheet > *, .tasky-desktop .stack > *, .tasky-desktop .row > * { min-width:0; max-width:100%; }
+.tasky-desktop .task-detail, .tasky-desktop .task-detail-main, .tasky-desktop .task-detail-side, .tasky-desktop .card, .tasky-desktop .topbar .grow { min-width:0; overflow-wrap:anywhere; }
+.tasky-desktop .task-toolbar { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+.tasky-desktop .task-toolbar .task-preset-select, .tasky-desktop .task-toolbar > .task-presets { grid-column:1 / -1; }
+.tasky-desktop .stage-tabs, .tasky-desktop .chips, .tasky-desktop .segmented { flex-wrap:wrap; margin-inline:0; }
+.tasky-desktop .filter-chip, .tasky-desktop .stage-tab { white-space:normal; overflow-wrap:anywhere; }
+.tasky-desktop .sheet { width:min(760px,calc(100% - 24px)); margin:12px; min-width:0; }
+.tasky-desktop .sheet.image-sheet { width:min(1100px,calc(100% - 24px)) !important; }
+.tasky-desktop .image-viewer { min-height:120px; }
+.tasky-desktop .attachment-preview.inline-preview-zoom { max-height:min(600px,65vh); }
+@container (min-width:640px) {
+  .tasky-desktop .task-toolbar { grid-template-columns:minmax(0,1fr) auto auto; }
+  .tasky-desktop .task-toolbar .task-preset-select, .tasky-desktop .task-toolbar > .task-presets { grid-column:auto; }
+}
+@container (max-width:650px) {
+  .tasky-desktop .task-detail-grid, .tasky-desktop .desktop-companion-open .task-detail-grid { grid-template-columns:minmax(0,1fr); gap:0; }
+  .tasky-desktop .task-detail-side, .tasky-desktop .desktop-companion-open .task-detail-side { border:0; padding-left:0; }
+  .tasky-desktop .title-row, .tasky-desktop .section-head { flex-wrap:wrap; }
+}
+@container (max-width:350px) {
+  .tasky-desktop .metrics { grid-template-columns:minmax(0,1fr); }
+  .tasky-desktop .profile-item { grid-template-columns:minmax(0,1fr); }
+  .tasky-desktop .profile-actions { flex-direction:row; flex-wrap:wrap; }
+  .tasky-desktop .profile-actions button { flex:1 1 88px; }
+  .tasky-desktop .task-property-button { grid-template-columns:minmax(60px,.65fr) minmax(0,1fr) 16px; }
+  .tasky-desktop .view-option { min-width:0; padding-inline:8px; }
+}
+@media (max-width:600px) {
+  .tasky-desktop #app.desktop-session { padding-left:0; }
+  .tasky-desktop .desktop-brand,.tasky-desktop .desktop-account,.tasky-desktop .desktop-nav-footer,.tasky-desktop .desktop-extra-nav { display:none; }
+  .tasky-desktop .bottom-nav { top:auto; bottom:0; left:0; right:0; width:auto; height:var(--bottom-nav-height); padding:4px; flex-direction:row; justify-content:space-around; align-items:stretch; gap:2px; border-right:0; border-top:1px solid var(--line); background:var(--nav); }
+  .tasky-desktop .nav-btn { flex:1 1 0; min-width:0; flex-direction:column; justify-content:center; padding:4px 2px; gap:3px; min-height:0; }
+  .tasky-desktop .nav-btn span { max-width:100%; overflow-wrap:anywhere; }
+  .tasky-desktop .topbar { padding:8px; gap:6px; }
+  .tasky-desktop .content { padding:12px 8px 84px; }
+  .tasky-desktop .has-timer-dock .content { padding-bottom:calc(94px + var(--timer-dock-height)); }
+  .tasky-desktop .has-timer-dock.dock-collapsed .content { padding-bottom:calc(94px + 48px); }
+  .tasky-desktop .timer-dock { left:5px; right:5px; bottom:calc(var(--bottom-nav-height) + 6px); }
+  .tasky-desktop .timer-dock-time { font-size:15px; }
+  .tasky-desktop .dock-mini .timer-dock-time { font-size:12px; }
+  .tasky-desktop .sheet,.tasky-desktop .sheet.image-sheet { width:100% !important; margin:0; padding:10px; }
+  .tasky-desktop .image-sheet .image-viewer + .row { flex-wrap:wrap; }
+}

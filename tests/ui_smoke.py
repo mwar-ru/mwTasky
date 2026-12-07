@@ -309,6 +309,20 @@ with sync_playwright() as pw:
     expect(inline_description.locator('img')).to_have_attribute('src', re.compile(r'^data:image/'))
     assert page.evaluate("window.__nativeRequests.some(r=>r.command==='previewImage'&&r.thumbnail&&r.file_id===9033)")
     snapshot('description-inline-image')
+    # Pinch directly on the inline image. It must not open the modal as a side effect.
+    inline_zoom = inline_description.locator('.inline-preview-zoom')
+    inline_zoom.wait_for(state='visible')
+    inline_zoom.evaluate('''el => {
+      const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+      function emit(type,id,dx){el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,clientX:x+dx,clientY:y}));}
+      emit('pointerdown',31,-30);emit('pointerdown',32,30);emit('pointermove',31,-60);emit('pointermove',32,60);emit('pointerup',32,60);emit('pointerup',31,-60);
+      el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+    }''')
+    expect(inline_zoom).to_have_class(re.compile(r'zoomed'))
+    expect(page.locator('.image-viewer')).to_have_count(0)
+    snapshot('description-inline-pinch')
+    button('Сбросить масштаб превью Макет в описании').click()
+    expect(inline_zoom).not_to_have_class(re.compile(r'zoomed'))
     mention = page.locator('.markdown .user-mention').filter(has_text='Анна Смирнова')
     mention.scroll_into_view_if_needed()
     avatar_loaded(mention, 17)
@@ -494,6 +508,23 @@ with sync_playwright() as pw:
     heading('Обновлённый договор').wait_for()
     page.evaluate("window.__taskyFixture.openLink('https://d2118.tasky.online/tasks/5513')")
     heading('Обновлённый договор').wait_for()
+    nav('Ещё')
+    page.get_by_text('Изображения', exact=True).click()
+    page.get_by_label('Автоматически загружать превью', exact=True).select_option('no')
+    button('Сохранить').click()
+    page.get_by_text('Автоматическая загрузка превью: выкл.', exact=True).wait_for()
+    page.locator('.overlay').wait_for(state='detached')
+    before_preview = page.evaluate("window.__nativeRequests.filter(r=>r.command==='previewImage').length")
+    page.get_by_text('Открыть ссылку на задачу', exact=True).click()
+    page.get_by_label('Ссылка Tasky', exact=True).fill('https://d2118.tasky.online/tasks/5513')
+    button('Открыть').click()
+    heading('Обновлённый договор').wait_for()
+    manual_preview=button('Просмотр Макет в описании')
+    manual_preview.scroll_into_view_if_needed()
+    expect(manual_preview.locator('img')).to_have_count(0)
+    assert page.evaluate("window.__nativeRequests.filter(r=>r.command==='previewImage').length") == before_preview
+    button('Загрузить превью Макет в описании').click()
+    expect(manual_preview.locator('img')).to_be_visible()
     nav('Ещё')
     signed_out_profile = page.evaluate('window.__taskyFixture.activeProfileId()')
     button('Выйти из подключения').click()

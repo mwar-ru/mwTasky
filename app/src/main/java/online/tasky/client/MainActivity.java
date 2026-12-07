@@ -494,7 +494,7 @@ public final class MainActivity extends Activity {
             // Authentication is attached ONLY to the canonical first request.
             Request.Builder request=new Request.Builder().url(url).header("Accept","image/*, application/octet-stream").get();
             if(attachment&&hop==0)request.header("X-Api-Key",token);
-            Call call=imageHttp.newCall(request.build());synchronized(sessionLock){requireCurrent(scope,false);activeCalls.add(call);}
+            Call call=(taskyImageHost(url)?http:imageHttp).newCall(request.build());synchronized(sessionLock){requireCurrent(scope,false);activeCalls.add(call);}
             try(Response response=call.execute()){
                 int code=response.code();
                 if(code==301||code==302||code==303||code==307||code==308){
@@ -510,10 +510,13 @@ public final class MainActivity extends Activity {
         if(bytes==null)throw new IOException("image unavailable");
         android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
         if(options.outWidth<1||options.outHeight<1||options.outWidth>50000||options.outHeight>50000)throw new IOException("invalid image");
-        int max=thumbnail?640:2048;int sample=1;while(Math.max(options.outWidth,options.outHeight)/sample>max)sample*=2;
+        int max=thumbnail?1600:3072;int sample=1;int edge=Math.max(options.outWidth,options.outHeight);
+        while(edge/(sample*2)>=max || (long)(options.outWidth/sample)*(options.outHeight/sample)>16L*1024*1024)sample*=2;
         options.inSampleSize=sample;options.inJustDecodeBounds=false;android.graphics.Bitmap bitmap=android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);if(bitmap==null)throw new IOException("invalid image");
         try(ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);if(out.size()>4*1024*1024){out.reset();bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,out);}if(out.size()==0||out.size()>4*1024*1024)throw new IOException("file_limit");
+            int actual=Math.max(bitmap.getWidth(),bitmap.getHeight());
+            if(actual>max){android.graphics.Bitmap resized=android.graphics.Bitmap.createScaledBitmap(bitmap,Math.max(1,Math.round(bitmap.getWidth()*(float)max/actual)),Math.max(1,Math.round(bitmap.getHeight()*(float)max/actual)),true);if(resized!=bitmap){bitmap.recycle();bitmap=resized;}}
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);if(out.size()>6*1024*1024){out.reset();bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,93,out);}if(out.size()==0||out.size()>6*1024*1024)throw new IOException("file_limit");
             String mime=out.toByteArray()[0]==(byte)0x89?"image/png":"image/jpeg";
             synchronized(sessionLock){requireCurrent(scope,false);}
             return obj("data_url","data:"+mime+";base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP));

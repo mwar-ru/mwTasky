@@ -57,7 +57,20 @@ const deadline=Date.now()+45000;
  await wait('!!document.querySelector(".desktop-session .task-row")');console.log('Login and task list loaded');assert.equal(await js('document.documentElement.classList.contains("tasky-desktop")'),true);assert.equal(await js('document.querySelector(".bottom-nav").getBoundingClientRect().left'),0);
  const summary=await js('window.TaskyDesktop.request("profiles",{action:"list"})');assert.ok(summary.ok);assert.equal(summary.value.profiles[0].userName,'CI User');assert.equal(Object.hasOwn(summary.value.profiles[0],'token'),false);assert.equal(fs.readFileSync(path.join(dir,'connections.enc')).includes(Buffer.from('fixture-desktop-token')),false);
  const scope=await js('window.TaskyDesktop.request("uiState",{action:"read",expectedProfileId:"different"})');assert.equal(scope.ok,false);
+ async function narrowWidths(label){
+    for(const width of [320,400,580,720,980,1380]){
+        win.setContentSize(width,760);await delay(400);
+        const layout=await js(`(()=>{const root=document.documentElement,n=document.querySelector('.bottom-nav').getBoundingClientRect(),c=document.querySelector('.content').getBoundingClientRect();return {width:innerWidth,client:root.clientWidth,scroll:Math.max(root.scrollWidth,document.body.scrollWidth),navTop:n.top,navBottom:n.bottom,height:innerHeight,left:c.left,right:c.right};})()`);
+        console.log(label+' narrow '+width+': '+JSON.stringify(layout));
+        assert.ok(Math.abs(layout.width-width)<=32,'Window width not applied: '+JSON.stringify(layout));
+        assert.ok(layout.scroll<=layout.client+2&&layout.left>=-1&&layout.right<=layout.client+2,'Horizontal overflow: '+JSON.stringify(layout));
+        if(layout.width<=600)assert.ok(layout.navTop>0&&Math.abs(layout.navBottom-layout.height)<=2,'Narrow navigation is not at bottom');
+    }
+ }
+ await narrowWidths('Task list');
  await js('document.querySelector(".task-row-main").click()');await wait('!!document.querySelector(".task-detail-grid")');await wait('!!document.querySelector(".desktop-companion [data-desktop-task-id]")');assert.equal(await js('window.innerWidth<1100||document.querySelector(".desktop-companion").getBoundingClientRect().width>0'),true);
+ await narrowWidths('Task details');
+ win.setContentSize(1380,840);await delay(400);
  console.log('Desktop UI functional assertions passed; proceeding to screenshot');
  const screenshot=await captureScreenshot(win);const output=process.env.DESKTOP_SCREENSHOT_DIR||path.join(dir,'screenshots');fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'desktop-task.png'),screenshot.toPNG());console.log('Electron shell, isolated bridge, saved connection, and companion list passed');app.exit(0);
 })().catch(e=>{console.error(e.stack||e.message||String(e));app.exit(1);});

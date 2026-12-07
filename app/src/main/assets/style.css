@@ -643,3 +643,22 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 .zoom-hint { font-size:12px; margin:0; }
 .image-sheet .image-viewer + .row { gap:6px; flex-wrap:nowrap; }
 .image-sheet .image-viewer + .row .quiet { flex:none; padding:4px 6px; }
+
+/* v0.6.1: high-resolution inline preview. Pinch and drag are confined to
+   the image itself; its name, surrounding text and controls remain scrollable. */
+.attachment-preview.inline-preview-zoom { position:relative; display:block; width:100%; min-width:0; max-height:min(480px,65vh); overflow:hidden; touch-action:none; overscroll-behavior:contain; user-select:none; -webkit-user-select:none; }
+.attachment-preview.inline-preview-zoom img { position:absolute; left:50%; top:50%; width:auto; height:auto; max-width:none; max-height:none; transform-origin:center; pointer-events:none; touch-action:none; user-select:none; -webkit-user-drag:none; }
+.attachment-preview.inline-preview-zoom.zoomed { cursor:grab; }
+.attachment-preview.inline-preview-zoom.zoomed:active { cursor:grabbing; }
+.inline-zoom-reset { width:100%; margin-top:3px; }
+.inline-zoom-reset[hidden] { display:none !important; }
+@media (max-width:359px) {
+  .image-sheet .image-viewer + .row { flex-wrap:wrap; }
+  .image-sheet .image-viewer + .row input { flex:1 1 80px; }
+  .profile-item { grid-template-columns:minmax(0,1fr); }
+  .profile-actions { flex-direction:row; flex-wrap:wrap; }
+  .profile-actions button { flex:1 1 92px; }
+  .task-property-button { grid-template-columns:minmax(60px,.65fr) minmax(0,1fr) 16px; }
+  .view-option { min-width:0; padding-inline:8px; }
+  .metric strong { overflow-wrap:anywhere; }
+}

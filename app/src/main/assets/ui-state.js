@@ -14,7 +14,7 @@
 
     function defaults() {
         return {
-            version:1, recentDoneHours:24,
+            version:1, recentDoneHours:24, autoImagePreviews:true,
             tasks:{mine:true, preset:'mine_active', query:'', filters:{'state[]':['open']}},
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
@@ -62,6 +62,7 @@
     function normalize(value) {
         const source = object(value), result = defaults();
         if (own(source, 'version') && source.version !== 1) throw Error('Эта версия настроек пока не поддерживается');
+        if(typeof source.autoImagePreviews==='boolean')result.autoImagePreviews=source.autoImagePreviews;
         if(Number.isInteger(source.recentDoneHours)&&source.recentDoneHours>=0&&source.recentDoneHours<=168)result.recentDoneHours=source.recentDoneHours;
         if (source.tasks) {
             const task = object(source.tasks);

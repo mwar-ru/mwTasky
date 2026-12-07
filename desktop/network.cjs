@@ -25,19 +25,56 @@ async function fetchApi(request,token,signal,files=new Map()){
     if(request.download&&[301,302,303,307,308].includes(response.status)){const location=response.headers.get('location');await response.body?.cancel();if(!location)throw Error('Invalid download redirect');return {response:await publicResponse(new URL(location,url).href,{signal}),ms:Date.now()-begin};}
     const bytes=await readLimited(response.body,16*1024*1024);return {status:response.status,text:bytes.toString('utf8').replaceAll(token,'[REDACTED]'),ms:Date.now()-begin,retryAfter:response.headers.get('retry-after')||''};
 }
-// Resolve only public IPv4 addresses and pin the approved answer in the TLS request.
-// This also rejects local-network redirects and avoids DNS rebinding between validation and connect.
-async function publicResponse(raw,{signal,onlyTasky=false,headers={},firstAuthenticated=false}={}){
+// Tasky owns these HTTPS hosts. Use Chromium's system proxy/DNS (including VPN
+// synthetic addresses), with normal certificate verification. Never follow a
+// redirect inside the transport: each hop is validated and the API key removed.
+function taskyMediaRequest(url,headers,signal){
+    if(!P.taskyHost(url))throw Error('Untrusted media host');
+    return new Promise((resolve,reject)=>{
+        const {net}=require('electron');
+        const req=net.request({url:url.href,method:'GET',redirect:'manual',credentials:'omit',useSessionCookies:false});
+        const timeout=signalFor(signal,60000);
+        const onAbort=()=>{req.abort();reject(timeout.reason||Error('Media request cancelled'));};
+        const clean=()=>timeout.removeEventListener('abort',onAbort);
+        const headerView=values=>({get:key=>{const value=values[key.toLowerCase()];return Array.isArray(value)?value[0]:value||null;}});
+        for(const [key,value] of Object.entries(headers))req.setHeader(key,value);
+        req.on('error',error=>{clean();reject(error);});
+        req.on('close',clean);
+        req.on('redirect',(status,_method,next,responseHeaders)=>{
+            clean();const hv=headerView(responseHeaders||{});
+            resolve({status,headers:{get:key=>key.toLowerCase()==='location'?next:hv.get(key)},body:null});req.abort();
+        });
+        req.on('response',res=>{res.on('end',clean);res.on('close',clean);res.on('error',clean);resolve({status:res.statusCode,headers:headerView(res.headers),body:res});});
+        timeout.addEventListener('abort',onAbort,{once:true});
+        if(timeout.aborted){onAbort();return;}req.end();
+    });
+}
+function mediaHeaders(url,hop,firstAuthenticated,headers){
+    const accept={Accept:'image/*, application/octet-stream, */*'};
+    if(hop===0&&firstAuthenticated){
+        if(url.origin!=='https://api.tasky.online'||!/^\/v2\/tasks\/[1-9]\d*\/files\/[1-9]\d*$/.test(url.pathname)||!P.token(headers['X-Api-Key']))throw Error('Invalid authenticated media request');
+        return {...accept,'X-Api-Key':headers['X-Api-Key']};
+    }
+    return accept;
+}
+// Untrusted external images still resolve to pinned public IPv4 addresses;
+// never route arbitrary Markdown URLs to private addresses or send credentials.
+async function publicResponse(raw,{signal,onlyTasky=false,headers={},firstAuthenticated=false,taskyRequest=taskyMediaRequest,resolveExternal=(host,opts)=>dns.lookup(host,opts)}={}){
     let url=P.publicUrl(raw);
     for(let i=0;i<=3;i++){
         if(onlyTasky&&!P.taskyHost(url))throw Error('External preview requires user action');
-        const addr=(await dns.lookup(url.hostname,{family:4,all:true})).map(x=>x.address);
-        if(!addr.length||addr.some(ip=>!P.publicIPv4(ip)))throw Error('Private network address rejected');
-        const requestHeaders=i===0&&firstAuthenticated?headers:{Accept:'image/*, application/octet-stream, */*'};
-        const res=await new Promise((resolve,reject)=>{const req=https.request(url,{method:'GET',headers:requestHeaders,agent:false,family:4,lookup:(_host,opts,cb)=>opts?.all?cb(null,[{address:addr[0],family:4}]):cb(null,addr[0],4),signal:signalFor(signal,60000)},resolve);req.on('error',reject);req.end();});
-        if([301,302,303,307,308].includes(res.statusCode)){const next=res.headers.location;res.destroy();if(!next||i===3)throw Error('Redirect limit');url=P.publicUrl(new URL(next,url).href);continue;}
-        if(res.statusCode<200||res.statusCode>=300){res.destroy();throw Error('Media unavailable (HTTP '+res.statusCode+')');}
-        return {body:res,headers:{get:k=>res.headers[k.toLowerCase()]||null},status:res.statusCode,ok:true};
+        const requestHeaders=mediaHeaders(url,i,firstAuthenticated,headers);
+        let result;
+        if(P.taskyHost(url))result=await taskyRequest(url,requestHeaders,signal);
+        else{
+            const addr=(await resolveExternal(url.hostname,{family:4,all:true})).map(x=>x.address);
+            if(!addr.length||addr.some(ip=>!P.publicIPv4(ip)))throw Error('Private network address rejected (external media host)');
+            const res=await new Promise((resolve,reject)=>{const req=https.request(url,{method:'GET',headers:requestHeaders,agent:false,family:4,lookup:(_host,opts,cb)=>opts?.all?cb(null,[{address:addr[0],family:4}]):cb(null,addr[0],4),signal:signalFor(signal,60000)},resolve);req.on('error',reject);req.end();});
+            result={body:res,headers:{get:k=>res.headers[k.toLowerCase()]||null},status:res.statusCode};
+        }
+        if([301,302,303,307,308].includes(result.status)){const next=result.headers.get('location');result.body?.destroy?.();if(!next||i===3)throw Error('Redirect limit');url=P.publicUrl(new URL(next,url).href);continue;}
+        if(result.status<200||result.status>=300){result.body?.destroy?.();throw Error('Media unavailable (HTTP '+result.status+')');}
+        return {...result,ok:true};
     }
 }
 function boundedImage(bytes){
@@ -54,8 +91,8 @@ async function preview(nativeImage,raw,{token,attachment=false,onlyTasky=false,t
     const max=avatar?2*1024*1024:P.LIMIT;
     if(Number(response.headers.get('content-length'))>max){response.body.destroy?.();throw Error('Image exceeds size limit');}
     const bytes=await readLimited(response.body,max);boundedImage(bytes);let image=nativeImage.createFromBuffer(bytes);if(image.isEmpty())throw Error('Image format unavailable');
-    const {width,height}=image.getSize(),edge=avatar?128:thumbnail?640:2048,ratio=Math.min(1,edge/Math.max(width,height));if(ratio<1)image=image.resize({width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),quality:'good'});
-    let data=image.toPNG(),mime='png';if(!avatar&&data.length>4*1024*1024){data=image.toJPEG(85);mime='jpeg';}if(data.length>4*1024*1024)throw Error('Image too large after decoding');return `data:image/${mime};base64,${data.toString('base64')}`;
+    const {width,height}=image.getSize(),edge=avatar?128:thumbnail?1600:3072,ratio=Math.min(1,edge/Math.max(width,height));if(ratio<1)image=image.resize({width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),quality:'best'});
+    let data=image.toPNG(),mime='png';if(!avatar&&data.length>6*1024*1024){data=image.toJPEG(93);mime='jpeg';}if(data.length>6*1024*1024)throw Error('Image too large after decoding');return `data:image/${mime};base64,${data.toString('base64')}`;
 }
 async function saveDownload(response,filename,signal){const tmp=filename+'.tasky-'+require('node:crypto').randomUUID()+'.part';let size=0;try{const max=250*1024*1024;if(Number(response.headers.get('content-length'))>max)throw Error('File too large');const limiter=new Transform({transform(chunk,_,cb){size+=chunk.length;cb(size>max?Error('File too large'):null,chunk);}});const src=response.body instanceof Readable?response.body:Readable.fromWeb(response.body);await pipeline(src,limiter,fs.createWriteStream(tmp,{flags:'wx',mode:0o600}),{signal});if(signal?.aborted)throw Error('Connection changed');await fsp.rename(tmp,filename);return {saved:true};}finally{try{await fsp.unlink(tmp);}catch{}}}
-module.exports={API,fetchApi,readLimited,preview,mimeFor,fileLimit,boundedImage,saveDownload};
+module.exports={API,fetchApi,readLimited,preview,mimeFor,fileLimit,boundedImage,saveDownload,mediaHeaders,publicResponse};
