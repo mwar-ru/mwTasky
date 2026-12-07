@@ -45,7 +45,7 @@ let projectDirectoryPending = null, projectDirectoryIds = null;
 let projectDirectoryLoadedAt = 0, projectDirectoryRevision = -1;
 let reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
 function native(command, parameters = {}) {
-    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig'];
+    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig'];
     const payload = scoped.includes(command) && activeProfileId ? {...parameters, expectedProfileId:activeProfileId} : parameters;
     if(desktopBridge)return desktopBridge.request(command,payload).then(result=>{if(!result?.ok)throw Error(result?.error||'Ошибка системного интерфейса');return result.value;});
     return new Promise((resolve, reject) => {
@@ -991,6 +991,24 @@ function markdown(text,links=true,contextTask=null){
         list=null;quote=null;if(!paragraph){paragraph=h('p');root.append(paragraph);}else paragraph.append(h('br'));paragraph.append(mdInline(line,links,0,contextTask));
     }return root;
 }
+// Only actual File objects are imported: never interpret pasted text or URLs as local paths.
+function transferredFiles(data){const items=Array.from(data?.items||[]).filter(i=>i.kind==='file');if(items.length){const files=items.filter(i=>!i.webkitGetAsEntry?.()?.isDirectory).map(i=>i.getAsFile()).filter(Boolean);return files;}return Array.from(data?.files||[]);}
+function attachmentMime(file){const raw=String(file.type||'').toLowerCase();if(/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(raw))return raw;const ext=String(file.name||'').split('.').pop().toLowerCase();return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',pdf:'application/pdf',txt:'text/plain'})[ext]||'application/octet-stream';}
+function attachmentName(file,mime){if(file.name&&file.name!=='image.png')return file.name;const ext=({'image/png':'png','image/jpeg':'jpg','image/gif':'gif','image/webp':'webp'})[mime];return ext?'screenshot-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext:file.name||'attachment';}
+function chunkBase64(bytes){let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);}
+async function importBrowserFile(file,epoch,progress,cancelled=()=>false){const mime=attachmentMime(file),name=attachmentName(file,mime);if(!Number.isSafeInteger(file.size)||file.size<0||file.size>(mime.startsWith('image/')?15:100)*1048576)throw Error('Файл слишком большой: '+name);let id;try{const start=await native('importFile',{action:'begin',name,mime,size:file.size});id=start.id;for(let offset=0;offset<file.size;){if(epoch!==session||cancelled())throw Error('Подключение изменено');const bytes=new Uint8Array(await file.slice(offset,offset+384*1024).arrayBuffer());if(epoch!==session||cancelled())throw Error('Подключение изменено');await native('importFile',{action:'append',id,offset,data:chunkBase64(bytes)});offset+=bytes.length;progress(offset,file.size);}if(epoch!==session||cancelled())throw Error('Подключение изменено');return await native('importFile',{action:'finish',id});}catch(e){if(id&&epoch===session)await native('release',{ids:[id]}).catch(()=>{});throw e;}}
+function bindEditorAttachments(el,pick){if(!el||!pick)return;const area=el.closest('.markdown-editor')||el;const insertText=text=>{if(typeof text!=='string'||!text)return;const start=el.selectionStart,end=el.selectionEnd;const available=el.maxLength>0?Math.max(0,el.maxLength-(el.value.length-(end-start))):text.length;el.setRangeText(text.slice(0,available),start,end,'end');el.dispatchEvent(new Event('input',{bubbles:true}));};
+    const pasteNative=()=>pick.fromClipboard(insertText);
+    // Native desktop clipboard preserves Explorer/file-manager file references even when Chromium exposes no File objects.
+    if(desktopBridge)el.addEventListener('keydown',e=>{if(e.isTrusted&&!e.repeat&&(e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='v'){e.preventDefault();pasteNative();}});
+    el.addEventListener('paste',e=>{const files=transferredFiles(e.clipboardData);if(files.length){e.preventDefault();pick.import(files);return;}if(desktopBridge&&e.isTrusted&&!e.clipboardData?.getData('text/plain')){e.preventDefault();pasteNative();}});
+    const hasFiles=e=>Array.from(e.dataTransfer?.types||[]).includes('Files');
+    area.addEventListener('dragover',e=>{if(hasFiles(e)){e.preventDefault();e.dataTransfer.dropEffect='copy';area.classList.add('attachment-drag');}});
+    area.addEventListener('dragleave',e=>{if(!area.contains(e.relatedTarget))area.classList.remove('attachment-drag');});
+    area.addEventListener('drop',e=>{area.classList.remove('attachment-drag');if(hasFiles(e)||transferredFiles(e.dataTransfer).length){e.preventDefault();e.stopPropagation();const fs=transferredFiles(e.dataTransfer);if(fs.length)pick.import(fs);else toast('Перетащите отдельные файлы, не папку');}});
+    if(desktopBridge)pick.setPaste(pasteNative);
+}
+window.addEventListener('dragover',e=>{if(Array.from(e.dataTransfer?.types||[]).includes('Files'))e.preventDefault();});window.addEventListener('drop',e=>{if(Array.from(e.dataTransfer?.types||[]).includes('Files'))e.preventDefault();});
 function markdownEditor(el){
     const preview=div('markdown-preview hidden');
     const format=(before,after='',sample='текст',literal=false)=>{const start=el.selectionStart,end=el.selectionEnd;const value=literal?sample:el.value.slice(start,end)||sample;const next=before+value+after;if(el.maxLength>0&&el.value.length-(end-start)+next.length>el.maxLength){toast('Достигнут лимит текста');return;}el.setRangeText(next,start,end,'end');el.focus();el.setSelectionRange(start+before.length,start+before.length+value.length);el.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -1178,7 +1196,18 @@ function control(f) {
     }};
 }
 function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{busy=false;submit.disabled=false;presentTaskLink();}},'primary full');add(content,submit,b('Отмена',()=>{if(!busy)closeModal();},'quiet full'));modal(title,content,opts.cleanup);return {controls,content};}
-function picker({multiple=false,photo=false}={}){let selected=[],disposed=false;const box=div('picked-files'),choose=b(photo?'Выбрать JPEG или PNG':multiple?'Выбрать файлы':'Выбрать файл',async()=>{if(busy)return;choose.disabled=true;try{const fs=await native('pick',{multiple,photo});if(!Array.isArray(fs)||!fs.length)return;if(disposed){await native('release',{ids:fs.map(x=>x.id)});return;}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await native('release',{ids:fs.map(x=>x.id)});throw Error('Требуется JPEG или PNG');}const old=selected;selected=fs;await native('release',{ids:old.map(x=>x.id)});render();}catch(e){toast(errText(e));}finally{choose.disabled=false;}},'secondary full');function render(){replace(box,...selected.map(f=>row(div('grow',h('strong',{text:f.name}),p(f.size>=0?(f.size/1048576).toFixed(2)+' МБ':f.mime,'muted')),b('×',()=>{if(busy)return;selected=selected.filter(x=>x.id!==f.id);native('release',{ids:[f.id]}).catch(()=>{});render();},'icon-btn',{'aria-label':'Удалить '+f.name}))));}return {node:stack(choose,box),get:()=>selected,cleanup:()=>{disposed=true;native('release',{ids:selected.map(x=>x.id)}).catch(()=>{});selected=[];}};}
+function picker({multiple=false,photo=false,accumulate=false}={}){
+    let selected=[],disposed=false,loading=false,pasteAction=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
+    const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
+    const choose=b(photo?'Выбрать JPEG или PNG':multiple?'Выбрать файлы':'Выбрать файл',()=>run(async()=>{const fs=await native('pick',{multiple,photo});await accept(fs);}), 'secondary full');
+    const paste=b('Вставить из буфера',()=>pasteAction?.(),'quiet full hidden');
+    function render(){replace(box,...selected.map(f=>row(ico(fileIsImage(f)?'image':'file'),div('grow',h('strong',{text:f.name}),p(f.size>=0?(f.size/1048576).toFixed(2)+' МБ':f.mime,'muted')),b('×',()=>{if(busy||loading)return;selected=selected.filter(x=>x.id!==f.id);release([f.id]);render();},'icon-btn',{'aria-label':'Удалить '+f.name}))));}
+    async function accept(fs){if(!Array.isArray(fs)||!fs.length)return;if(disposed||epoch!==session){await release(fs.map(x=>x.id));return;}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await release(fs.map(x=>x.id));throw Error('Требуется JPEG или PNG');}const room=accumulate?10-selected.length:multiple?10:1;if(fs.length>room){await release(fs.map(x=>x.id));throw Error('Можно прикрепить не более '+(multiple?10:1)+' файлов');}const old=selected;selected=accumulate?[...selected,...fs]:fs;if(!accumulate)await release(old.map(x=>x.id));render();}
+    async function run(fn){if(busy||loading||disposed||epoch!==session)return;loading=true;choose.disabled=true;paste.disabled=true;try{await fn();}catch(e){if(!disposed&&epoch===session)toast(errText(e));}finally{loading=false;choose.disabled=false;paste.disabled=false;status.textContent='';}}
+    const api={node:stack(choose,paste,accumulate?p('Ctrl+V / перетащите файлы в поле текста. До 10 файлов.','muted attachment-hint'):null,status,box),get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([f]);}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files);else if(result?.text)insert(result.text);else toast('В буфере обмена нет файлов или текста');}),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
+    return api;
+}
+
 function textField(key,label,value,extra={}){return {key,label,value,...extra};}function numField(key,label,value,extra={}){return {key,label,value,type:'number',...extra};}function selectField(key,label,options,value,extra={}){return {key,label,options,value,type:'select',...extra};}function idsField(key,label,value,options=[],extra={}){return {key,label,value,type:'multi',options,number:true,...extra};}
 async function loadProjectDirectory() {
     if (!can('projects:read')) return;
@@ -2109,6 +2138,7 @@ async function taskForm(task = null, parent = null, presetProject = null) {
         await directory({project:true, custom:true});
         if (epoch !== session || view !== screenEpoch) return;
         const edit = !!task, source = task || {};
+        const pick=picker({multiple:true,accumulate:true});
         const existingCoworkers = source.coworkers || [];
         const existingProjects = (source.projects || []).map(link => link.project_id);
         const relevant = customFields.filter(field => !edit || !(field.projects || []).length ||
@@ -2132,9 +2162,11 @@ async function taskForm(task = null, parent = null, presetProject = null) {
             ] : []),
             ...customControls(relevant, source.cfields || {}, edit ? 'edit' : 'create')
         ];
-        form(edit ? 'Редактировать задачу' : parent ? 'Новая подзадача' : 'Новая задача', fields, async values => {
+        const editor=form(edit ? 'Редактировать задачу' : parent ? 'Новая подзадача' : 'Новая задача', fields, async values => {
+            const pendingFiles=pick.get().slice();
             const customValues = collectCustom(values);
             validateTaskDates(values);
+            let savedId=edit?task.id:null;
             if (edit) {
                 const before = {
                     title:source.title,
@@ -2161,11 +2193,10 @@ async function taskForm(task = null, parent = null, presetProject = null) {
                     } else if (previous !== undefined && previous !== null && previous !== '') cfields[id] = null;
                 }
                 if (Object.keys(cfields).length) body.cfields = cfields;
-                if (!Object.keys(body).length) { toast('Нет изменений'); return; }
-                const result = await call('updateTask', {path:{task_id:task.id}, body});
-                toast(body.state !== undefined ? 'Статус: ' + (stateNames[result.task?.state] || result.task?.state || 'обновлён') : 'Изменения сохранены');
-                draw();
-                loadTimer(true);
+                if (!Object.keys(body).length&&!pendingFiles.length) { toast('Нет изменений'); return; }
+                if(Object.keys(body).length){const result = await call('updateTask', {path:{task_id:task.id}, body});
+                if(!pendingFiles.length)toast(body.state !== undefined ? 'Статус: ' + (stateNames[result.task?.state] || result.task?.state || 'обновлён') : 'Изменения сохранены');}
+                if(!pendingFiles.length){draw();loadTimer(true);}
             } else {
                 if (!values.coworkers?.length) delete values.coworkers;
                 if (!values.projects?.length) delete values.projects;
@@ -2174,13 +2205,22 @@ async function taskForm(task = null, parent = null, presetProject = null) {
                     path:parent ? {task_id:parent} : undefined,
                     body:values
                 });
-                toast('Задача создана');
-                if (can('tasks:read') && result.task?.id) go('task', {id:result.task.id});
-                else draw();
+                savedId=result.task?.id;
+                if(!pendingFiles.length){toast('Задача создана');if (can('tasks:read') && savedId) go('task', {id:savedId});else draw();}
             }
-        }, {submit:edit ? 'Сохранить изменения' : 'Создать', intro:!edit && customFields.length ?
+            if(pendingFiles.length){
+                if(epoch!==session)return;
+                const links=[],failed=[];let ambiguous=false;
+                if(!Number.isSafeInteger(Number(savedId))||Number(savedId)<=0){toast('Задача сохранена, но сервер не вернул её номер. Вложения не отправлены. Проверьте список задач.');draw();return;}
+                for(let i=0;i<pendingFiles.length;i++){const f=pendingFiles[i];try{if(epoch!==session)return;const result=await call('uploadTaskFile',{path:{task_id:savedId},files:[f]});const uploaded=result?.file;if(!Number.isSafeInteger(Number(uploaded?.id))||Number(uploaded.id)<=0)throw Error('Сервер не вернул номер файла');const title=String(uploaded.name||f.name).replace(/[\\\[\]\r\n]/g,'_');links.push((fileIsImage({...f,...uploaded})?'!':'')+'['+title+'](https://api.tasky.online/v2/tasks/'+savedId+'/files/'+uploaded.id+')');}catch(e){if(epoch!==session)return;failed.push(f.name+': '+errText(e),...pendingFiles.slice(i+1).map(x=>x.name+' (не отправлен)'));ambiguous=true;break;}}
+                let linkError='';if(links.length){try{let text=values.body??'';if(can('tasks:read')){const latest=await call('getTask',{path:{task_id:savedId}},true);if(epoch!==session)return;const serverText=latest.task?.body_markdown??latest.task?.body_text;const oldText=edit?(source.body_markdown??source.body_text??''):'';if(typeof serverText==='string'&&(serverText!==oldText||text===oldText))text=serverText;}const body=[text,links.join('\n')].filter(Boolean).join('\n\n');if(body.length>100000)throw Error('Достигнут лимит описания');await call('updateTask',{path:{task_id:savedId},body:{body}});}catch(e){if(epoch!==session)return;linkError=errText(e);}}
+                if(epoch!==session)return;if(can('tasks:read'))go('task',{id:Number(savedId)},edit);else draw();loadTimer(true);
+                if(failed.length||linkError){const detail=['Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',linkError?'Вложения сохранены в разделе файлов, но ссылки не добавлены: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);
+            }
+        }, {cleanup:pick.cleanup,submit:edit ? 'Сохранить изменения' : 'Создать', intro:!edit && customFields.length ?
             'Поля проекта доступны после выбора соответствующего проекта. Время срока — как в Tasky.' :
             'Время срока — как в Tasky. В описании доступны Markdown и упоминания сотрудников.'});
+        const text=editor.content.querySelector('textarea');if(text){const area=text.closest('.markdown-editor');area.after(pick.node);bindEditorAttachments(text,pick);}
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }
 async function refreshAfterTaskState(){
@@ -2456,7 +2496,7 @@ function commentForm(taskId, reply) {
         return;
     }
     const epoch = session, replyId = requestedReply || existing?.replyId || null;
-    const pick = picker({multiple:true});
+    const pick = picker({multiple:true,accumulate:true});
     const draftState = p('', 'comment-draft-state');
     let textarea = null, sent = false;
     const saveDraft = () => {
@@ -2511,6 +2551,7 @@ function commentForm(taskId, reply) {
             'До 10 файлов. После сбоя проверьте ленту перед повторной отправкой.'
     });
     textarea = editor.content.querySelector('textarea');
+    bindEditorAttachments(textarea,pick);
     textarea.addEventListener('input', saveDraft);
     draftState.dataset.hasDraft = String(!!textarea.value);
     draftState.textContent = textarea.value ? 'Восстановлен сохранённый черновик' :
@@ -2703,7 +2744,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.7 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.8 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}

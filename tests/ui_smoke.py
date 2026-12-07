@@ -449,6 +449,34 @@ with sync_playwright() as pw:
     wait_req('downloadTaskFile')
     page.get_by_text('Файл сохранён', exact=True).wait_for()
 
+    # Paste a screenshot and drop a document into the comment editor; text paste
+    # stays text, queued files are not sent until submission, removal works.
+    page.get_by_role('button', name=re.compile('^Комментарии')).click()
+    button('+ Комментарий').click()
+    editor = page.get_by_label('Комментарий (Markdown)', exact=True)
+    editor.fill('Вложение из буфера')
+    previous_comments = page.evaluate("window.__requests.filter(r=>r.operation==='addComment').length")
+    editor.evaluate('''el=>{const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII='),c=>c.charCodeAt(0))],'capture.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}''')
+    expect(page.locator('.picked-files').get_by_text('capture.png',exact=True)).to_be_visible()
+    editor.evaluate("el=>{const d=new DataTransfer();d.items.add(new File(['sample'],'drop.txt',{type:'text/plain'}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:d}));}")
+    expect(page.locator('.picked-files').get_by_text('drop.txt',exact=True)).to_be_visible()
+    assert page.evaluate("window.__requests.filter(r=>r.operation==='addComment').length") == previous_comments
+    button('Удалить drop.txt').click()
+    expect(page.locator('.picked-files').get_by_text('drop.txt',exact=True)).to_have_count(0)
+    button('Отправить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    assert [f['name'] for f in last_req('addComment')['body']['fields']].count('files[]') == 1
+    button('Карточка').click()
+    button('Изменить').first.click()
+    description = page.get_by_label('Описание (Markdown)',exact=True)
+    description.evaluate("el=>{const d=new DataTransfer();d.items.add(new File(['file content'],'description.txt',{type:'text/plain'}));el.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:d}));}")
+    expect(page.locator('.picked-files').get_by_text('description.txt',exact=True)).to_be_visible()
+    snapshot('description-attachment-queue')
+    button('Сохранить изменения').click()
+    page.locator('.overlay').wait_for(state='detached')
+    page.wait_for_function("window.__requests.some(r=>r.operation==='updateTask'&&r.body?.text?.includes('[description.txt](https://api.tasky.online/v2/tasks/'))")
+    expect(page.locator('.markdown').get_by_role('button',name='Скачать description.txt').first).to_be_visible()
+
     # Project board moves and reports keep their original API contracts.
     nav('Проекты')
     page.get_by_text('Редизайн сайта', exact=True).wait_for()

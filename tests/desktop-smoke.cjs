@@ -59,6 +59,21 @@ const deadline=Date.now()+45000;
  const scope=await js('window.TaskyDesktop.request("uiState",{action:"read",expectedProfileId:"different"})');assert.equal(scope.ok,false);
  const desktopSettings=await js('window.TaskyDesktop.request("desktopSettings",{action:"read"})');assert.equal(desktopSettings.ok,true);assert.equal(desktopSettings.value.autoCheckUpdates,true);assert.equal(desktopSettings.value.autoDownloadUpdates,false);
  const enabled=await js('window.TaskyDesktop.request("desktopSettings",{action:"write",autoDownloadUpdates:true})');assert.equal(enabled.ok,true);assert.equal(enabled.value.autoDownloadUpdates,true);
+ // Test real IPC temporary-file lifecycle and clipboard without using Tasky data.
+ const profileId=summary.value.profiles[0].id;
+ const bridge=(command,p)=>js(`window.TaskyDesktop.request(${JSON.stringify(command)},${JSON.stringify({...p,expectedProfileId:profileId})})`);
+ const started=await bridge('importFile',{action:'begin',name:'ci-paste.txt',mime:'text/plain',size:5});assert.equal(started.ok,true);
+ const invalid=await bridge('importFile',{action:'append',id:started.value.id,offset:1,data:'aGVsbG8='});assert.equal(invalid.ok,false);
+ const appended=await bridge('importFile',{action:'append',id:started.value.id,offset:0,data:'aGVsbG8='});assert.equal(appended.ok,true);
+ const finished=await bridge('importFile',{action:'finish',id:started.value.id});assert.equal(finished.ok,true);assert.equal(finished.value.size,5);
+ const target=path.join(dir,'attachment-cache',started.value.id);assert.equal(fs.readFileSync(target,'utf8'),'hello');
+ const released=await bridge('release',{ids:[started.value.id]});assert.equal(released.ok,true);assert.equal(fs.existsSync(target),false);
+ const {clipboard,ClipboardItem}=require('electron');
+ if(typeof ClipboardItem==='function'&&typeof clipboard.write==='function')await clipboard.write([new ClipboardItem({'text/plain':'CI clipboard text'})]);else clipboard.writeText('CI clipboard text');
+ const pasted=await bridge('clipboardFiles',{max:10});assert.equal(pasted.ok,true);assert.equal(pasted.value.text,'CI clipboard text');
+ if(typeof ClipboardItem==='function'&&typeof clipboard.write==='function'){
+    const local=path.join(dir,'clipboard-file.txt');fs.writeFileSync(local,'clipboard bytes');await clipboard.write([new ClipboardItem({'text/uri-list':require('node:url').pathToFileURL(local).href})]);const copied=await bridge('clipboardFiles',{max:10});assert.equal(copied.ok,true);assert.equal(copied.value.files?.[0]?.name,'clipboard-file.txt');await bridge('release',{ids:[copied.value.files[0].id]});assert.ok(fs.existsSync(local));
+ }
  const diag=await js('window.TaskyDesktop.request("networkDiagnostics",{})');assert.equal(diag.ok,true);assert.equal(diag.value.apiStatus,200);
  // Exercise the real Chromium request bridge in CI using a loopback-only fixture.
  const http=require('node:http'),N=require('../desktop/network.cjs');

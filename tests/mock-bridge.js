@@ -35,6 +35,7 @@ taskList[0].files[9033].remote_hash='fixture-image-hash-9033';
 taskList[0].body_markdown+='\n\n![Макет в описании](https://cdn.example.test/files/fixture-image-hash-9033.png)';
 comments[0].text+='\n\n![Скриншот](https://api.tasky.online/v2/tasks/5513/files/9033)\n\n[Инструкция](https://example.test/guide_(new))\n\n[Изображение по ссылке](https://example.test/picture.png)';
 let timer=null,hasToken=false,nextTask=5520,nextProject=304,nextComment=1;
+const importedFiles=new Map();let importedSequence=0,uploadedSequence=9100;
 
 window.__requests=[];
 window.__avatarRequests=[];
@@ -244,8 +245,8 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
    work_time:t.work_time||0,start_stamp:t.start_stamp||null,
    total_time:(t.work_time||0)+(t.start_stamp?Math.max(0,epochSeconds()-t.start_stamp):0)},changed});
  }
- case 'listComments':return response({comments,next_before_id:null});case 'addComment':{let text=body.text||p.body?.fields?.find(x=>x.name==='text')?.value||'Вложение';const comment={id:String(nextComment++).padStart(24,'0'),owner_id:me.user.id,text,created_at:'2026-12-04 10:00:00',reactions:{}};comments.unshift(comment);t.comments=comments.length;return response({comment},201);}case 'deleteComment':comments=comments.filter(c=>c.id!==u.pathname.split('/').pop());return response({deleted:true});case 'getTaskFeed':return response({events:[{id:'66f1c0a2b3e4d5f6a7b8c9d1',type:'resp_changed',owner_id:peerId(),created_at:'2026-12-02 13:15:00',data:{old_val:peerId(),new_val:me.user.id}}],next_before_id:null});
- case 'uploadTaskFile':t.files[9032]={id:9032,name:'тест.pdf',mime:'application/pdf',size:17000};return response({file:t.files[9032]},201);case 'downloadTaskFile':return {saved:true};case 'deleteTaskFile':delete t.files[u.pathname.split('/').pop()];return response({deleted:true});
+ case 'listComments':return response({comments,next_before_id:null});case 'addComment':{let text=body.text||p.body?.fields?.find(x=>x.name==='text')?.value||'Вложение';for(const field of p.body?.fields||[]){const f=importedFiles.get(contextProfileId+':'+field.fileId);if(field.name==='files[]'&&f?.complete){const id=uploadedSequence++;t.files[id]={id,name:f.name,mime:f.mime,size:f.size};text+='\n\n'+(f.mime.startsWith('image/')?'!':'')+'['+f.name+'](https://api.tasky.online/v2/tasks/'+t.id+'/files/'+id+')';}}const comment={id:String(nextComment++).padStart(24,'0'),owner_id:me.user.id,text,created_at:'2026-12-04 10:00:00',reactions:{}};comments.unshift(comment);t.comments=comments.length;return response({comment},201);}case 'deleteComment':comments=comments.filter(c=>c.id!==u.pathname.split('/').pop());return response({deleted:true});case 'getTaskFeed':return response({events:[{id:'66f1c0a2b3e4d5f6a7b8c9d1',type:'resp_changed',owner_id:peerId(),created_at:'2026-12-02 13:15:00',data:{old_val:peerId(),new_val:me.user.id}}],next_before_id:null});
+ case 'uploadTaskFile':{const f=importedFiles.get(contextProfileId+':'+p.body?.fields?.find(x=>x.name==='file')?.fileId);const id=f?.complete?uploadedSequence++:9032;t.files[id]=f?.complete?{id,name:f.name,mime:f.mime,size:f.size}:{id,name:'тест.pdf',mime:'application/pdf',size:17000};return response({file:t.files[id]},201);}case 'downloadTaskFile':return {saved:true};case 'deleteTaskFile':delete t.files[u.pathname.split('/').pop()];return response({deleted:true});
  case 'listProjects':case 'searchProjects':{
   const selected=u.searchParams.get('id'),q=u.searchParams.get('query'),fav=u.searchParams.get('favorite');
   const pp=projects.filter(p=>(!selected||String(p.id)===selected)&&(!q||p.name.toLowerCase().includes(q.toLowerCase()))&&(fav===null||String(p.fav)===fav));
@@ -350,7 +351,8 @@ function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  case 'takeTaskLink':{const url=window.__pendingTaskLink||null;window.__pendingTaskLink=null;return {url};}
  case 'openWeb':window.__lastOpenedWeb=p.url;return {done:true};
  case 'linkSettings':window.__linkSettingsOpened=true;return {done:true};
- case 'release':return {done:true};
+ case 'importFile':{if(p.action==='begin'){const id='import-'+(++importedSequence);importedFiles.set(capturedProfileId+':'+id,{id,name:p.name,mime:p.mime,size:p.size,written:0,complete:false});return {id};}const f=importedFiles.get(capturedProfileId+':'+p.id);if(!f)throw Error('Missing fixture file');if(p.action==='append'){if(f.written!==p.offset)throw Error('Wrong offset');f.written+=atob(p.data).length;if(f.written>f.size)throw Error('Wrong size');return {written:f.written};}if(p.action==='finish'&&f.written===f.size){f.complete=true;return {id:f.id,name:f.name,mime:f.mime,size:f.size};}throw Error('Invalid import');}
+ case 'release':for(const id of p.ids||[])importedFiles.delete(capturedProfileId+':'+id);return {done:true};
  default:throw Error('Unknown '+command);
  }
 }
@@ -409,7 +411,7 @@ window.TaskyNative={call(id,command,payload){
  let p;try{p=JSON.parse(payload);}catch(error){setTimeout(()=>window.taskyReply(id,false,String(error)),0);return;}
  const profileId=local.activeProfileId,legacyFixture=local.legacyActive?local.legacyFixture:null,operation=operationName(command,p);
  window.__nativeRequests.push({id,command,operation,profileId,expectedProfileId:p.expectedProfileId??null,action:p.action||null,...(command==='timerDock'?{collapsed:p.collapsed??null}:{}),...(command==='previewImage'?{thumbnail:!!p.thumbnail,file_id:p.file_id??null,allowExternal:!!p.allowExternal,url:p.url??null}:{})});
- const sessionBound=['send','avatar','timerHistory','uiState','pick','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig'].includes(command);
+ const sessionBound=['send','avatar','timerHistory','uiState','pick','importFile','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig'].includes(command);
  const hasExpected=Object.prototype.hasOwnProperty.call(p,'expectedProfileId');
  const bootstrap=command==='send'&&p.method==='GET'&&p.url==='https://api.tasky.online/v2/me';
  const inactiveRead=!profileId&&((['uiState','timerHistory'].includes(command)&&p.action==='read')||['logout','release','copy'].includes(command));

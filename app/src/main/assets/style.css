@@ -674,3 +674,7 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 
 /* v0.6.5: compact activity never widens the card or dock. */
 .task-last-activity{display:block;min-width:0;max-width:100%;margin:3px 0 0;color:var(--muted);font-size:11px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:400}.timer-dock-main .task-last-activity{grid-column:1 / -1;margin:0}.notification-task{overflow-wrap:anywhere;min-width:0}
+
+/* Attachment input is deliberately scoped to text editors. */
+.markdown-editor.attachment-drag{outline:2px dashed var(--accent);outline-offset:3px;border-radius:8px;background:var(--tint)}
+.attachment-import-status:empty{display:none}.attachment-hint{margin:0;font-size:.82rem}.picked-files .grow{min-width:0;overflow-wrap:anywhere}.attachment-result{white-space:pre-wrap;overflow-wrap:anywhere}.picked-files .icon-svg{flex:none}

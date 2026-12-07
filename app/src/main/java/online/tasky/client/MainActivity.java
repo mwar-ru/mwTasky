@@ -42,6 +42,7 @@ public final class MainActivity extends Activity {
     private volatile long session = 0;
     private final Set<Call> activeCalls = new HashSet<>();
     private final Map<String,SelectedFile> files = new ConcurrentHashMap<>();
+    private final Map<String,ImportFile> imports = new HashMap<>();
     private final Set<String> profilePhotoJobs = new HashSet<>();
     private volatile String pickerId, exportId;
     private volatile long pickerEpoch, exportEpoch;
@@ -57,13 +58,29 @@ public final class MainActivity extends Activity {
     private boolean pendingNotificationApply;
     private boolean notificationInboxRequested;
     private static final class SelectedFile {
-        final Uri uri; final String name,mime; final long size;
-        SelectedFile(Uri uri,String name,String mime,long size) { this.uri=uri;this.name=name;this.mime=mime;this.size=size; }
+        final Uri uri; final File local; final String name,mime; final long size;
+        SelectedFile(Uri uri,String name,String mime,long size) { this(uri,null,name,mime,size); }
+        SelectedFile(Uri uri,File local,String name,String mime,long size) { this.uri=uri;this.local=local;this.name=name;this.mime=mime;this.size=size; }
+    }
+    private static final class ImportFile {
+        final File local; final String name,mime; final long size; long written;
+        ImportFile(File local,String name,String mime,long size){this.local=local;this.name=name;this.mime=mime;this.size=size;}
+    }
+    private void releaseFile(String id){ImportFile pending=imports.remove(id);if(pending!=null)pending.local.delete();SelectedFile selected=files.remove(id);if(selected!=null&&selected.local!=null)selected.local.delete();}
+    private void releaseFiles(){for(String id:new ArrayList<>(imports.keySet()))releaseFile(id);for(String id:new ArrayList<>(files.keySet()))releaseFile(id);}
+    private JSONObject importFile(JSONObject p,Scope scope)throws Exception{
+        synchronized(sessionLock){requireCurrent(scope,false);if(scope.profileId==null)throw new IllegalArgumentException();String action=p.getString("action");
+            if(action.equals("begin")){String name=safeName(p.getString("name")),mime=p.optString("mime","application/octet-stream").toLowerCase(Locale.ROOT);if(mime.length()>120||!mime.matches("[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*"))mime="application/octet-stream";long size=p.getLong("size");if(size<0||size>(mime.startsWith("image/")?IMAGE_LIMIT:FILE_LIMIT)||files.size()+imports.size()>=50)throw new IOException("file_limit");String id=UUID.randomUUID().toString();File tmp=File.createTempFile("tasky-import-",".tmp",getCacheDir());imports.put(id,new ImportFile(tmp,name,mime,size));return obj("id",id);}
+            String id=p.getString("id");ImportFile item=imports.get(id);if(item==null)throw new IllegalArgumentException();
+            if(action.equals("append")){String encoded=p.getString("data");if(encoded.length()==0||encoded.length()>524288||p.getLong("offset")!=item.written)throw new IllegalArgumentException();byte[] bytes=android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP);if(bytes.length==0||item.written+bytes.length>item.size)throw new IOException("file_limit");try(FileOutputStream out=new FileOutputStream(item.local,true)){out.write(bytes);}item.written+=bytes.length;return obj("written",item.written);}
+            if(action.equals("finish")){if(item.size!=item.written||item.local.length()!=item.size)throw new IOException();imports.remove(id);files.put(id,new SelectedFile(null,item.local,item.name,item.mime,item.size));return obj("id",id).put("name",item.name).put("mime",item.mime).put("size",item.size);}
+            throw new IllegalArgumentException();
+        }
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state); captureTaskLink(getIntent()); notificationInboxRequested=getIntent()!=null&&"online.tasky.client.SHOW_DEVICE_NOTIFICATIONS".equals(getIntent().getAction()); vault = TokenVault.shared(this); updater = new AppUpdater(this);
         timerHistory = new TimerHistoryStore(this, vault);
-        File[] leftovers = getCacheDir().listFiles((dir,name)->name.startsWith("tasky-download-"));
+        File[] leftovers = getCacheDir().listFiles((dir,name)->name.startsWith("tasky-download-")||name.startsWith("tasky-import-"));
         if(leftovers!=null)for(File f:leftovers)f.delete();
         boolean dark=(getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         int bg=dark?Color.rgb(18,21,30):Color.rgb(244,246,250);
@@ -95,7 +112,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.taskyBack && window.taskyBack()",v->{if(!"true".equals(v))super.onBackPressed();});else super.onBackPressed();}
     private void resetSession(){
         synchronized(sessionLock){
-            session++;runOnUiThread(()->{if(revealDialog!=null)revealDialog.dismiss();if(pendingReveal!=null){reply(pendingReveal.requestId,false,"Подключение изменено");pendingReveal=null;}});for(Call call:activeCalls)call.cancel();files.clear();avatars.reset();profilePhotoJobs.clear();
+            session++;runOnUiThread(()->{if(revealDialog!=null)revealDialog.dismiss();if(pendingReveal!=null){reply(pendingReveal.requestId,false,"Подключение изменено");pendingReveal=null;}});for(Call call:activeCalls)call.cancel();releaseFiles();avatars.reset();profilePhotoJobs.clear();
             if(timerHistory!=null)timerHistory.deactivate();
             String oldPicker=pickerId,oldExport=exportId;int oldPickerRequest=pickerRequest,oldExportRequest=exportRequest;
             File oldFile=exportFile;pickerId=null;exportId=null;exportFile=null;
@@ -197,7 +214,7 @@ public final class MainActivity extends Activity {
             try{pool.execute(()->{
                 try{
                     JSONObject p=new JSONObject(payload);
-                    if(Arrays.asList("send","timerHistory","uiState","pick","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock").contains(command)){
+                    if(Arrays.asList("send","timerHistory","uiState","pick","importFile","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock").contains(command)){
                         synchronized(sessionLock){requireCurrent(scope,false);expectedProfile(command,p,scope);}
                     }
                     switch(command){
@@ -226,8 +243,9 @@ public final class MainActivity extends Activity {
                             break;
                         }
                         case "pick":pick(id,p,scope.epoch);break;
+                        case "importFile":replyForEpoch(id,true,importFile(p,scope),scope.epoch);break;
                         case "release":{
-                            synchronized(sessionLock){requireCurrent(scope,false);JSONArray ids=p.optJSONArray("ids");if(ids!=null)for(int i=0;i<ids.length();i++)files.remove(ids.getString(i));}
+                            synchronized(sessionLock){requireCurrent(scope,false);JSONArray ids=p.optJSONArray("ids");if(ids!=null)for(int i=0;i<ids.length();i++)releaseFile(ids.getString(i));}
                             replyForEpoch(id,true,obj("done",true),scope.epoch);break;
                         }
                         case "copy":{
@@ -418,7 +436,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(request==TOKEN_AUTH_REQUEST){TokenReveal reveal=pendingReveal;pendingReveal=null;if(reveal!=null){if(result==RESULT_OK)new android.os.Handler(android.os.Looper.getMainLooper()).post(()->showToken(reveal));else reply(reveal.requestId,true,obj("revealed",false));}return;}
         synchronized(sessionLock){
-        if(request==pickerRequest&&pickerId!=null){String id=pickerId;long epoch=pickerEpoch;pickerId=null;if(result!=RESULT_OK||data==null){reply(id,true,new JSONArray());return;}List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());pool.execute(()->{List<String> added=new ArrayList<>();try{if(uris.size()>10||epoch!=session||files.size()+uris.size()>50)throw new IOException();JSONArray out=new JSONArray();for(Uri u:uris){if(!"content".equals(u.getScheme()))throw new IOException();String name="file",mime=getContentResolver().getType(u);long size=-1;try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){if(c!=null&&c.moveToFirst()){if(!c.isNull(0))name=c.getString(0);if(!c.isNull(1))size=c.getLong(1);}}if(mime==null)mime="application/octet-stream";name=safeName(name);if(size>limit(mime))throw new IOException();String handle=UUID.randomUUID().toString();synchronized(sessionLock){if(epoch!=session)throw new IOException();files.put(handle,new SelectedFile(u,name,mime,size));}added.add(handle);out.put(obj("id",handle).put("name",name).put("mime",mime).put("size",size));}replyForEpoch(id,true,out,epoch);}catch(Exception e){for(String handle:added)files.remove(handle);reply(id,false,"Не удалось выбрать файлы: максимум 10; изображения до 15 МБ, остальные до 100 МБ");}});}
+        if(request==pickerRequest&&pickerId!=null){String id=pickerId;long epoch=pickerEpoch;pickerId=null;if(result!=RESULT_OK||data==null){reply(id,true,new JSONArray());return;}List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());pool.execute(()->{List<String> added=new ArrayList<>();try{if(uris.size()>10||epoch!=session||files.size()+uris.size()>50)throw new IOException();JSONArray out=new JSONArray();for(Uri u:uris){if(!"content".equals(u.getScheme()))throw new IOException();String name="file",mime=getContentResolver().getType(u);long size=-1;try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){if(c!=null&&c.moveToFirst()){if(!c.isNull(0))name=c.getString(0);if(!c.isNull(1))size=c.getLong(1);}}if(mime==null)mime="application/octet-stream";name=safeName(name);if(size>limit(mime))throw new IOException();String handle=UUID.randomUUID().toString();synchronized(sessionLock){if(epoch!=session||files.size()+imports.size()>=50)throw new IOException();files.put(handle,new SelectedFile(u,name,mime,size));}added.add(handle);out.put(obj("id",handle).put("name",name).put("mime",mime).put("size",size));}replyForEpoch(id,true,out,epoch);}catch(Exception e){for(String handle:added)files.remove(handle);reply(id,false,"Не удалось выбрать файлы: максимум 10; изображения до 15 МБ, остальные до 100 МБ");}});}
         if(request==exportRequest&&exportId!=null){String id=exportId;File tmp=exportFile;long epoch=exportEpoch;exportId=null;exportFile=null;if(result!=RESULT_OK||data==null||data.getData()==null||epoch!=session){tmp.delete();reply(id,true,obj("saved",false));return;}Uri dest=data.getData();pool.execute(()->{try(InputStream in=new FileInputStream(tmp);OutputStream out=getContentResolver().openOutputStream(dest,"w")){if(out==null)throw new IOException();copy(in,out,Long.MAX_VALUE,epoch);replyForEpoch(id,true,obj("saved",true),epoch);}catch(Exception e){reply(id,false,"Не удалось сохранить файл полностью");}finally{tmp.delete();}});}
     }}
     private static final class TokenReveal {
@@ -538,7 +556,7 @@ public final class MainActivity extends Activity {
     }
     private static String safeName(String name){String n=name.replaceAll("[\\\\/\\p{Cntrl}]","_").trim();if(n.isEmpty()||n.equals(".")||n.equals(".."))n="file";return n.length()>200?n.substring(0,200):n;}
     private static long limit(String mime){return Arrays.asList("image/jpeg","image/png","image/gif","image/webp").contains(mime.toLowerCase(Locale.ROOT))?IMAGE_LIMIT:FILE_LIMIT;}
-    private RequestBody fileBody(String handle,String requiredMime,long epoch){SelectedFile f=files.get(handle);if(f==null||requiredMime!=null&&!requiredMime.equals(f.mime))throw new IllegalArgumentException();long max=limit(f.mime);return new RequestBody(){@Override public MediaType contentType(){return MediaType.parse(f.mime);}@Override public long contentLength(){return f.size;}@Override public boolean isOneShot(){return true;}@Override public void writeTo(BufferedSink sink)throws IOException{try(InputStream in=getContentResolver().openInputStream(f.uri)){if(in==null)throw new IOException();byte[] b=new byte[65536];long sum=0;int n;while((n=in.read(b))!=-1){if(epoch!=session)throw new IOException();sum+=n;if(sum>max)throw new IOException("file_limit");sink.write(b,0,n);}if(f.size>=0&&sum!=f.size)throw new IOException();}}};}
+    private RequestBody fileBody(String handle,String requiredMime,long epoch){SelectedFile f=files.get(handle);if(f==null||requiredMime!=null&&!requiredMime.equals(f.mime))throw new IllegalArgumentException();long max=limit(f.mime);return new RequestBody(){@Override public MediaType contentType(){return MediaType.parse(f.mime);}@Override public long contentLength(){return f.size;}@Override public boolean isOneShot(){return true;}@Override public void writeTo(BufferedSink sink)throws IOException{try(InputStream in=f.local!=null?new FileInputStream(f.local):getContentResolver().openInputStream(f.uri)){if(in==null)throw new IOException();byte[] b=new byte[65536];long sum=0;int n;while((n=in.read(b))!=-1){if(epoch!=session)throw new IOException();sum+=n;if(sum>max)throw new IOException("file_limit");sink.write(b,0,n);}if(f.size>=0&&sum!=f.size)throw new IOException();}}};}
     private JSONObject send(JSONObject p,long epoch,String id,String loginToken)throws Exception{
         HttpUrl url=trusted(p.getString("url"));String method=p.getString("method");if(!Arrays.asList("GET","POST","PUT","PATCH","DELETE").contains(method))throw new IllegalArgumentException();String token;synchronized(sessionLock){if(epoch!=session)throw new IOException();token=loginToken==null?vault.get():loginToken;}if(token.isEmpty())throw new IllegalArgumentException();RequestBody body=null;JSONObject b=p.optJSONObject("body");
         if(b!=null){String type=b.getString("type");if(type.equals("multipart/form-data")){MultipartBody.Builder mb=new MultipartBody.Builder().setType(MultipartBody.FORM);JSONArray fields=b.getJSONArray("fields");if(fields.length()>12)throw new IllegalArgumentException();for(int i=0;i<fields.length();i++){JSONObject f=fields.getJSONObject(i);String name=f.getString("name");if(f.has("fileId")){if(!name.equals("file")&&!name.equals("files[]"))throw new IllegalArgumentException();String handle=f.getString("fileId");SelectedFile selected=files.get(handle);if(selected==null)throw new IllegalArgumentException();mb.addFormDataPart(name,selected.name,fileBody(handle,null,epoch));}else{if(!name.equals("text")&&!name.equals("reply_id"))throw new IllegalArgumentException();mb.addFormDataPart(name,f.getString("value"));}}body=mb.build();}else if(type.equals("image/jpeg")||type.equals("image/png")){body=fileBody(b.getString("fileId"),type,epoch);}else if(type.equals("application/json")){byte[] json=b.getString("text").getBytes(StandardCharsets.UTF_8);body=new RequestBody(){@Override public MediaType contentType(){return MediaType.parse("application/json");}@Override public long contentLength(){return json.length;}@Override public boolean isOneShot(){return true;}@Override public void writeTo(BufferedSink sink)throws IOException{sink.write(json);}};}else throw new IllegalArgumentException();}
