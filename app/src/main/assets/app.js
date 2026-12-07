@@ -909,13 +909,13 @@ function imageTile(task,file,url,title){
     const epoch=session,eligible=!!file||!!url&&url.startsWith('https://'),automatic=eligible&&preferences.autoImagePreviews!==false,wrapper=h('span',{class:'inline-image'},tile);
     let loading=false,loaded=false,gestures=null;
     const reset=b('Сбросить масштаб',()=>gestures?.reset(),'quiet inline-zoom-reset',{'aria-label':'Сбросить масштаб превью '+name});reset.hidden=true;
-    const loadPreview=async()=>{if(loading||loaded||epoch!==session||!tile.isConnected)return;loading=true;loadButton.disabled=true;replace(preview,ico('image'),h('span',{text:'Загрузка превью…'}));
+    const loadPreview=async()=>{if(loading||loaded||epoch!==session||!tile.isConnected)return;loading=true;loadButton.disabled=true;delete loadButton.dataset.previewFailed;replace(preview,ico('image'),h('span',{text:'Загрузка превью…'}));
         try{const src=await resolvedPreview(task,file,url,true);
             if(epoch!==session||!tile.isConnected)return;
             const image=h('img',{src,alt:name,decoding:'async',draggable:'false'});
             const prepare=()=>{if(epoch!==session||!tile.isConnected||!image.naturalWidth||gestures)return;preview.style.aspectRatio=image.naturalWidth+' / '+image.naturalHeight;preview.classList.add('inline-preview-zoom');gestures=imageGestures(preview,image,null,null,{inline:true,onZoom:scale=>{reset.hidden=scale<=1.001;}});trackInlineGesture(preview,gestures);};
             image.addEventListener('load',prepare,{once:true});loaded=true;replace(preview,image);if(image.complete)prepare();loadButton.hidden=true;
-        }catch(e){if(epoch===session&&tile.isConnected){replace(preview,ico('image'),h('span',{text:'Превью недоступно · открыть',title:errText(e)}));loadButton.hidden=false;loadButton.textContent='Повторить превью';}}
+        }catch(e){if(epoch===session&&tile.isConnected){replace(preview,ico('image'),h('span',{text:'Превью недоступно: '+errText(e),title:errText(e)}));loadButton.hidden=false;loadButton.textContent='Повторить превью';loadButton.dataset.previewFailed='true';}}
         finally{loading=false;loadButton.disabled=false;}
     };
     const loadButton=b('Загрузить превью',()=>loadPreview(),'quiet image-preview-load',{'aria-label':'Загрузить превью '+name});loadButton.hidden=automatic||!eligible;wrapper.append(loadButton,reset);
@@ -2609,8 +2609,19 @@ async function receiveNotificationInbox(){
 window.taskyNotificationAvailable=receiveNotificationInbox;
 async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
 async function desktopSettings(){
-    try{const state=await native('desktopSettings',{action:'read'});const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable}),auto=h('input',{type:'checkbox',checked:state.autoStart}),fakeIp=h('input',{type:'checkbox',checked:state.mihomoFakeIp===true});modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),h('label',{class:'choice'},fakeIp,'Совместимость с Mihomo / TUN (Fake-IP)'),p('Включайте только для доверенного локального VPN с DNS Fake-IP 198.18.0.0/16. Обычные внутренние адреса остаются запрещены.','muted'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked,mihomoFakeIp:fakeIp.checked});closeModal();if(fakeIp.checked!==(state.mihomoFakeIp===true)){previewCache.clear();mediaObserver?.disconnect();V.reset();V.refresh();for(const view of allViews())if(view.route.name==='task')invalidateView(view);draw();}toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full')));}catch(e){toast(errText(e));}
+    try{
+        const state=await native('desktopSettings',{action:'read'});
+        const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable}),auto=h('input',{type:'checkbox',checked:state.autoStart});
+        const updates=h('input',{type:'checkbox',checked:state.autoCheckUpdates!==false}),download=h('input',{type:'checkbox',checked:state.autoDownloadUpdates===true});
+        const status=div('stack');
+        const diagnose=b('Проверить сеть',async()=>{diagnose.disabled=true;replace(status,busyBox());try{const d=await native('networkDiagnostics');replace(status,info('Подключение: '+(d.online?'доступно':'нет сети')+' · '+(d.proxy==='system'?'системный прокси':'прямое соединение')),d.apiStatus!=null?p('Tasky API: HTTP '+d.apiStatus,'muted'):null,d.lastError?div('error',d.lastError):null);}catch(e){replace(status,div('error',errText(e)));}finally{diagnose.disabled=false;}},'secondary full');
+        modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,
+            H('Обновления',3),h('label',{class:'choice'},updates,'Автоматически проверять обновления'),h('label',{class:'choice'},download,'Автоматически скачивать обновления'),p('Установка — только после подтверждения. Для DEB используется пакетный менеджер.','muted'),state.updateProgress!=null?info('Загрузка обновления: '+state.updateProgress+'%'):null,
+            H('Сеть',3),p('Используются системные настройки сети.','muted'),diagnose,b('Повторить загрузку изображений',async()=>{try{await native('retryNetwork');toast('Повторяем загрузку');}catch(e){toast(errText(e));}},'secondary full'),status,
+            b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked,autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full')));
+    }catch(e){toast(errText(e));}
 }
+function retryMediaAfterNetwork(){V.reset();V.refresh();refreshBackoffUntil=0;if(preferences.autoImagePreviews!==false)for(const button of document.querySelectorAll('[data-preview-failed]'))button.click();void refreshCurrent();}
 function moreScreen(host) {
     const menu = (title, description, action, icon = 'more') => b([
         div('menu-icon', ico(icon)), div('grow', h('strong', {text:title}), p(description, 'muted')), ico('chevron')
@@ -2630,7 +2641,7 @@ function moreScreen(host) {
         !can('tasks:read') && can('tasks:write') ? menu('Создать задачу', 'Ключ разрешает создание без чтения', () => taskForm(), 'plus') : null,
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
-        desktop?menu('Настройки ПК','Системный трей, автозапуск и сеть',desktopSettings):null,
+        desktop?menu('Настройки ПК','Трей, автозапуск, сеть и обновления',desktopSettings):null,
         menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
@@ -2639,7 +2650,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.2 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.3 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}
@@ -2688,6 +2699,6 @@ async function reportFilter(r){
     form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
-if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='invalidated')window.taskySessionInvalidated(value);});
+if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='updateProgress'){if(value===0||value===25||value===50||value===75||value===100)toast('Загрузка обновления: '+value+'%');}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
 boot();
 })();

@@ -9,38 +9,27 @@ const ev=(id,date,owner_id=11,task_id=99,type='task_comment_created',data={text:
 test('notification baseline, ties, active/archive dedupe, enrichment and acknowledge',async()=>{const old=ev('a','2026-12-05 10:00:00'),tie=ev('b','2026-12-05 10:00:00'),next=ev('c','2026-12-05 10:00:01',22,99,'task_comment_created',{comment_id:'66f1c0a2b3e4d5f6a7b8c9d0'});let phase=0;const get=async(op,args)=>{if(op==='listUsers')return {users:[{id:11,name:'One'},{id:22,name:'Two'}]};if(op==='listComments')return {comments:[{id:'66f1c0a2b3e4d5f6a7b8c9d0',text:'full comment'}]};assert.equal(op,'listNotifications');assert.equal(args.query.limit,50);return {events:phase===0?[old]:args.query.category==='active'?[next,tie,old]:[tie,old],linked:{tasks:[{id:99,title:'Task name'}]}};};const feed={};let scan=await F.scanFeed(get,feed);assert.equal(scan.fresh.length,0);F.mergeFeed(feed,scan,[]);phase=1;scan=await F.scanFeed(get,feed);assert.equal(scan.fresh.length,2);const data=await F.enrichFeed(get,identity(1,11),scan,P.settings({enabled:true}));assert.equal(data[1].comment,'full comment');assert.equal(data[1].actor,'Two');assert.equal(data[0].task,'Task name');assert.equal(F.mergeFeed(feed,scan,data),2);assert.equal(F.mergeFeed(feed,scan,data),0);assert.match(P.groupSummary(feed.pending),/full comment/);scan=await F.scanFeed(get,feed);assert.equal(scan.fresh.length,0);P.acknowledge(feed,1);assert.equal(feed.pending.length,1);assert.equal(feed.pending[0].id,'c');P.acknowledge(feed,2);assert.equal(feed.pending.length,0);});
 test('image size and version policy',()=>{const {iconPng}=require('../desktop/icon.cjs');assert.deepEqual(N.boundedImage(iconPng(32)),{w:32,h:32});assert.throws(()=>N.boundedImage(Buffer.from('<svg></svg>')));const huge=iconPng(32);huge.writeUInt32BE(50000,16);assert.throws(()=>N.boundedImage(huge));assert.equal(P.newer('v0.6.1','0.6.0'),true);assert.equal(P.newer('v0.6.0','0.6.0'),false);assert.equal(P.newer('v0.7.0-beta.1','0.6.0'),false);});
 
-test('trusted Tasky media uses its own proxy-aware path; external private DNS and credential redirects remain blocked',async()=>{
-    const requests=[];let dnsCalls=0;
-    const taskyRequest=async(url,headers)=>{requests.push({url:url.href,headers});return requests.length===1?{status:302,headers:{get:k=>k==='location'?'https://media.tasky.online/test.png':null},body:null}:{status:200,headers:{get:()=>null},body:null};};
-    const resolveExternal=async()=>{dnsCalls++;return [{address:'198.18.1.2',family:4}];};
-    await N.publicResponse('https://api.tasky.online/v2/tasks/5513/files/9033',{firstAuthenticated:true,headers:{'X-Api-Key':'fixture-token'},taskyRequest,resolveExternal});
-    assert.equal(dnsCalls,0);assert.equal(requests[0].headers['X-Api-Key'],'fixture-token');assert.equal(requests[1].headers['X-Api-Key'],undefined);
-    await assert.rejects(N.publicResponse('https://untrusted.example.test/test.png',{resolveExternal,taskyRequest}),/Private network address rejected/);
-    assert.equal(dnsCalls,1);
-    await assert.rejects(N.publicResponse('https://media.tasky.online.evil.test/test.png',{onlyTasky:true,resolveExternal,taskyRequest}),/External preview requires user action/);
-    await assert.rejects(N.publicResponse('https://media.tasky.online/a.png',{onlyTasky:true,taskyRequest:async()=>({status:302,headers:{get:()=> 'https://external.example.test/p.png'},body:null}),resolveExternal}),/External preview requires user action/);
+test('unified transport: credentials only on canonical first hop, server-provided media uses OS route',async()=>{
+    const calls=[];let guards=0;
+    const request=async(url,headers)=>{calls.push({url:url.href,headers});return calls.length===1?{status:302,headers:{get:k=>k==='location'?'https://cdn.example.test/p.png':null},body:null}:{status:200,headers:{get:()=>null},body:null};};
+    await N.publicResponse('https://api.tasky.online/v2/tasks/5513/files/9033',{firstAuthenticated:true,headers:{'X-Api-Key':'fixture-token'},request,guard:async()=>{guards++;}});
+    assert.equal(guards,0);assert.equal(calls[0].headers['X-Api-Key'],'fixture-token');assert.equal(calls[1].headers['X-Api-Key'],undefined);
+    await assert.rejects(N.publicResponse('https://cdn.example.test/p.png',{onlyTasky:true,request}),/External preview requires user action/);
+    await assert.rejects(N.publicResponse('https://cdn.example.test/p.png',{trustedSource:true,request:async()=>({status:302,headers:{get:()=> 'https://127.0.0.1/p.png'},body:null})}),/Private host rejected/);
     assert.throws(()=>N.mediaHeaders(new URL('https://media.tasky.online/a.png'),0,true,{'X-Api-Key':'fixture-token'}),/Invalid authenticated/);
 });
-
-
-test('Mihomo Fake-IP is explicit, DNS-only, pinned and never allows ordinary private networks',async()=>{
-    const calls=[];
-    const externalRequest=async(url,headers,signal,address)=>{calls.push({url:url.href,headers,address});return {status:200,headers:{get:()=>null},body:null};};
-    const resolveExternal=async()=>[{address:'198.18.12.34',family:4}];
-    const options={resolveExternal,externalRequest};
-    await assert.rejects(N.publicResponse('https://cdn.example.test/p.png',options),/Private network address rejected/);
-    await N.publicResponse('https://cdn.example.test/p.png',{...options,allowFakeIp:true});
-    assert.equal(calls[0].address,'198.18.12.34');assert.equal(calls[0].headers['X-Api-Key'],undefined);
-    for(const ip of ['127.0.0.1','10.1.1.1','192.168.0.1','169.254.169.254','198.19.1.2','100.64.0.1']){
-        assert.equal(P.mediaIPv4(ip,true),false);
-        await assert.rejects(N.publicResponse('https://cdn.example.test/p.png',{...options,allowFakeIp:true,resolveExternal:async()=>[{address:ip,family:4}]}),/Private network address rejected/);
-    }
-    await assert.rejects(N.publicResponse('https://198.18.12.34/p.png',{...options,allowFakeIp:true}),/Private host rejected/);
-    await assert.rejects(N.publicResponse('https://host.local/p.png',{...options,allowFakeIp:true}),/Private host rejected/);
-    // Tasky attachment redirects must not leak the API token, even in TUN mode.
-    const taskyRequest=async(url,headers)=>{assert.equal(headers['X-Api-Key'],'fixture-token');return {status:302,headers:{get:()=> 'https://cdn.example.test/p.png'},body:null};};
-    await N.publicResponse('https://api.tasky.online/v2/tasks/5513/files/9033',{...options,allowFakeIp:true,firstAuthenticated:true,headers:{'X-Api-Key':'fixture-token'},taskyRequest});
-    assert.equal(calls.at(-1).headers['X-Api-Key'],undefined);
-    // An attacker cannot move the request to a real private IP through a redirect.
-    await assert.rejects(N.publicResponse('https://cdn.example.test/p.png',{...options,allowFakeIp:true,externalRequest:async()=>({status:302,headers:{get:()=> 'https://127.0.0.1/p.png'},body:null})}),/Private host rejected/);
+test('direct DNS accepts routed synthetic and global IPv6 addresses without manual settings, proxies resolve remotely',async()=>{
+    const url=new URL('https://cdn.example.test/p.png');const resolveProxy=async()=> 'DIRECT';
+    for(const address of ['198.18.12.34','198.19.1.2','2606:4700::1111','8.8.8.8'])await N.guardExternal(url,{resolveProxy,resolveHost:async()=>({endpoints:[{address}]})});
+    for(const address of ['127.0.0.1','10.1.1.1','192.168.0.1','169.254.169.254','100.64.0.1','::1','fe80::1','fd00::1'])await assert.rejects(N.guardExternal(url,{resolveProxy,resolveHost:async()=>({endpoints:[{address}]})}),/Проверьте настройки сети/);
+    await N.guardExternal(url,{resolveProxy:async()=> 'PROXY 127.0.0.1:7890',resolveHost:async()=>{throw Error('must not resolve locally');}});
+    assert.throws(()=>P.publicUrl('https://198.18.12.34/p.png'));assert.throws(()=>P.publicUrl('https://[::1]/p.png'));assert.doesNotThrow(()=>P.publicUrl('https://[2606:4700::1111]/p.png'));
+});
+test('desktop updates validate release asset, size, digest and redirect hosts',async()=>{
+    const U=require('../desktop/updater.cjs'),{Readable}=require('node:stream');const bytes=Buffer.from('fixture installer'),digest=crypto.createHash('sha256').update(bytes).digest('hex'),tag='v0.7.0',name='mwTaskyAndroid-Windows-x64.exe',url='https://github.com/mwar-ru/mwTaskyAndroid/releases/download/'+tag+'/'+name;
+    const data={tag_name:tag,draft:false,prerelease:false,assets:[{name,state:'uploaded',size:bytes.length,digest:'sha256:'+digest,browser_download_url:url}]};
+    const info=U.releaseInfo(data,'0.6.3','win32',false);assert.equal(info.newer,true);assert.equal(info.asset.digest,digest);assert.equal(U.releaseInfo({...data,assets:[{...data.assets[0],digest:null}]},'0.6.3','win32',false).asset,null);assert.throws(()=>U.releaseInfo({...data,prerelease:true},'0.6.3','win32',false));assert.throws(()=>U.releaseUrl('https://evil.example.test/a.exe'));
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-update-'));try{const request=async()=>({status:200,headers:{get:()=>null},body:Readable.from([bytes])});const file=await U.download(info.asset,dir,{request});assert.equal(await U.verify(file,info.asset),true);fs.writeFileSync(file,Buffer.alloc(bytes.length));await assert.rejects(U.verify(file,info.asset),/SHA-256/);await assert.rejects(U.download(info.asset,dir,{request:async()=>({status:200,headers:{get:()=>null},body:Readable.from([Buffer.alloc(bytes.length)])})}),/SHA-256/);await assert.rejects(U.download(info.asset,dir,{request:async()=>({status:302,headers:{get:()=> 'https://evil.example.test/a.exe'},body:null})}),/release host/);
+    const image=path.join(dir,'test.AppImage');fs.writeFileSync(image,'old',{mode:0o700});fs.writeFileSync(file,bytes);await U.replaceAppImage(image,file,info.asset);assert.deepEqual(fs.readFileSync(image),bytes);
+    }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

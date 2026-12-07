@@ -13,12 +13,13 @@ function apiUrl(raw){const url=httpsUrl(raw);if(url.origin!=='https://api.tasky.
 function operationFor(operations,p){const op=operations[p?.operation];if(!op||op.method!==p.method)throw Error('Unknown API operation');const u=apiUrl(p.url);const re='^/v2'+op.path.replace(/[.*+?^$()|[\]\\]/g,'\\$&').replace(/\{[a-z_]+\}/g,'[^/]+')+'$';if(!new RegExp(re).test(u.pathname))throw Error('API operation path mismatch');if(!!p.download!==(p.operation==='downloadTaskFile'))throw Error('Invalid download operation');return u;}
 const blocked=new net.BlockList();for(const [address,bits] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',3]])blocked.addSubnet(address,bits,'ipv4');
 const publicIPv4=ip=>net.isIP(ip)===4&&!blocked.check(ip,'ipv4');
-// Mihomo's default IPv4 Fake-IP range is a synthetic routing space, not LAN.
-// It remains forbidden unless the user explicitly opts into TUN compatibility.
-const fakeRange=new net.BlockList();fakeRange.addSubnet('198.18.0.0',16,'ipv4');
-const fakeIPv4=ip=>net.isIP(ip)===4&&fakeRange.check(ip,'ipv4');
-const mediaIPv4=(ip,allowFakeIp=false)=>publicIPv4(ip)||allowFakeIp===true&&fakeIPv4(ip);
-function publicUrl(raw){const url=httpsUrl(raw);const host=url.hostname.toLowerCase().replace(/\.$/,'');if(host==='localhost'||['.localhost','.local','.lan','.internal','.home','.home.arpa'].some(s=>host.endsWith(s))||!host.includes('.')||net.isIP(host)&&!publicIPv4(host))throw Error('Private host rejected');return url;}
+// Allow routed synthetic DNS answers for hostname requests, not IP literals.
+const routedRange=new net.BlockList();routedRange.addSubnet('198.18.0.0',15,'ipv4');
+const ipv6Global=new net.BlockList();ipv6Global.addSubnet('2000::',3,'ipv6');
+const ipv6Documentation=new net.BlockList();ipv6Documentation.addSubnet('2001:db8::',32,'ipv6');
+function publicIP(ip){return net.isIP(ip)===4?publicIPv4(ip):net.isIP(ip)===6&&ipv6Global.check(ip,'ipv6')&&!ipv6Documentation.check(ip,'ipv6');}
+const routedIP=ip=>publicIP(ip)||net.isIP(ip)===4&&routedRange.check(ip,'ipv4');
+function publicUrl(raw){const url=httpsUrl(raw);const host=url.hostname.toLowerCase().replace(/\.$/,'').replace(/^\[|\]$/g,'');const ip=net.isIP(host);if(ip?!publicIP(host):host==='localhost'||['.localhost','.local','.lan','.internal','.home','.home.arpa'].some(s=>host.endsWith(s))||!host.includes('.'))throw Error('Private host rejected');return url;}
 function taskyHost(url){return url.hostname==='tasky.online'||url.hostname.endsWith('.tasky.online');}
 function taskLink(raw){try{const u=httpsUrl(raw);return /^([a-z0-9-]+\.)+tasky\.online$/i.test(u.hostname)&&/^\/tasks\/[1-9]\d*\/?$/.test(u.pathname)&&!u.search?u.href:null;}catch{return null;}}
 function safeName(raw){let n=String(raw||'tasky-file').replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g,'_').trim().replace(/[. ]+$/g,'').slice(0,180);if(!n||/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(n))n='tasky-'+n;return n;}
@@ -31,4 +32,4 @@ function trimPending(feed){feed.pending=feed.pending||[];while(feed.pending.leng
 function acknowledge(feed,through){feed.pending=(feed.pending||[]).filter(e=>e.seq>through);if((feed.overflowThrough||0)<=through){feed.overflow=0;feed.overflowThrough=0;}return feed;}
 function semver(tag){const m=/^v?(\d+)\.(\d+)\.(\d+)$/.exec(tag||'');return m?m.slice(1).map(Number):null;}
 function newer(a,b){const x=semver(a),y=semver(b);if(!x||!y)return false;for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}return false;}
-module.exports={BASE,TYPES,LIMIT,pos,clip,sameIdentity,validMe,token,httpsUrl,apiUrl,operationFor,publicIPv4,fakeIPv4,mediaIPv4,publicUrl,taskyHost,taskLink,safeName,settings,category,comment,commentId,groupSummary,trimPending,acknowledge,newer};
+module.exports={BASE,TYPES,LIMIT,pos,clip,sameIdentity,validMe,token,httpsUrl,apiUrl,operationFor,publicIPv4,publicIP,routedIP,publicUrl,taskyHost,taskLink,safeName,settings,category,comment,commentId,groupSummary,trimPending,acknowledge,newer};

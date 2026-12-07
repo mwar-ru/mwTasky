@@ -57,9 +57,18 @@ const deadline=Date.now()+45000;
  await wait('!!document.querySelector(".desktop-session .task-row")');console.log('Login and task list loaded');assert.equal(await js('document.documentElement.classList.contains("tasky-desktop")'),true);assert.equal(await js('document.querySelector(".bottom-nav").getBoundingClientRect().left'),0);
  const summary=await js('window.TaskyDesktop.request("profiles",{action:"list"})');assert.ok(summary.ok);assert.equal(summary.value.profiles[0].userName,'CI User');assert.equal(Object.hasOwn(summary.value.profiles[0],'token'),false);assert.equal(fs.readFileSync(path.join(dir,'connections.enc')).includes(Buffer.from('fixture-desktop-token')),false);
  const scope=await js('window.TaskyDesktop.request("uiState",{action:"read",expectedProfileId:"different"})');assert.equal(scope.ok,false);
- const mediaSettings=await js('window.TaskyDesktop.request("desktopSettings",{action:"read"})');assert.equal(mediaSettings.ok,true);assert.equal(mediaSettings.value.mihomoFakeIp,false);
- const fakeEnabled=await js('window.TaskyDesktop.request("desktopSettings",{action:"write",mihomoFakeIp:true})');assert.equal(fakeEnabled.ok,true);assert.equal(fakeEnabled.value.mihomoFakeIp,true);
- const fakeDisabled=await js('window.TaskyDesktop.request("desktopSettings",{action:"write",mihomoFakeIp:false})');assert.equal(fakeDisabled.ok,true);assert.equal(fakeDisabled.value.mihomoFakeIp,false);
+ const desktopSettings=await js('window.TaskyDesktop.request("desktopSettings",{action:"read"})');assert.equal(desktopSettings.ok,true);assert.equal(desktopSettings.value.autoCheckUpdates,true);assert.equal(desktopSettings.value.autoDownloadUpdates,false);
+ const enabled=await js('window.TaskyDesktop.request("desktopSettings",{action:"write",autoDownloadUpdates:true})');assert.equal(enabled.ok,true);assert.equal(enabled.value.autoDownloadUpdates,true);
+ const diag=await js('window.TaskyDesktop.request("networkDiagnostics",{})');assert.equal(diag.ok,true);assert.equal(diag.value.apiStatus,200);
+ // Exercise the real Chromium request bridge in CI using a loopback-only fixture.
+ const http=require('node:http'),N=require('../desktop/network.cjs');
+ const server=http.createServer(async(req,res)=>{if(req.url==='/redirect'){res.writeHead(302,{Location:'/target'});res.end();return;}const bytes=await N.readLimited(req,1024*1024);res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({method:req.method,body:bytes.toString(),contentType:req.headers['content-type'],token:req.headers['x-api-key']}));});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{const base='http://127.0.0.1:'+server.address().port;
+    const form=new FormData();form.append('text','test upload');form.append('file',new Blob(['sample bytes'],{type:'text/plain'}),'sample.txt');
+    const post=await N.chromiumRequest(new URL(base+'/upload'),{'X-Api-Key':'fixture-token'},undefined,{method:'POST',body:form});const data=JSON.parse((await N.readLimited(post.body,1024*1024)).toString());assert.equal(data.method,'POST');assert.match(data.contentType,/multipart\/form-data; boundary=/);assert.match(data.body,/sample bytes/);assert.equal(data.token,'fixture-token');
+    const redirect=await N.chromiumRequest(new URL(base+'/redirect'));assert.equal(redirect.status,302);assert.equal(new URL(redirect.headers.get('location'),base).pathname,'/target');
+ }finally{server.closeAllConnections();server.close();}
  async function narrowWidths(label){
     for(const width of [320,400,580,720,980,1380]){
         win.setContentSize(width,760);await delay(400);
