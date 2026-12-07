@@ -12,6 +12,8 @@ import okhttp3.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -33,7 +35,21 @@ final class DeviceNotifications {
         JSONArray old=input.optJSONArray("types"),types=new JSONArray();
         for(String t:TYPES){boolean selected=old==null; if(old!=null)for(int i=0;i<old.length();i++)if(t.equals(old.optString(i)))selected=true;if(selected)types.put(t);}
         return out.put("enabled",input.optBoolean("enabled",false)).put("fast",input.optBoolean("fast",false))
-            .put("seconds",Math.max(30,Math.min(3600,input.optInt("seconds",900)))).put("types",types);
+            .put("seconds",Math.max(30,Math.min(3600,input.optInt("seconds",900)))).put("types",types).put("schedule",schedule(input.optJSONObject("schedule")));
+    }
+    private static int bounded(JSONObject input,String name,int min,int max,int fallback){int n=input.optInt(name,fallback);return n>=min&&n<=max?n:fallback;}
+    private static JSONObject schedule(JSONObject input)throws JSONException{
+        if(input==null)input=new JSONObject();String mode=input.optString("mode","always");if(!Arrays.asList("always","week","cycle").contains(mode))mode="always";
+        JSONArray old=input.optJSONArray("days"),days=new JSONArray();for(int n=1;n<=7;n++){boolean selected=old==null&&n<=5;if(old!=null)for(int i=0;i<old.length();i++)if(old.optInt(i)==n)selected=true;if(selected)days.put(n);}
+        LocalDate anchor;try{anchor=LocalDate.parse(input.optString("anchor"));if(anchor.getYear()<1||anchor.getYear()>9999)throw new IllegalArgumentException();}catch(Exception e){anchor=LocalDate.now();}
+        return new JSONObject().put("mode",mode).put("start",bounded(input,"start",0,1439,480)).put("end",bounded(input,"end",0,1439,900)).put("days",days).put("work",bounded(input,"work",1,365,2)).put("rest",bounded(input,"rest",1,365,2)).put("anchor",anchor.toString());
+    }
+    private static boolean allowed(JSONObject cfg)throws JSONException{
+        JSONObject s=cfg.getJSONObject("schedule");int mask=0;JSONArray days=s.getJSONArray("days");for(int i=0;i<days.length();i++)mask|=1<<(days.getInt(i)-1);
+        return NotificationSchedule.allowed(s.getString("mode"),s.getInt("start"),s.getInt("end"),mask,s.getInt("work"),s.getInt("rest"),LocalDate.parse(s.getString("anchor")),LocalDateTime.now());
+    }
+    private static boolean unannounced(JSONObject data){
+        long through=data.optLong("alertedSequence",data.optLong("sequence"));if(data.optLong("overflowThrough")>through)return true;JSONArray events=data.optJSONArray("pending");if(events!=null)for(int i=0;i<events.length();i++){JSONObject e=events.optJSONObject(i);if(e!=null&&e.optLong("seq")>through)return true;}return false;
     }
     private static String active(Context c)throws Exception{return TokenVault.shared(c).activeId();}
     private static JSONObject state(Context c,String id)throws Exception{return TokenVault.shared(c).extra(id,"deviceFeed");}
@@ -166,7 +182,7 @@ final class DeviceNotifications {
             synchronized(LOCK){
                 if(!id.equals(active(c))||!permitted(c))return;JSONObject latest=state(c,id);if(latest.optLong("configVersion")!=version||!settings(latest).optBoolean("enabled"))return;
                 JSONArray pending=latest.optJSONArray("pending");if(pending==null)pending=new JSONArray();Set<String> pendingIds=new HashSet<>();for(int i=0;i<pending.length();i++)pendingIds.add(pending.getJSONObject(i).optString("id"));
-                long seq=latest.optLong("sequence");int added=0;
+                long seq=latest.optLong("sequence");if(!latest.has("alertedSequence"))latest.put("alertedSequence",seq);int added=0;
                 for(JSONObject e:selected){String eid=e.optString("id");if(!pendingIds.add(eid))continue;long tid=e.optLong("task_id"),actor=e.optLong("owner_id");String text=comment(e);if(text.isEmpty()&&comments.containsKey(tid))text=comments.get(tid).getOrDefault(commentId(e),"");
                     JSONObject item=new JSONObject().put("id",eid).put("seq",++seq).put("date",e.optString("date")).put("type",limit(e.optString("type"),100)).put("title",limit(title(e),300))
                         .put("task_id",tid).put("task",feed.taskNames.getOrDefault(tid,tid>0?"Задача #"+tid:"Другие события")).put("actor",people.getOrDefault(actor,actor>0?"Сотрудник #"+actor:"Tasky")).put("comment",text);
@@ -177,7 +193,7 @@ final class DeviceNotifications {
                 while(pending.length()>200||pending.toString().getBytes(StandardCharsets.UTF_8).length>145*1024){JSONObject removed=pending.getJSONObject(0);overflowThrough=removed.optLong("seq");pending.remove(0);overflow++;}
                 latest.put("sequence",seq).put("pending",pending).put("overflow",overflow).put("overflowThrough",overflowThrough).put("baseline",true).put("watermark",feed.watermark).put("atWatermark",new JSONArray(feed.atWatermark));
                 latest.put("lastPoll",new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.ROOT).format(new Date()));latest.remove("error");
-                save(c,id,latest);if(added>0)publish(c,id,latest,true);
+                save(c,id,latest);if(unannounced(latest)&&allowed(settings(latest)))publish(c,id,latest,true);
             }
         }catch(Exception error){try{synchronized(LOCK){if(id!=null&&id.equals(active(c))){JSONObject data=state(c,id);if(data.optLong("configVersion")==version){String message=error instanceof IOException?error.getMessage():"Не удалось обновить ленту";data.put("error",limit(message==null?"Не удалось обновить ленту":message,200));save(c,id,data);}}}}catch(Exception ignored){}}
         finally{POLLING.set(false);}
@@ -194,7 +210,7 @@ final class DeviceNotifications {
         }if(overflow>0)out.append("\n\nЕщё ").append(overflow).append(" более ранних событий — в ленте Tasky.");return out.toString();
     }
     private static void publish(Context c,String id,JSONObject data,boolean alert){
-        JSONArray pending=data.optJSONArray("pending");if(pending==null)pending=new JSONArray();int overflow=data.optInt("overflow"),count=pending.length()+overflow;if(count==0||!permitted(c)||!enabled(c))return;try{if(!id.equals(active(c)))return;}catch(Exception e){return;}
+        JSONArray pending=data.optJSONArray("pending");if(pending==null)pending=new JSONArray();int overflow=data.optInt("overflow"),count=pending.length()+overflow;if(count==0||!permitted(c)||!enabled(c))return;try{if(!id.equals(active(c))||!allowed(settings(data)))return;}catch(Exception e){return;}
         long seq=data.optLong("sequence");Intent open=new Intent(c,MainActivity.class).setAction("online.tasky.client.SHOW_DEVICE_NOTIFICATIONS").addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap=PendingIntent.getActivity(c,NOTICE_ID,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Intent dismiss=new Intent(c,FeedDismissReceiver.class).setData(Uri.parse("tasky-dismiss://local/"+id+"/"+seq)).putExtra("profile",id).putExtra("through",seq);
@@ -203,8 +219,9 @@ final class DeviceNotifications {
             .setContentText(pending.length()==0?"Откройте ленту Tasky":pending.optJSONObject(pending.length()-1).optString("task")).setStyle(new Notification.BigTextStyle().bigText(limit(summary,3500))).setContentIntent(tap).setDeleteIntent(del)
             .setAutoCancel(false).setOnlyAlertOnce(!alert).setNumber(count).setVisibility(Notification.VISIBILITY_PRIVATE);
         c.getSystemService(NotificationManager.class).notify(NOTICE_ID,b.build());
+        if(alert)try{data.put("alertedSequence",seq);save(c,id,data);}catch(Exception ignored){}
     }
     static Notification serviceNotification(Context c){channels(c);Intent open=new Intent(c,MainActivity.class);PendingIntent tap=PendingIntent.getActivity(c,SERVICE_ID,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Builder(c,SERVICE_CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("Tasky: фоновая проверка").setContentText("Интервал "+seconds(c)+" сек. · Настройки в приложении").setOngoing(true).setContentIntent(tap).setVisibility(Notification.VISIBILITY_PRIVATE).build();}
-    static void dismiss(Context context,String id,long through){Context c=context.getApplicationContext();try{synchronized(LOCK){JSONObject data=state(c,id);JSONArray previous=data.optJSONArray("pending"),next=new JSONArray();if(previous!=null)for(int i=0;i<previous.length();i++){JSONObject e=previous.getJSONObject(i);if(e.optLong("seq")>through)next.put(e);}data.put("pending",next);if(data.optLong("overflowThrough")<=through){data.put("overflow",0);data.put("overflowThrough",0);}save(c,id,data);if(id.equals(active(c))&&enabled(c)){if(next.length()>0||data.optInt("overflow")>0)publish(c,id,data,false);else c.getSystemService(NotificationManager.class).cancel(NOTICE_ID);}}}catch(Exception ignored){}}
+    static void dismiss(Context context,String id,long through){Context c=context.getApplicationContext();try{synchronized(LOCK){JSONObject data=state(c,id);JSONArray previous=data.optJSONArray("pending"),next=new JSONArray();if(previous!=null)for(int i=0;i<previous.length();i++){JSONObject e=previous.getJSONObject(i);if(e.optLong("seq")>through)next.put(e);}data.put("pending",next);if(data.optLong("overflowThrough")<=through){data.put("overflow",0);data.put("overflowThrough",0);}save(c,id,data);if(id.equals(active(c))&&enabled(c)){if(next.length()>0||data.optInt("overflow")>0)publish(c,id,data,unannounced(data));else c.getSystemService(NotificationManager.class).cancel(NOTICE_ID);}}}catch(Exception ignored){}}
 }

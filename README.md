@@ -6,6 +6,8 @@
 
 [Скачать приложение](https://github.com/mwar-ru/mwTaskyAndroid/releases/latest) · [История изменений](CHANGELOG.md) · [GitHub Actions](https://github.com/mwar-ru/mwTaskyAndroid/actions/workflows/build.yml) · [Документация Tasky API](https://api.tasky.online/docs/)
 
+В «Лента → На устройстве» можно задать рабочие дни, часы или циклический график уведомлений. Нижнюю плашку таймера можно скрыть локально до следующего изменения таймера. На ПК обычное колесо над превью прокручивает страницу; Ctrl + колесо изменяет масштаб.
+
 ## Установка
 
 ### Android

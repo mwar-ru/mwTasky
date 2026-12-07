@@ -662,3 +662,12 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
   .view-option { min-width:0; padding-inline:8px; }
   .metric strong { overflow-wrap:anywhere; }
 }
+
+/* v0.6.4: inline previews do not trap ordinary wheel scrolling. */
+.attachment-preview.inline-preview-zoom{overflow:clip;overscroll-behavior:auto}
+.dock-close{flex:none;min-width:32px;width:32px;font-size:22px;padding:0}
+.timer-dock-main,.dock-mini,.dock-mini-title{min-width:0}
+.schedule-editor{display:grid;gap:8px;min-width:0;border-top:1px solid var(--line);padding-top:12px}
+.schedule-fields{display:grid;gap:8px;min-width:0}.schedule-fields[hidden]{display:none!important}
+.schedule-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.schedule-pair input,.schedule-fields input[type=date]{min-width:0;width:100%}
+.schedule-week{display:flex;flex-wrap:wrap;gap:6px 12px}.schedule-week .choice{flex:none;min-width:0}

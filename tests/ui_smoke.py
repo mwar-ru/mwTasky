@@ -470,6 +470,27 @@ with sync_playwright() as pw:
     page.get_by_text('Вас упомянули в комментарии', exact=True).wait_for()
     avatar_loaded(page.locator('.notification-card'), 17)
     snapshot('notifications')
+    button('На устройстве').click()
+    page.get_by_label('График уведомлений', exact=True).select_option('week')
+    page.get_by_label('Начало рабочего времени', exact=True).fill('08:00')
+    page.get_by_label('Конец рабочего времени', exact=True).fill('15:00')
+    page.get_by_label('Сб', exact=True).check()
+    page.locator('.schedule-editor').evaluate("el => el.dataset.oldEditor='1'")
+    button('Сохранить настройки').click()
+    expect(page.locator('.schedule-editor[data-old-editor]')).to_have_count(0)
+    expect(page.get_by_label('График уведомлений', exact=True)).to_have_value('week')
+    expect(page.get_by_label('Сб', exact=True)).to_be_checked()
+    page.get_by_label('График уведомлений', exact=True).select_option('cycle')
+    page.get_by_label('Рабочих дней подряд', exact=True).fill('2')
+    page.get_by_label('Выходных дней подряд', exact=True).fill('3')
+    page.get_by_label('Первый рабочий день цикла', exact=True).fill('2026-12-03')
+    page.locator('.schedule-editor').evaluate("el => el.dataset.oldEditor='1'")
+    button('Сохранить настройки').click()
+    expect(page.locator('.schedule-editor[data-old-editor]')).to_have_count(0)
+    expect(page.get_by_label('График уведомлений', exact=True)).to_have_value('cycle')
+    expect(page.get_by_label('Выходных дней подряд', exact=True)).to_have_value('3')
+    expect(page.get_by_label('Первый рабочий день цикла', exact=True)).to_have_value('2026-12-03')
+    snapshot('notification-schedule-cycle')
     nav('Ещё')
     page.get_by_text('Сотрудники', exact=True).click()
     person = page.locator('.person-card').filter(has_text='Анна Смирнова')
@@ -558,6 +579,14 @@ with sync_playwright() as pw:
     expect(restored_dock).to_have_attribute('data-timer-status','paused')
     restored.wait_for_function("window.__requests.some(r => r.operation==='getTask' && r.url.endsWith('/5513'))")
     restored.screenshot(path=str(shots/'timer-history-restored.png'),animations='disabled')
+    restored.get_by_role('button',name='Скрыть плашку таймера',exact=True).click()
+    expect(restored_dock).to_have_count(0)
+    restored.wait_for_function("window.__nativeRequests.some(r=>r.command==='timerDock'&&r.action==='write'&&r.collapsed?.hidden===true)")
+    restored.wait_for_timeout(1300)
+    restored.evaluate('window.taskyResume()')
+    restored.wait_for_timeout(400)
+    expect(restored_dock).to_have_count(0)
+    assert restored.evaluate('window.__taskyFixture.history()') == 5513
 
     restored.evaluate('window.__taskyFixture.remoteStart(5516,120)')
     restored.wait_for_timeout(1300)
@@ -592,6 +621,45 @@ with sync_playwright() as pw:
     restored.wait_for_function('window.__taskyFixture.history() === null')
     assert not restored_errors, restored_errors
     restored.close()
+    desktop_page = browser.new_page(viewport={'width':1000,'height':650}, color_scheme='light')
+    desktop_errors=[]
+    desktop_page.on('pageerror', lambda error: desktop_errors.append(str(error)))
+    desktop_page.set_content(html.replace('</head>', '<style>'+(assets/'desktop.css').read_text()+'</style></head>'))
+    desktop_page.evaluate('window.__taskyDesktopPreview=true;window.__fixtureDisableAutoRefresh=true')
+    for path in [assets/'spec.js',assets/'project-icons.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'reports.js',assets/'ui-state.js']:
+        desktop_page.add_script_tag(content=path.read_text())
+    desktop_page.evaluate('window.__taskyFixture.seedProfiles()')
+    desktop_page.add_script_tag(content=(assets/'app.js').read_text())
+    desktop_page.locator('.task-row-main').filter(has_text='Подготовить договор для клиента').click()
+    preview_tile=desktop_page.get_by_role('button',name='Просмотр Макет в описании',exact=True)
+    preview_tile.scroll_into_view_if_needed()
+    preview=preview_tile.locator('.inline-preview-zoom')
+    preview.scroll_into_view_if_needed()
+    preview.wait_for(state='visible')
+    # Normal wheel over clipped preview scrolls its ancestor, never the image.
+    offsets="el => {let n=el,total=window.scrollY;while(n){if(n!==document.scrollingElement)total+=n.scrollTop;n=n.parentElement;}return total;}"
+    preview.hover()
+    before=preview.evaluate(offsets)
+    desktop_page.mouse.wheel(0,160)
+    desktop_page.wait_for_timeout(350)
+    after=preview.evaluate(offsets)
+    if after==before:
+        desktop_page.mouse.wheel(0,-160)
+        desktop_page.wait_for_timeout(350)
+        after=preview.evaluate(offsets)
+    assert after!=before, (before,after)
+    expect(preview).not_to_have_class(re.compile(r'zoomed'))
+    preview.scroll_into_view_if_needed()
+    preview.hover()
+    desktop_page.keyboard.down('Control')
+    try:
+        desktop_page.mouse.wheel(0,-240)
+        expect(preview).to_have_class(re.compile(r'zoomed'))
+    finally:
+        desktop_page.keyboard.up('Control')
+    desktop_page.get_by_role('button',name='Сбросить масштаб превью Макет в описании',exact=True).click()
+    assert not desktop_errors, desktop_errors
+    desktop_page.close()
     print(
         'UI smoke test passed: invalid key, login, cursor paging, responsive/dark lists, '
         'review/done/deferred/overdue presets, explicit personal scope, project directory paging, '

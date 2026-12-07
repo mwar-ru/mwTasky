@@ -407,7 +407,7 @@ if(legacyAuthenticated&&!profileRecord())saveProfile('primary');
 window.TaskyNative={call(id,command,payload){
  let p;try{p=JSON.parse(payload);}catch(error){setTimeout(()=>window.taskyReply(id,false,String(error)),0);return;}
  const profileId=local.activeProfileId,legacyFixture=local.legacyActive?local.legacyFixture:null,operation=operationName(command,p);
- window.__nativeRequests.push({id,command,operation,profileId,expectedProfileId:p.expectedProfileId??null,action:p.action||null,...(command==='previewImage'?{thumbnail:!!p.thumbnail,file_id:p.file_id??null,allowExternal:!!p.allowExternal,url:p.url??null}:{})});
+ window.__nativeRequests.push({id,command,operation,profileId,expectedProfileId:p.expectedProfileId??null,action:p.action||null,...(command==='timerDock'?{collapsed:p.collapsed??null}:{}),...(command==='previewImage'?{thumbnail:!!p.thumbnail,file_id:p.file_id??null,allowExternal:!!p.allowExternal,url:p.url??null}:{})});
  const sessionBound=['send','avatar','timerHistory','uiState','pick','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock'].includes(command);
  const hasExpected=Object.prototype.hasOwnProperty.call(p,'expectedProfileId');
  const bootstrap=command==='send'&&p.method==='GET'&&p.url==='https://api.tasky.online/v2/me';

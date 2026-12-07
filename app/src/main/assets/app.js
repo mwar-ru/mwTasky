@@ -876,14 +876,14 @@ function imageGestures(view,image,slider,readout,options={}){
     function setScale(value){const next=clamp(value,min,max);if(next===min){x=0;y=0;}else{x*=next/scale;y*=next/scale;}scale=next;paint();rebase();}
     function down(e){if(e.pointerType==='mouse'&&e.button!==0||pointers.size>=2)return;if(!pointers.size){moved=false;lastTouchY=e.clientY;}e.preventDefault();pointers.set(e.pointerId,point(e));if(pointers.size===2)moved=true;try{view.setPointerCapture(e.pointerId);}catch{}rebase();}
     function move(e){if(!pointers.has(e.pointerId)||!gesture)return;e.preventDefault();pointers.set(e.pointerId,point(e));const m=measure();if(!m)return;if(Math.hypot(m.x-gesture.x,m.y-gesture.y)>7||m.d&&Math.abs(m.d-gesture.d)>5)moved=true;
-        if(options.inline&&e.pointerType==='touch'&&pointers.size===1&&scale<=1.001){if(moved)window.scrollBy(0,lastTouchY-e.clientY);lastTouchY=e.clientY;pointers.set(e.pointerId,point(e));if(moved)rebase();return;}
+        if(options.inline&&e.pointerType==='touch'&&pointers.size===1&&scale<=1.001){if(moved){let parent=view.parentElement;while(parent&&!(parent.scrollHeight>parent.clientHeight+1&&/auto|scroll/.test(getComputedStyle(parent).overflowY)))parent=parent.parentElement;if(parent)parent.scrollBy(0,lastTouchY-e.clientY);else window.scrollBy(0,lastTouchY-e.clientY);}lastTouchY=e.clientY;pointers.set(e.pointerId,point(e));if(moved)rebase();return;}
         const next=gesture.d&&m.d?clamp(gesture.scale*m.d/gesture.d,min,max):gesture.scale;
         const ratio=next/gesture.scale;scale=next;x=m.x-(gesture.x-gesture.panX)*ratio;y=m.y-(gesture.y-gesture.panY)*ratio;paint();
     }
     function up(e){if(pointers.delete(e.pointerId)){if(moved)suppressClickUntil=Date.now()+450;rebase();if(pointers.size===1){const r=view.getBoundingClientRect();lastTouchY=[...pointers.values()][0].y+r.top+r.height/2;}}}
     function guard(e){if(Date.now()<suppressClickUntil){e.preventDefault();e.stopImmediatePropagation();}}
     const input=()=>setScale(Number(slider.value)/100);
-    const wheel=e=>{if(!desktop||!image.naturalWidth||options.inline&&!e.ctrlKey&&!e.metaKey)return;e.preventDefault();const p=point(e),next=clamp(scale*Math.exp(-e.deltaY*.002),min,max),ratio=next/scale;x=p.x-(p.x-x)*ratio;y=p.y-(p.y-y)*ratio;scale=next;paint();rebase();};
+    const wheel=e=>{if(!desktop||!image.naturalWidth||options.inline&&!e.ctrlKey)return;e.preventDefault();const p=point(e),next=clamp(scale*Math.exp(-e.deltaY*.002),min,max),ratio=next/scale;x=p.x-(p.x-x)*ratio;y=p.y-(p.y-y)*ratio;scale=next;paint();rebase();};
     if(desktop)view.addEventListener('wheel',wheel,{passive:false});
     slider?.addEventListener('input',input);if(options.inline)view.addEventListener('click',guard,true);view.addEventListener('pointerdown',down);view.addEventListener('pointermove',move);
     for(const ev of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(ev,up);
@@ -1573,16 +1573,18 @@ function displayedTimer() {
     }
     return null;
 }
-function timerSignature(model){return {id:Number(model.id),running:!!model.running,work_time:model.work_time,stamp:activeTimer&&Number(activeTimer.task_id)===model.id?activeTimer.start_stamp:timerStates.get(String(model.id))?.start_stamp||null};}
+function timerSignature(model){return {id:Number(model.id),running:!!model.running,work_time:model.work_time,stamp:activeTimer&&Number(activeTimer.task_id)===model.id?activeTimer.start_stamp:timerStates.get(String(model.id))?.start_stamp||null,state:model.task?.state||null};}
 function changeDock(value){dockCollapsed=value;const epoch=session;dockWrite=dockWrite.catch(()=>{}).then(()=>{if(epoch===session)return native('timerDock',{action:'write',collapsed:value});}).catch(()=>{});}
 function refreshTimerDock() {
     const previous = app.querySelector('.timer-dock');
     const model = me ? displayedTimer() : null;
-    const hidden = !model || route.name === 'more' ||
+    const routeHidden = !model || route.name === 'more' ||
         (route.name === 'task' && String(route.id) === String(model.id));
     const signature=model?timerSignature(model):null;
-    if(dockCollapsed&&signature&&!timerSyncError&&model.known&&(!activeTimer||timerStates.has(String(model.id)))&&['id','running','work_time','stamp'].some(k=>signature[k]!==dockCollapsed[k]))changeDock(null);
-    const collapsed=!!dockCollapsed&&!!signature&&Number(dockCollapsed.id)===model.id;
+    if(dockCollapsed&&signature&&!timerSyncError&&model.known&&(!activeTimer||timerStates.has(String(model.id)))&&(['id','running','work_time','stamp'].some(k=>signature[k]!==dockCollapsed[k])||(dockCollapsed.state&&signature.state&&signature.state!==dockCollapsed.state)))changeDock(null);
+    const matches=!!dockCollapsed&&!!signature&&Number(dockCollapsed.id)===model.id;
+    const hidden=routeHidden||(matches&&dockCollapsed.hidden===true);
+    const collapsed=matches&&!dockCollapsed.hidden;
     app.classList.toggle('dock-collapsed',!hidden&&collapsed);
     app.classList.toggle('has-timer-dock', !hidden);
     if (hidden) { previous?.remove(); return; }
@@ -1593,12 +1595,13 @@ function refreshTimerDock() {
         timerCounter(model, 'timer-dock-time timer-digits')
     ], () => go('task', {id:model.id}), 'timer-dock-main', {'aria-label':'Открыть задачу таймера #' + model.id});
     const toggle=b(collapsed?'⌃':'⌄',()=>{changeDock(collapsed?null:signature);refreshTimerDock();},'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер'});
+    const close=b('×',()=>{changeDock({...signature,hidden:true});refreshTimerDock();},'icon-btn dock-close',{'aria-label':'Скрыть плашку таймера',title:'Скрыть до следующей активности таймера'});
     const dock = h('section', {
         class:'timer-dock ' + (model.running ? 'is-running' : 'is-paused')+(collapsed?' collapsed':''),
         'aria-label':'Таймер задачи',
         'data-task-id':String(model.id),
         'data-timer-status':model.running ? 'running' : 'paused'
-    }, collapsed?b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),timerCounter(model,'timer-dock-time timer-digits')],()=>{changeDock(null);refreshTimerDock();},'dock-mini',{'aria-label':'Развернуть плашку таймера'}):main, collapsed?null:timerControl(model, 'dock'),toggle);
+    }, collapsed?b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),timerCounter(model,'timer-dock-time timer-digits')],()=>{changeDock(null);refreshTimerDock();},'dock-mini',{'aria-label':'Развернуть плашку таймера'}):main, collapsed?null:timerControl(model, 'dock'),toggle,close);
     if (previous) previous.replaceWith(dock);
     else app.append(dock);
 }
@@ -2585,14 +2588,30 @@ async function boardScreen(host, alive, currentRoute) {
 
 function notificationsScreen(host,alive){const f=notificationFilters;add(host,row(b('Фильтры',notificationFilterForm,'secondary'),b('На устройстве',()=>go('deviceFeed'),'secondary')),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('Лента доступна только для чтения: API не отмечает события прочитанными.'));listPage(host,alive,'listNotifications',{query:f},'events',e=>b([div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title||eventNames[e.type]||e.type}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?p('Задача #'+e.task_id,'notification-task'):null,e.data&&Object.keys(e.data).length?markdown(Object.values(e.data).filter(x=>typeof x==='string').slice(0,2).join(' · '),false):null),e.task_id&&can('tasks:read')?ico('chevron'):null],()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||e.type),h('pre',{class:'mono',text:JSON.stringify(e,null,2)})));},'notification-card'),{empty:'Уведомлений нет'});}
 const noticeTypeNames={comments:'Комментарии',mentions:'Упоминания',tasks:'Действия с задачами',other:'Другие события'};
+function notificationScheduleEditor(raw={}){
+    const cfg=raw||{},mode=h('select',{'aria-label':'График уведомлений'},[['always','Всегда'],['week','Рабочие дни недели'],['cycle','Циклический график']].map(([value,text])=>h('option',{value,text})));mode.value=cfg.mode||'always';
+    const asTime=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+    const start=h('input',{type:'time',value:asTime(cfg.start??480),'aria-label':'Начало рабочего времени'}),end=h('input',{type:'time',value:asTime(cfg.end??900),'aria-label':'Конец рабочего времени'});
+    const weekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map((name,i)=>({id:i+1,node:h('input',{type:'checkbox',checked:(cfg.days||[1,2,3,4,5]).includes(i+1),'aria-label':name}),name}));
+    const localDate=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+    const work=h('input',{type:'number',min:1,max:365,step:1,value:cfg.work||2,'aria-label':'Рабочих дней подряд'}),rest=h('input',{type:'number',min:1,max:365,step:1,value:cfg.rest||2,'aria-label':'Выходных дней подряд'}),anchor=h('input',{type:'date',value:cfg.anchor||localDate(new Date()),'aria-label':'Первый рабочий день цикла'});
+    const times=div('schedule-fields',div('schedule-pair',stack(label('С'),start),stack(label('До'),end)),p('Одинаковые начало и конец — весь рабочий день. Если конец раньше начала, смена заканчивается на следующий день.','muted'));
+    const week=div('schedule-fields',label('Рабочие дни'),div('schedule-week',weekdays.map(x=>h('label',{class:'choice'},x.node,x.name))));
+    const cycle=div('schedule-fields',div('schedule-pair',stack(label('Рабочих дней'),work),stack(label('Выходных дней'),rest)),label('Первый рабочий день цикла'),anchor,p('Укажите первый рабочий день, в том числе в прошлом. Цикл повторяется автоматически.','muted'));
+    const update=()=>{times.hidden=mode.value==='always';week.hidden=mode.value!=='week';cycle.hidden=mode.value!=='cycle';};mode.addEventListener('change',update);update();
+    function minutes(input){if(!/^\d{2}:\d{2}$/.test(input.value))throw Error('Укажите рабочее время');const [h,m]=input.value.split(':').map(Number);return h*60+m;}
+    function value(){const days=weekdays.filter(x=>x.node.checked).map(x=>x.id),w=Number(work.value),r=Number(rest.value);if(mode.value==='week'&&!days.length)throw Error('Выберите хотя бы один рабочий день');if(mode.value==='cycle'&&(!Number.isInteger(w)||w<1||w>365||!Number.isInteger(r)||r<1||r>365||!/^\d{4}-\d{2}-\d{2}$/.test(anchor.value)||anchor.value.startsWith('0000-')||!anchor.validity.valid))throw Error('Укажите корректные длительности цикла и дату начала');return {mode:mode.value,start:minutes(start),end:minutes(end),days,work:Number.isInteger(w)&&w>=1&&w<=365?w:2,rest:Number.isInteger(r)&&r>=1&&r<=365?r:2,anchor:anchor.value||localDate(new Date())};}
+    return {node:div('schedule-editor',H('Расписание уведомлений',3),mode,times,week,cycle,p('Время устройства. Вне графика события сохраняются, системное уведомление приходит при следующей рабочей проверке.','muted')),value};
+}
 async function deviceFeedScreen(host,alive){
     add(host,busyBox());const state=await native('deviceNotifications',{action:'read'});if(!alive())return;
     const cfg=state.settings||{},enabled=h('input',{type:'checkbox',checked:!!cfg.enabled}),fast=h('input',{type:'checkbox',checked:!!cfg.fast});
     const interval=h('select',{'aria-label':'Интервал проверки'},[30,60,120,300,900,1800,3600].map(seconds=>h('option',{value:String(seconds)},seconds<60?seconds+' сек.':seconds/60+' мин.')));interval.value=String(cfg.seconds||900);if(!interval.value)interval.value='900';
     const checks=Object.entries(noticeTypeNames).map(([id,title])=>({id,check:h('input',{type:'checkbox',checked:(cfg.types||Object.keys(noticeTypeNames)).includes(id)}),title}));
+    const schedule=notificationScheduleEditor(cfg.schedule);
     const result=div('stack');replace(host,card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),desktop?null:h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
         info(desktop?'Проверка от 30 секунд, пока приложение работает, в том числе в системном трее. После полного выхода и во время сна компьютера проверки не выполняются.':'В быстром режиме — от 30 секунд. В обычном режиме Android запускает фоновую проверку не чаще 15 минут; после остановки быстрой службы используется обычный режим.'),
-        checks.map(x=>h('label',{class:'choice'},x.check,x.title)),b('Сохранить настройки',async()=>{try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id)}});if(alive())draw();}catch(e){toast(errText(e));}},'primary full'),
+        checks.map(x=>h('label',{class:'choice'},x.check,x.title)),schedule.node,b('Сохранить настройки',async()=>{try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()}});if(alive())draw();}catch(e){toast(errText(e));}},'primary full'),
         p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),state.permission===false?info(desktop?'Системные уведомления недоступны. Проверьте настройки ОС.':'Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
         cfg.enabled?p((desktop?'Фоновая проверка: ':'Фоновая служба: ')+(state.fastRunning?'работает':'обычный режим')+' · '+(state.lastPoll?'Последняя проверка: '+state.lastPoll:'Ещё не проверено'),'muted'):null,state.error?div('error',state.error):null),result);
     function renderInbox(data){
@@ -2650,7 +2669,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.3 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.4 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}

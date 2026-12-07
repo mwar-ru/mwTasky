@@ -16,7 +16,8 @@ final class LocalExtras {
                     long task=NativeDataPolicy.positiveId(source.opt("id"));long work=source.getLong("work_time");
                     if(task==0||work<0||work>ProfilePolicy.MAX_JS_INTEGER)throw new IllegalArgumentException();
                     long stamp=source.optLong("stamp",0);if(stamp<0||stamp>ProfilePolicy.MAX_JS_INTEGER)throw new IllegalArgumentException();
-                    extra.put("collapsed",new JSONObject().put("id",task).put("running",source.getBoolean("running")).put("work_time",work).put("stamp",stamp==0?JSONObject.NULL:stamp));
+                    String state=source.optString("state", "");
+                    extra.put("collapsed",new JSONObject().put("id",task).put("running",source.getBoolean("running")).put("work_time",work).put("stamp",stamp==0?JSONObject.NULL:stamp).put("hidden",source.optBoolean("hidden",false)).put("state",java.util.Arrays.asList("open","done","review","deferred").contains(state)?state:JSONObject.NULL));
                 }
                 vault.extra(id,"localExtras",extra);
             }else if(!"read".equals(request.optString("action")))throw new IllegalArgumentException();

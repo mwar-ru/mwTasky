@@ -44,3 +44,29 @@ test('desktop updates validate release asset, size, digest and redirect hosts',a
     assert.equal(fs.readdirSync(dir).some(n=>n.endsWith('.part')),false);
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('notification schedule: local weekday, overnight, anchored cycles and delayed delivery',()=>{
+    const S=require('../desktop/schedule.cjs');const at=(y,m,d,h=12,min=0)=>new Date(y,m-1,d,h,min);
+    const week={mode:'week',days:[1,2,3,4,5],start:480,end:900};
+    assert.equal(S.allowed(week,at(2026,12,7,7,59)),false);
+    assert.equal(S.allowed(week,at(2026,12,7,8)),true);
+    assert.equal(S.allowed(week,at(2026,12,7,14,59)),true);
+    assert.equal(S.allowed(week,at(2026,12,7,15)),false);
+    assert.equal(S.allowed(week,at(2026,12,6,10)),false);
+    const night={...week,start:1320,end:360,days:[5]};
+    assert.equal(S.allowed(night,at(2026,12,11,22)),true);
+    assert.equal(S.allowed(night,at(2026,12,12,5,59)),true);
+    assert.equal(S.allowed(night,at(2026,12,12,6)),false);
+    const cycle={...week,mode:'cycle',work:2,rest:3,anchor:'2026-12-03'};
+    for(const [d,expected] of [[2,false],[3,true],[4,true],[5,false],[6,false],[7,false],[8,true],[9,true],[10,false]])assert.equal(S.allowed(cycle,at(2026,12,d,12)),expected,'day '+d);
+    const two={...cycle,rest:2};assert.equal(S.allowed(two,at(2026,12,7,12)),true);
+    assert.equal(S.allowed({...two,start:480,end:480},at(2026,12,7,0)),true);
+    assert.equal(S.allowed({mode:'always'},at(2026,12,6,2)),true);
+    assert.deepEqual(P.settings({schedule:cycle}).schedule,S.normalize(cycle));
+    // Pending events created while outside working hours are not considered delivered.
+    const pending={sequence:5,alertedSequence:3,pending:[{seq:4},{seq:5}]};
+    assert.equal(S.hasUnannounced(pending),true);assert.equal(S.hasUnannounced({...pending,alertedSequence:5}),false);
+    assert.equal(S.hasUnannounced({sequence:5,pending:[{seq:5}]}),false); // migration: no replay
+    assert.equal(S.hasUnannounced({sequence:5,alertedSequence:3,pending:[],overflowThrough:5}),true);
+    assert.equal(S.hasUnannounced({...pending,pending:[]}),false);
+});
