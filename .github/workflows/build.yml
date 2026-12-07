@@ -173,8 +173,18 @@ jobs:
         env:
           DESKTOP_SCREENSHOT_DIR: ${{ runner.temp }}/tasky-desktop-ui
         run: |
-          sudo chown root:root node_modules/electron/dist/chrome-sandbox
-          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          # Electron 42+ downloads its runtime lazily, after npm ci.
+          # Materialize the pinned runtime before configuring the SUID helper.
+          ./node_modules/.bin/install-electron
+          electron_bin="$(node -p 'require("electron")')"
+          test -x "$electron_bin"
+          sandbox="$(dirname "$electron_bin")/chrome-sandbox"
+          if [ ! -f "$sandbox" ]; then
+            echo "Electron sandbox helper not found: $sandbox" >&2
+            exit 1
+          fi
+          sudo chown root:root "$sandbox"
+          sudo chmod 4755 "$sandbox"
           xvfb-run -a -s "-screen 0 1600x1000x24" npm run desktop:smoke
       - name: Test desktop UI (Windows)
         if: matrix.platform == 'windows'
