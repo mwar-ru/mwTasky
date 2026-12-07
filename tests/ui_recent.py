@@ -14,6 +14,8 @@ SCRIPTS=re.findall(r'<script defer src="([^"]+)"></script>',SOURCE)
 HTML=re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>','',SOURCE)
 HTML=re.sub(r'<script defer[^>]*></script>','',HTML).replace('<link rel="stylesheet" href="style.css">','<style>'+(ASSETS/'style.css').read_text()+'</style>')
 
+HTML = HTML.replace('<link rel="stylesheet" href="desktop.css">', '')
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch(args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True,timezone_id='Europe/Moscow',locale='ru-RU')

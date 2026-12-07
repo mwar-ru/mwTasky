@@ -1,6 +1,9 @@
 'use strict';
 (() => {
 const A=window.TaskyAPI, app=document.getElementById('app');
+const desktopBridge=window.TaskyDesktop||null, desktop=!!desktopBridge||window.__taskyDesktopPreview===true;
+let desktopStorageWarning='';
+if(desktop)document.documentElement.classList.add('tasky-desktop');
 let sequence=0, pending=new Map(), session=0, dataRevision=0, me=null, route={name:'tasks'}, history=[], screenEpoch=0, activeModal=null, busy=false, loadingLogin=false;
 const cache=new Map(), inflight=new Map(), users=new Map(), groups=new Map(), projects=new Map(), stages=new Map();let customFields=[], activeTimer=null, timerLoadedAt=0;
 const timerTasks = new Map(), timerStates = new Map();
@@ -43,6 +46,7 @@ let reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pend
 function native(command, parameters = {}) {
     const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock'];
     const payload = scoped.includes(command) && activeProfileId ? {...parameters, expectedProfileId:activeProfileId} : parameters;
+    if(desktopBridge)return desktopBridge.request(command,payload).then(result=>{if(!result?.ok)throw Error(result?.error||'Ошибка системного интерфейса');return result.value;});
     return new Promise((resolve, reject) => {
         if (!window.TaskyNative) { reject(Error('Запустите Tasky Client на Android.')); return; }
         const id = String(++reqId);
@@ -162,6 +166,7 @@ function clearSession() {
     closeModal();
 }
 function updateProfiles(result, activate = false) {
+    if(desktop&&typeof result?.storageWarning==='string')desktopStorageWarning=result.storageWarning;
     legacyPending = result?.legacyPending === true;
     savedProfiles = (Array.isArray(result?.profiles) ? result.profiles : []).filter(profile =>
         profile && typeof profile.id === 'string').slice(0, 12);
@@ -208,7 +213,7 @@ function profileList() {
             'data-profile-action':'switch', 'data-profile-current':String(current), disabled:profileBusy || current
         });
         return h('div', {class:'profile-item' + (current ? ' is-current' : ''), 'data-profile-id':profile.id}, main,
-            div('profile-actions', b('Показать ключ',()=>native('profiles',{action:'reveal',id:profile.id}).catch(showProfileError),'quiet',{'data-profile-action':'reveal',disabled:profileBusy}), b('Удалить', () => removeProfile(profile), 'profile-remove danger-text', {
+            div('profile-actions', desktop?null:b('Показать ключ',()=>native('profiles',{action:'reveal',id:profile.id}).catch(showProfileError),'quiet',{'data-profile-action':'reveal',disabled:profileBusy}), b('Удалить', () => removeProfile(profile), 'profile-remove danger-text', {
                 'aria-label':'Удалить подключение: ' + profileDescription(profile),
                 'data-profile-action':'remove', disabled:profileBusy
             })));
@@ -369,6 +374,7 @@ async function logout() {
 }
 function login(error = '', stored = false) {
     screenEpoch++;
+    app.classList.remove('desktop-session','desktop-companion-open');
     replace(app, div('login-wrap', div('login-logo', '✓'), H('Tasky — ваши подключения', 1),
         p('Выберите сохранённое рабочее пространство или добавьте API-ключ.', 'login-intro'),
         savedProfiles.length ? card(H('Сохранённые подключения'), profileList()) : null,
@@ -376,7 +382,7 @@ function login(error = '', stored = false) {
         stored && activeProfileId ? b('Повторить подключение', () => switchProfile(
             savedProfiles.find(profile => profile.id === activeProfileId) || {id:activeProfileId}), 'secondary full') : null,
         card(H('Вход по API-ключу'), tokenConnectionForm(error)),
-        p('Ключи хранятся зашифрованно на этом устройстве. Текст токена обратно в интерфейс не передаётся.', 'footnote'),
+        desktopStorageWarning?info('Защищённое хранилище недоступно: подключения сохраняются только до выхода. '+desktopStorageWarning):p('Ключи хранятся зашифрованно на этом устройстве. Текст токена обратно в интерфейс не передаётся.', 'footnote'),
         b('Проверить обновления', () => native('updates').catch(failure => toast(errText(failure))), 'quiet full')));
 }
 async function startSession(data, profileId) {
@@ -421,7 +427,7 @@ async function connectionsScreen(host, alive) {
     catch (error) { if (alive()) replace(host, profileFeedback(errText(error)), b('Повторить', draw, 'secondary full')); return; }
     if (!alive()) return;
     replace(host, p('Сохранённые ключи привязаны к пользователю и рабочему пространству. Настройки и черновики у каждого подключения свои.', 'muted'),
-        profileFeedback(), profileList(), legacyConnectionCard(), b('Добавить подключение', addConnection, 'primary full'),
+        profileFeedback(), desktopStorageWarning?info('Хранилище ОС: '+desktopStorageWarning):null, desktop?info('Просмотр полного ключа на ПК пока недоступен: необходим отдельный механизм подтверждения владельца устройства.'):null, profileList(), legacyConnectionCard(), b('Добавить подключение', addConnection, 'primary full'),
         preferenceLoadError ? div('notice', p(preferenceLoadError), b('Повторить загрузку настроек', async () => {
             try {
                 preferences = await P.activate(activeProfileId);
@@ -574,7 +580,35 @@ function back() {
 }
 window.taskyBack=back;
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
-function nav(){return h('nav',{class:'bottom-nav','aria-label':'Разделы'},[['tasks','Задачи','tasks:read'],['projects','Проекты','projects:read'],['notifications','Лента','notifications:read'],['more','Ещё',null]].filter(x=>can(x[2])).map(([k,t])=>b([ico(k),h('span',{text:t})],()=>tab(k),'nav-btn '+(rootTab()===k?'active':''),{'aria-current':rootTab()===k?'page':undefined})));}
+function nav(){
+    const items=[['tasks','Задачи','tasks:read','tasks'],['projects','Проекты','projects:read','projects'],['notifications','Лента','notifications:read','notifications']];
+    if(desktop)items.push(['reports','Отчёты','reports:read','tasks'],['people','Сотрудники','account:read','user'],['timer','Трекер времени','tasks:read','clock']);
+    items.push(['more',desktop?'Настройки':'Ещё',null,'more']);
+    const active=desktop&&['reports','people','timer'].includes(route.name)?route.name:rootTab();
+    return h('nav',{class:'bottom-nav','aria-label':'Разделы'},desktop?div('desktop-brand',div('brand-mark','✓'),div('grow',h('strong',{text:'mwTaskyAndroid'}),p('Рабочее пространство','muted'))):null,
+        desktop?b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Подключения'}):null,
+        items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),desktop?div('desktop-nav-footer','REST API v2 · 0.6.0'):null);
+}
+function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
+function desktopCompanion(){
+    if(!desktop||route.name!=='task'||!can('tasks:read'))return null;
+    const previous=desktopPreviousList(),ids=previous?[...previous.snapshot.node.querySelectorAll('[data-task-row-id]')].map(n=>Number(n.dataset.taskRowId)):preferences.recentTaskIds;
+    const selected=[...new Set(ids)].filter(id=>timerTasks.has(String(id))).slice(0,300);
+    if(timerTasks.has(String(route.id))&&!selected.includes(Number(route.id)))selected.unshift(Number(route.id));
+    const title=previous?.previous.route.name==='board'?'Задачи проекта':previous?taskPresets.find(x=>x[0]===taskFilters.preset)?.[1]||'Задачи':'Недавние задачи';
+    const list=div('desktop-companion-list');
+    const goList=()=>{if(previous){const old=previous.previous;applyFilterContext(old.context);history=[];go(old.route.name,old.route,true);}else tab('tasks');};
+    const panel=h('aside',{class:'desktop-companion','aria-label':'Список задач рядом с карточкой'},div('desktop-companion-head',H(title),b('К списку',goList,'quiet')),list);
+    const signature=JSON.stringify(selected.map(id=>[id,timerTasks.get(String(id))?.title,timerTasks.get(String(id))?.state,taskTimerModel(id).known,taskTimerModel(id).running,taskTimerModel(id).work_time,route.id]));
+    panel.dataset.signature=signature;
+    for(const id of selected){const task=timerTasks.get(String(id)),model=taskTimerModel(id),active=Number(route.id)===id;
+        add(list,b([h('span',{class:'desktop-task-name',text:task.title||'Задача #'+id}),row(status(task.state),timerCounter(model,'desktop-task-time timer-digits'))],()=>{if(!active)go('task',{id},true);},'desktop-task-link '+(active?'active':''),{'aria-current':active?'page':undefined,'data-desktop-task-id':String(id)}));}
+    if(!selected.length)add(list,empty('Откройте список задач, чтобы переключаться между ними здесь.'));
+    return panel;
+}
+function refreshDesktopCompanion(){if(!desktop||route.name!=='task')return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;if(old)old.replaceWith(next);else app.append(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
+function renderShell(main){const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;const companion=desktopCompanion();if(desktop){app.classList.add('desktop-session');app.classList.toggle('desktop-companion-open',!!companion);}replace(app,header(),main,nav(),companion);if(companion)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;}
+
 const titles={deviceFeed:'Уведомления устройства',tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Ещё',connections:'Подключения',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
 function header(){return div('topbar',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark','✓'),div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'})),b(ico('refresh'),async()=>{cache.clear();const view=currentView;if(view?.valid&&view.refreshers?.length&&!view.watches?.length){try{for(const refresh of view.refreshers)await refresh(true);}catch(error){toast(errText(error));}loadTimer(true);}else{draw({smooth:true});loadTimer(true);}},'icon-btn',{'aria-label':'Обновить'}));}
 function screenError(host,e,retry){replace(host,div('error',errText(e)),b('Повторить',retry,'secondary full'));if(e.status===401)add(host,b('Подключения',()=>go('connections'),'quiet full'));if(e.data?.task_id&&can('tasks:read'))add(host,b('Открыть задачу #'+e.data.task_id,()=>go('task',{id:e.data.task_id}),'secondary full'));}
@@ -591,7 +625,7 @@ function draw(options = {}) {
         currentView = view;
         viewSnapshots.delete(key);
         viewSnapshots.set(key, view);
-        replace(app, header(), view.node, nav());
+        renderShell(view.node);
         refreshTimerUi();
         V.refresh();
         const epoch = session;
@@ -605,14 +639,14 @@ function draw(options = {}) {
     view = {id:++nextViewId, key, node:main, route:{...route}, session, valid:true, scroll:0, refreshers:[], watches:[], listDepth:smooth?previous.listDepth:undefined};
     currentView = view;
     if(smooth){previous.node.inert=true;previous.node.setAttribute('aria-busy','true');}
-    else{replace(app, header(), main, nav());refreshTimerDock();}
+    else{renderShell(main);refreshTimerDock();}
     function commitView(){
         if(!smooth||currentView!==view||!view.valid||view.session!==session)return;
         if(options.background&&view.stageFailed){
             invalidateView(view);previous.valid=true;currentView=previous;route={...previous.route};previous.node.inert=false;previous.node.removeAttribute('aria-busy');return;
         }
         const before=new Map([...previous.node.querySelectorAll('[data-list-key]')].map(n=>[n.dataset.listKey,{rect:n.getBoundingClientRect(),fingerprint:n._listFingerprint}]));
-        replace(app,header(),main,nav());refreshTimerUi();V.refresh();window.scrollTo(0,previousScroll);
+        renderShell(main);refreshTimerUi();V.refresh();window.scrollTo(0,previousScroll);
         const rows=[...main.querySelectorAll('[data-list-key]')];
         if(rows.length&&before.size){
             for(const node of rows){const old=before.get(node.dataset.listKey),rect=node.getBoundingClientRect();if(rect.bottom<0||rect.top>window.innerHeight)continue;
@@ -836,15 +870,17 @@ function imageGestures(view,image,slider,readout){
     }
     function up(e){if(pointers.delete(e.pointerId))rebase();}
     const input=()=>setScale(Number(slider.value)/100);
+    const wheel=e=>{if(!desktop||!image.naturalWidth)return;e.preventDefault();const p=point(e),next=clamp(scale*Math.exp(-e.deltaY*.002),min,max),ratio=next/scale;x=p.x-(p.x-x)*ratio;y=p.y-(p.y-y)*ratio;scale=next;paint();rebase();};
+    if(desktop)view.addEventListener('wheel',wheel,{passive:false});
     slider.addEventListener('input',input);view.addEventListener('pointerdown',down);view.addEventListener('pointermove',move);
     for(const ev of ['pointerup','pointercancel','lostpointercapture'])view.addEventListener(ev,up);
     image.addEventListener('load',fit);const resize=typeof ResizeObserver==='function'?new ResizeObserver(fit):null;resize?.observe(view);window.addEventListener('resize',fit);
-    fit();paint();return {reset:()=>setScale(1),dispose:()=>{resize?.disconnect();window.removeEventListener('resize',fit);image.removeEventListener('load',fit);slider.removeEventListener('input',input);view.removeEventListener('pointerdown',down);view.removeEventListener('pointermove',move);for(const ev of ['pointerup','pointercancel','lostpointercapture'])view.removeEventListener(ev,up);pointers.clear();}};
+    fit();paint();return {reset:()=>setScale(1),dispose:()=>{resize?.disconnect();window.removeEventListener('resize',fit);image.removeEventListener('load',fit);slider.removeEventListener('input',input);view.removeEventListener('pointerdown',down);view.removeEventListener('pointermove',move);if(desktop)view.removeEventListener('wheel',wheel);for(const ev of ['pointerup','pointercancel','lostpointercapture'])view.removeEventListener(ev,up);pointers.clear();}};
 }
 function imageViewer(task,file,url,title){
     const epoch=session,body=div('image-viewer',busyBox()),zoom=h('input',{type:'range',min:100,max:300,value:100,step:1,'aria-label':'Масштаб изображения',disabled:true}),percent=h('span',{class:'zoom-percent',text:'100%'});let gestures=null;
     const reset=b('Сброс',()=>gestures?.reset(),'quiet',{'aria-label':'Сбросить масштаб',disabled:true}),tools=row(label('Масштаб'),zoom,percent,reset);
-    const sheet=modal(title||'Изображение',stack(body,tools,p('Разведите или сведите два пальца. Увеличенное изображение можно перемещать.','muted zoom-hint'),file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary full'):b('Копировать ссылку',()=>native('copy',{text:url}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'secondary full')),()=>gestures?.dispose());
+    const sheet=modal(title||'Изображение',stack(body,tools,p(desktop?'Колесо мыши или жест двумя пальцами — масштаб. Перетаскивайте увеличенное изображение.':'Разведите или сведите два пальца. Увеличенное изображение можно перемещать.','muted zoom-hint'),file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary full'):b('Копировать ссылку',()=>native('copy',{text:url}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'secondary full')),()=>gestures?.dispose());
     if(!sheet)return;sheet.classList.add('image-sheet');
     function load(){gestures?.dispose();gestures=null;zoom.disabled=true;reset.disabled=true;zoom.value=100;percent.textContent='100%';replace(body,busyBox());resolvedPreview(task,file,url,false).then(src=>{if(epoch!==session||!sheet.isConnected)return;const image=h('img',{src,alt:title||'Изображение',draggable:'false'});replace(body,image);zoom.disabled=false;reset.disabled=false;gestures=imageGestures(body,image,zoom,percent);}).catch(e=>{if(sheet.isConnected)replace(body,info('Не удалось показать изображение: '+errText(e)),b('Повторить',load,'secondary'));});}load();
 }
@@ -1571,6 +1607,7 @@ function refreshTimerUi() {
         node.textContent = model.known ? A.duration(model.work_time) : '—';
     }
     refreshTimerDock();
+    refreshDesktopCompanion();
     for (const panel of document.querySelectorAll('[data-timer-screen]')) refreshTimerScreenPanel(panel);
 }
 function notifyTimerError(message) {
@@ -2127,6 +2164,7 @@ async function taskScreen(host, alive, currentRoute) {
     if (!alive()) return;
     const task = result.task;
     if (!task) throw Error('Карточка задачи отсутствует в ответе');
+    if(desktop&&currentView?.node===host&&host.isConnected)refreshDesktopCompanion();
     const owner=currentView;if(owner&&owner.node===host)owner.watches.push({id:'getTask',args:{path:{task_id:currentRoute.id}},value:JSON.stringify(result)});
     rememberRecentTask(task.id);
     const panel = currentRoute.panel || 'details', writable = can('tasks:write');
@@ -2521,15 +2559,15 @@ async function deviceFeedScreen(host,alive){
     const cfg=state.settings||{},enabled=h('input',{type:'checkbox',checked:!!cfg.enabled}),fast=h('input',{type:'checkbox',checked:!!cfg.fast});
     const interval=h('select',{'aria-label':'Интервал проверки'},[30,60,120,300,900,1800,3600].map(seconds=>h('option',{value:String(seconds)},seconds<60?seconds+' сек.':seconds/60+' мин.')));interval.value=String(cfg.seconds||900);if(!interval.value)interval.value='900';
     const checks=Object.entries(noticeTypeNames).map(([id,title])=>({id,check:h('input',{type:'checkbox',checked:(cfg.types||Object.keys(noticeTypeNames)).includes(id)}),title}));
-    const result=div('stack');replace(host,card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
-        info('В быстром режиме — от 30 секунд. В обычном режиме Android запускает фоновую проверку не чаще 15 минут; после остановки быстрой службы используется обычный режим.'),
-        checks.map(x=>h('label',{class:'choice'},x.check,x.title)),b('Сохранить настройки',async()=>{try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id)}});if(alive())draw();}catch(e){toast(errText(e));}},'primary full'),
-        p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),state.permission===false?info('Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
-        cfg.enabled?p('Фоновая служба: '+(state.fastRunning?'работает':'обычный режим')+' · '+(state.lastPoll?'Последняя проверка: '+state.lastPoll:'Ещё не проверено'),'muted'):null,state.error?div('error',state.error):null),result);
+    const result=div('stack');replace(host,card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),desktop?null:h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
+        info(desktop?'Проверка от 30 секунд, пока приложение работает, в том числе в системном трее. После полного выхода и во время сна компьютера проверки не выполняются.':'В быстром режиме — от 30 секунд. В обычном режиме Android запускает фоновую проверку не чаще 15 минут; после остановки быстрой службы используется обычный режим.'),
+        checks.map(x=>h('label',{class:'choice'},x.check,x.title)),b('Сохранить настройки',async()=>{try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id)}});if(alive())draw();}catch(e){toast(errText(e));}},'primary full'),
+        p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),state.permission===false?info(desktop?'Системные уведомления недоступны. Проверьте настройки ОС.':'Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
+        cfg.enabled?p((desktop?'Фоновая проверка: ':'Фоновая служба: ')+(state.fastRunning?'работает':'обычный режим')+' · '+(state.lastPoll?'Последняя проверка: '+state.lastPoll:'Ещё не проверено'),'muted'):null,state.error?div('error',state.error):null),result);
     function renderInbox(data){
         const events=Array.isArray(data.pending)?data.pending:[],grouped=new Map();for(const e of [...events].reverse()){const key=String(e.task_id);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(e);}
         replace(result,section('Получено: '+(events.length+(data.overflow||0)),b('Обновить',()=>native('deviceNotifications',{action:'read'}).then(renderInbox).catch(e=>toast(errText(e))),'quiet')),
-            p('Смахивание системного уведомления очищает показанные события только на устройстве. Открытие уведомления не отмечает его прочитанным.','muted'),
+            p(desktop?'События хранятся локально. Windows может передать ручное закрытие уведомления; если ОС не передала это событие, очистите сводку здесь. Открытие не отмечает событие прочитанным в Tasky.':'Смахивание системного уведомления очищает показанные события только на устройстве. Открытие уведомления не отмечает его прочитанным.','muted'),desktop&&events.length+(data.overflow||0)>0?b('Очистить локальную сводку',()=>confirmAction('Очистить уведомления?','Серверная лента Tasky не изменится.',async()=>{const next=await native('deviceNotifications',{action:'acknowledge'});if(alive())renderInbox(next);}), 'quiet'):null,
             ...[...grouped.values()].map(items=>{const byActor=new Map();for(const e of items){if(!byActor.has(e.actor))byActor.set(e.actor,[]);byActor.get(e.actor).push(e);}return card(row(H(items[0].task||'События'),items[0].task_id&&can('tasks:read')?b('Открыть',()=>go('task',{id:items[0].task_id}),'quiet'):null),...[...byActor].map(([actor,rows])=>div('notice-actor',h('strong',{text:actor+' · '+rows.length+' событий'}),p(dateText(rows[0].date)+' — '+rows[0].title,'muted'),...rows.map(e=>e.comment?div('notice-comment',p(dateText(e.date),'muted'),markdown(e.comment,false)):e.type?.includes('comment')?p(dateText(e.date)+' · Текст комментария недоступен','muted'):null))));}),!events.length?empty('Новых уведомлений нет'):null,data.overflow?info('Ещё '+data.overflow+' более ранних событий доступны в ленте Tasky.'):null);
     }renderInbox(state);
     if(currentView?.node===host)currentView.refreshers.push(async()=>{const data=await native('deviceNotifications',{action:'read'});if(alive()&&currentView?.node===host)renderInbox(data);});
@@ -2539,6 +2577,9 @@ async function receiveNotificationInbox(){
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
 async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
+async function desktopSettings(){
+    try{const state=await native('desktopSettings',{action:'read'});const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable}),auto=h('input',{type:'checkbox',checked:state.autoStart});modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full')));}catch(e){toast(errText(e));}
+}
 function moreScreen(host) {
     const menu = (title, description, action, icon = 'more') => b([
         div('menu-icon', ico(icon)), div('grow', h('strong', {text:title}), p(description, 'muted')), ico('chevron')
@@ -2558,14 +2599,15 @@ function moreScreen(host) {
         !can('tasks:read') && can('tasks:write') ? menu('Создать задачу', 'Ключ разрешает создание без чтения', () => taskForm(), 'plus') : null,
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
+        desktop?menu('Настройки ПК','Системный трей и автозапуск',desktopSettings):null,
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
-        menu('Проверить обновления', 'GitHub Releases · подписанный APK', () => native('updates').catch(error => toast(errText(error)))),
+        menu('Проверить обновления', desktop?'GitHub Releases · последняя версия для ПК':'GitHub Releases · подписанный APK', () => native('updates').catch(error => toast(errText(error)))),
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
-        menu('Открывать ссылки Tasky','Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
+        menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.5.3 · API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.0 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive())replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}
@@ -2614,5 +2656,6 @@ async function reportFilter(r){
     form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
+if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='invalidated')window.taskySessionInvalidated(value);});
 boot();
 })();

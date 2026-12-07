@@ -1,0 +1,35 @@
+'use strict';
+const P=require('./policy.cjs');
+// Only GET operations, including enrichment. Watermark and pending inbox are independent of Tasky read flags.
+function eventDate(raw){if(typeof raw!=='string')throw Error('Unknown event date');const m=/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(raw);if(!m)throw Error('Unknown event date');return m[1]+' '+m[2];}
+async function scanFeed(get,previous={}){
+    const baseline=!previous.baseline,prior=previous.watermark||'',seen=new Set(previous.atWatermark||[]),fresh=new Map(),names=new Map(),at=new Set(seen);let watermark=prior;
+    for(const category of ['active','archive']){
+        let cursor;const cursors=new Set();
+        for(let page=0;;page++){
+            if(page>=100)throw Error('Too many new events; retained cursor for next poll');
+            const result=await get('listNotifications',{query:{category,limit:50,...(!baseline&&prior?{created_from:prior}:{}),...(cursor?{before_id:cursor}:{})}});
+            if(!Array.isArray(result.events))throw Error('Invalid notification response');
+            for(const task of result.linked?.tasks||[])if(P.pos(task.id))names.set(task.id,P.clip(task.title,300));
+            let reached=false;
+            for(const raw of result.events){const id=raw.id,date=eventDate(raw.date);if(typeof id!=='string'||!id||id.length>128)throw Error('Unknown event ID');const e={...raw,date};if(date>watermark){watermark=date;at.clear();}if(date===watermark)at.add(id);
+                if(!baseline){if(date<prior){reached=true;break;}if(date>prior||date===prior&&!seen.has(id))fresh.set(id,e);}
+            }
+            // Baseline records only the newest timestamp and all IDs tied at that timestamp.
+            if(reached||baseline&&result.events.length&&eventDate(result.events.at(-1).date)<watermark)break;
+            cursor=result.next_before_id;if(!cursor)break;if(typeof cursor!=='string'||cursors.has(cursor))throw Error('Invalid notification cursor');cursors.add(cursor);
+        }
+    }
+    if(at.size>10000)throw Error('Too many events at the same timestamp');
+    return {baseline:true,watermark,atWatermark:[...at],fresh:[...fresh.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id)),names};
+}
+async function enrichFeed(get,identity,scan,settings){
+    const scopes=identity.apikey.scopes,events=scan.fresh.filter(e=>settings.types.includes(P.category(e))),people=new Map([[identity.user.id,P.clip(identity.user.name,160)]]),comments=new Map();
+    if(events.length&&scopes.includes('account:read')){try{const users=await get('listUsers');for(const u of users.users||[])people.set(u.id,P.clip(u.name,160));}catch(e){if(e.retryAfter)throw e;}}
+    if(scopes.includes('comments:read')){let lookups=0;for(const e of events){const cid=P.commentId(e),tid=e.task_id;if(!cid||P.comment(e)||!P.pos(tid)||comments.has(tid)||lookups>=10)continue;lookups++;
+        try{const values=new Map();let cursor;for(let page=0;page<3;page++){const res=await get('listComments',{path:{task_id:tid},query:{limit:50,...(cursor?{before_id:cursor}:{})}});for(const c of res.comments||[])values.set(c.id,P.clip(c.text,8000));const needed=events.filter(x=>x.task_id===tid&&P.commentId(x)&&!P.comment(x));if(needed.every(x=>values.has(P.commentId(x))))break;const next=res.next_before_id;if(!next||next===cursor)break;cursor=next;}comments.set(tid,values);}catch(e){if(e.retryAfter)throw e;}
+    }}
+    return events.map(e=>({id:e.id,date:e.date,type:P.clip(e.type,100),title:P.clip(e.title,300)||P.clip(e.type,100),task_id:P.pos(e.task_id)?e.task_id:0,task:scan.names.get(e.task_id)||(P.pos(e.task_id)?`Задача #${e.task_id}`:'Tasky'),actor:people.get(e.owner_id)||(P.pos(e.owner_id)?`Сотрудник #${e.owner_id}`:'Tasky'),comment:P.comment(e)||comments.get(e.task_id)?.get(P.commentId(e))||''}));
+}
+function mergeFeed(feed,scan,events){feed.pending=feed.pending||[];const ids=new Set(feed.pending.map(e=>e.id));let added=0;for(const event of events){if(ids.has(event.id))continue;ids.add(event.id);feed.sequence=(feed.sequence||0)+1;feed.pending.push({...event,seq:feed.sequence});added++;}feed.baseline=scan.baseline;feed.watermark=scan.watermark;feed.atWatermark=scan.atWatermark;P.trimPending(feed);return added;}
+module.exports={scanFeed,enrichFeed,mergeFeed,eventDate};

@@ -38,6 +38,7 @@ with sync_playwright() as pw:
         '<link rel="stylesheet" href="style.css">',
         '<style>' + (assets / 'style.css').read_text() + '</style>',
     )
+    html = html.replace('<link rel="stylesheet" href="desktop.css">', '')
     page.set_content(html)
     page.evaluate('window.__fixtureDisableAutoRefresh = true')
     for path in [assets / 'spec.js', assets / 'project-icons.js', assets / 'api.js', ROOT / 'tests/mock-bridge.js', assets / 'avatars.js', assets / 'reports.js', assets / 'ui-state.js', assets / 'app.js']:

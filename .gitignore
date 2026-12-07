@@ -38,3 +38,9 @@ node_modules/
 coverage/
 .DS_Store
 Thumbs.db
+
+# Desktop build outputs
+/desktop/generated/
+/desktop-dist/
+
+/desktop-release/

@@ -1,4 +1,4 @@
-name: Android CI
+name: Android, Windows and Linux CI
 on:
   push:
     branches: [main]
@@ -112,9 +112,102 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  desktop-lock:
+    if: github.event_name != 'push' || github.event.deleted != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Resolve desktop dependency lock
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mwTaskyAndroid-desktop-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    needs: desktop-lock
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-2025
+          - platform: linux
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v7
+        with:
+          name: mwTaskyAndroid-desktop-lock
+          path: .
+      - name: Check release version
+        run: node -e "const v=require('./package.json').version;if(process.env.GITHUB_REF_TYPE==='tag'&&process.env.GITHUB_REF_NAME!=='v'+v)throw Error('Tag and desktop version differ');"
+      - name: Install Linux runtime and packaging dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0t64 libnss3 libasound2t64 libsecret-1-0 libfuse2t64 xvfb xauth fakeroot
+      - name: Install desktop dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Test desktop platform policies and feed aggregation
+        run: npm run desktop:check
+      - name: Test desktop UI (Linux)
+        if: matrix.platform == 'linux'
+        env:
+          DESKTOP_SCREENSHOT_DIR: ${{ runner.temp }}/tasky-desktop-ui
+        run: |
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+          xvfb-run -a -s "-screen 0 1600x1000x24" npm run desktop:smoke
+      - name: Test desktop UI (Windows)
+        if: matrix.platform == 'windows'
+        env:
+          DESKTOP_SCREENSHOT_DIR: ${{ runner.temp }}/tasky-desktop-ui
+        run: npm run desktop:smoke
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: mwTaskyAndroid-desktop-ui-${{ matrix.platform }}
+          path: ${{ runner.temp }}/tasky-desktop-ui
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Generate application icon
+        run: npm run desktop:icon
+      - name: Package Windows x64
+        if: matrix.platform == 'windows'
+        run: npm run desktop:win
+      - name: Package Linux x64
+        if: matrix.platform == 'linux'
+        run: npm run desktop:linux
+      - name: Stage desktop packages and checksums
+        run: node ci/stage-desktop.cjs ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: mwTaskyAndroid-desktop-${{ matrix.platform }}
+          path: desktop-release/
+          if-no-files-found: error
+          retention-days: 7
+
   release:
-    needs: build
-    if: needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.event.deleted != true
+    needs: [build, desktop]
+    if: needs.build.result == 'success' && needs.desktop.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.event.deleted != true
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -126,6 +219,14 @@ jobs:
         with:
           name: mwTaskyAndroid-release
           path: dist
+      - uses: actions/download-artifact@v7
+        with:
+          name: mwTaskyAndroid-desktop-windows
+          path: dist/windows
+      - uses: actions/download-artifact@v7
+        with:
+          name: mwTaskyAndroid-desktop-linux
+          path: dist/linux
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v3
         with:
@@ -133,6 +234,11 @@ jobs:
             dist/mwTaskyAndroid.apk
             dist/update.json
             dist/SHA256SUMS.txt
+            dist/windows/mwTaskyAndroid-Windows-x64.exe
+            dist/windows/SHA256SUMS-windows.txt
+            dist/linux/mwTaskyAndroid-Linux-x64.AppImage
+            dist/linux/mwTaskyAndroid-Linux-amd64.deb
+            dist/linux/SHA256SUMS-linux.txt
           fail_on_unmatched_files: true
           generate_release_notes: true
           body_path: RELEASE_NOTES.md

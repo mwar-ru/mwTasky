@@ -23,6 +23,8 @@ HTML = re.sub(r'<script defer[^>]*></script>', '', HTML)
 HTML = HTML.replace('<link rel="stylesheet" href="style.css">',
                     '<style>' + (ASSETS / 'style.css').read_text() + '</style>')
 
+HTML = HTML.replace('<link rel="stylesheet" href="desktop.css">', '')
+
 
 def mount(browser, initial=None, seed=True, before_app=None):
     page = browser.new_page(viewport={'width': 393, 'height': 740},
