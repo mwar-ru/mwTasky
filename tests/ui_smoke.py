@@ -600,51 +600,75 @@ with sync_playwright() as pw:
         expect(page.locator('.attachment-registry').get_by_role('button',name='Скачать '+filename,exact=True)).to_have_count(1)
         expect(page.locator('.attachment-registry').get_by_role('button',name='Скачать '+filename,exact=True)).to_be_visible()
 
-    # Appearance: two independent accents, fixed/adaptive modes, preview/cancel,
-    # contrast on extreme colors, persistence, and restoring the stock palette.
+    # Shared two-endpoint palette, both live theme samples regardless of selected mode,
+    # gradient toggling, contrast across the full fill, migration/persistence and cancel.
     nav('Ещё')
     page.get_by_text('Оформление',exact=True).click()
     mode=page.get_by_label('Тема',exact=True)
-    light_color=page.get_by_label('Акцент светлой темы — HEX',exact=True)
-    dark_color=page.get_by_label('Акцент тёмной темы — HEX',exact=True)
-    mode.select_option('light')
-    light_color.fill('#ffffff')
-    page.wait_for_function("document.documentElement.dataset.theme==='light'")
+    first=page.get_by_label('Цвет №1 — HEX',exact=True)
+    second=page.get_by_label('Цвет №2 — HEX',exact=True)
+    gradient=page.get_by_label('Использовать градиенты',exact=True)
+    light_sample=page.locator('.appearance-preview[data-theme="light"]')
+    dark_sample=page.locator('.appearance-preview[data-theme="dark"]')
+    expect(light_sample).to_be_visible()
+    expect(dark_sample).to_be_visible()
     contrast_test='''() => {
-      const s=getComputedStyle(document.documentElement);
-      const color=k=>s.getPropertyValue(k).trim();
       const lum=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
       const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
-      return ratio(color('--action-text'),color('--accent2'))>=4.5 && ['--surface','--surface2','--tint'].every(k=>ratio(color('--accent-ink'),color(k))>=4.5);
+      const mix=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-t)+parseInt(b.slice(i,i+2),16)*t).toString(16).padStart(2,'0')).join('');
+      return [document.documentElement,...document.querySelectorAll('.appearance-preview')].every(node=>{
+        const s=getComputedStyle(node),c=k=>s.getPropertyValue(k).trim();
+        return Array.from({length:101},(_,i)=>mix(c('--action-start'),c('--action-end'),i/100)).every(bg=>ratio(c('--action-text'),bg)>=4.5) &&
+          ['--accent-ink','--accent-mid-ink','--accent-alt-ink'].every(k=>['--surface','--surface2','--tint','--tint-mid','--tint-alt'].every(bg=>ratio(c(k),c(bg))>=4.5));
+      });
     }'''
+    mode.select_option('light')
+    first.fill('#ffffff')
+    second.fill('#000000')
+    gradient.check()
+    page.wait_for_function("document.documentElement.dataset.theme==='light'")
     assert page.evaluate(contrast_test)
     mode.select_option('dark')
-    dark_color.fill('#000000')
     page.wait_for_function("document.documentElement.dataset.theme==='dark'")
+    expect(light_sample).to_be_visible()
+    expect(dark_sample).to_be_visible()
     assert page.evaluate(contrast_test)
-    light_color.fill('#9d174d')
-    dark_color.fill('#84cc16')
-    snapshot('appearance-dark-custom')
+    first.fill('#9d174d')
+    second.fill('#84cc16')
+    assert page.evaluate("document.querySelector('.appearance-palette-swatch:first-child').style.backgroundColor==='rgb(157, 23, 77)' && document.querySelector('.appearance-palette-swatch:last-child').style.backgroundColor==='rgb(132, 204, 22)'")
+    for sample in [light_sample,dark_sample]:
+        assert sample.locator('.appearance-sample-action').evaluate("el=>getComputedStyle(el).backgroundImage.includes('linear-gradient')")
+        assert sample.evaluate("el=>getComputedStyle(el).getPropertyValue('--accent').trim()!==getComputedStyle(el).getPropertyValue('--accent-alt').trim()")
+    gradient.uncheck()
+    for sample in [light_sample,dark_sample]:
+        assert sample.locator('.appearance-sample-action').evaluate("el=>getComputedStyle(el).backgroundImage==='none'")
+    gradient.check()
+    assert page.evaluate(contrast_test)
+    snapshot('appearance-both-themes')
     mode.select_option('system')
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','light':'#9d174d','dark':'#84cc16'}
+    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True}
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')==expected
     page.emulate_media(color_scheme='dark')
-    page.wait_for_function("document.documentElement.dataset.theme==='dark'&&getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()==='#84cc16'")
+    page.wait_for_function("document.documentElement.dataset.theme==='dark'")
+    assert page.evaluate(contrast_test)
     page.emulate_media(color_scheme='light')
-    page.wait_for_function("document.documentElement.dataset.theme==='light'&&getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()==='#9d174d'")
+    page.wait_for_function("document.documentElement.dataset.theme==='light'")
+    assert page.evaluate(contrast_test)
     page.get_by_text('Оформление',exact=True).click()
-    expect(light_color).to_have_value('#9d174d')
-    expect(dark_color).to_have_value('#84cc16')
+    expect(first).to_have_value('#9d174d')
+    expect(second).to_have_value('#84cc16')
+    expect(gradient).to_be_checked()
     button('Вернуть стандартное оформление').click()
     button('Отмена').click()
     page.locator('.overlay').wait_for(state='detached')
-    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")=='#9d174d'
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')==expected
     page.get_by_text('Оформление',exact=True).click()
     button('Вернуть стандартное оформление').click()
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','light':'#4c85f5','dark':'#7da8ff'}
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False}
 
     # Progress and ready update button, including the same state on re-entering More.
     nav('Ещё')

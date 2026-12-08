@@ -162,12 +162,13 @@ test('automatic image previews default to on, are strictly boolean, and stay iso
 test('appearance is normalized and saved independently for each profile', async () => {
     const h=harness();try {
         const a=await h.prefs.activate('profile-a');
-        assert.deepEqual(clone(a.appearance),{mode:'system',light:'#4c85f5',dark:'#7da8ff'});
-        a.appearance={mode:'dark',light:'#AABBCC',dark:'#12AB34'};
+        assert.deepEqual(clone(a.appearance),{mode:'system',first:'#4c85f5',second:'#7da8ff',gradient:false});
+        a.appearance={mode:'dark',first:'#AABBCC',second:'#12AB34',gradient:true};
         assert.equal(h.prefs.save(a),true);assert.equal(await h.prefs.flush(),true);
         h.setActive('profile-b');const b=await h.prefs.activate('profile-b');
-        assert.deepEqual(clone(b.appearance),{mode:'system',light:'#4c85f5',dark:'#7da8ff'});
-        h.setActive('profile-a');assert.deepEqual(clone((await h.prefs.activate('profile-a')).appearance),{mode:'dark',light:'#aabbcc',dark:'#12ab34'});
-        assert.deepEqual(clone(h.prefs.normalize({appearance:{mode:'invalid',light:'red',dark:'#123'}}).appearance),{mode:'system',light:'#4c85f5',dark:'#7da8ff'});
+        assert.deepEqual(clone(b.appearance),{mode:'system',first:'#4c85f5',second:'#7da8ff',gradient:false});
+        h.setActive('profile-a');assert.deepEqual(clone((await h.prefs.activate('profile-a')).appearance),{mode:'dark',first:'#aabbcc',second:'#12ab34',gradient:true});
+        assert.deepEqual(clone(h.prefs.normalize({appearance:{mode:'dark',light:'#AABBCC',dark:'#12AB34'}}).appearance),{mode:'dark',first:'#aabbcc',second:'#12ab34',gradient:false});
+        assert.deepEqual(clone(h.prefs.normalize({appearance:{mode:'invalid',first:'red',second:'#123',gradient:'true'}}).appearance),{mode:'system',first:'#4c85f5',second:'#7da8ff',gradient:false});
     } finally {h.prefs.reset();}
 });

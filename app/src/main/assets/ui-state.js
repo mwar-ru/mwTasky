@@ -12,11 +12,16 @@
     let generation = 0, profileId = null, ready = false, pending = null, tail = Promise.resolve();
     let scheduled = null, lastSaved = '', version = 0, failure = '';
 
-    const defaultAppearance = () => ({mode:'system', light:'#4c85f5', dark:'#7da8ff'});
+    const defaultAppearance = () => ({mode:'system', first:'#4c85f5', second:'#7da8ff', gradient:false});
     function normalizeAppearance(value) {
         const source = object(value), result = defaultAppearance();
         if (['system','light','dark'].includes(source.mode)) result.mode = source.mode;
-        for (const key of ['light','dark']) if (typeof source[key] === 'string' && /^#[a-f0-9]{6}$/i.test(source[key])) result[key] = source[key].toLowerCase();
+        // Migrate the two per-theme colors from the first v0.6.12 build.
+        for (const [key, legacy] of [['first','light'],['second','dark']]) {
+            const color=own(source,key)?source[key]:source[legacy];
+            if (typeof color==='string' && /^#[a-f0-9]{6}$/i.test(color)) result[key]=color.toLowerCase();
+        }
+        if(typeof source.gradient==='boolean')result.gradient=source.gradient;
         return result;
     }
     function defaults() {

@@ -97,10 +97,12 @@ public class ProfilePolicyTest {
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("autoImagePreviews","false")));
     }
     @Test public void appearanceAllowsOnlyModesAndHexColors() {
-        assertEquals(map("mode","dark","light","#abcdef","dark","#123456"),
-            UiStatePolicy.sanitize(map("appearance",map("mode","dark","light","#ABCDEF","dark","#123456","unknown","ignore"))).get("appearance"));
+        assertEquals(map("mode","dark","first","#abcdef","second","#123456","gradient",true),
+            UiStatePolicy.sanitize(map("appearance",map("mode","dark","first","#ABCDEF","second","#123456","gradient",true,"unknown","ignore"))).get("appearance"));
         for (String invalid : new String[]{"red", "#123", "#1234567", "url(x)"})
             assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("light",invalid))));
+        assertEquals(map("light","#abcdef","dark","#123456"), UiStatePolicy.sanitize(map("appearance",map("light","#ABCDEF","dark","#123456"))).get("appearance"));
+        assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("gradient","true"))));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("mode","other"))));
     }
 }

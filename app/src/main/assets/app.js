@@ -28,18 +28,44 @@ function themeMix(a,b,weight){const x=themeRGB(a),y=themeRGB(b);return themeHex(
 function themeLuminance(color){return themeRGB(color).map(x=>{x/=255;return x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4;}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);}
 function themeContrast(a,b){const x=themeLuminance(a),y=themeLuminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
 function themeReadable(color,surfaces,target,minimum){for(let i=0;i<=100;i++){const candidate=themeMix(color,target,i/100);if(surfaces.every(bg=>themeContrast(candidate,bg)>=minimum))return candidate;}return target;}
-function applyAppearance(value=appearancePreview||preferences.appearance){
-    const a=P.normalizeAppearance(value), mode=a.mode==='system'?(themeMedia.matches?'dark':'light'):a.mode, dark=mode==='dark';
-    const root=document.documentElement;root.dataset.theme=mode;
-    const keys=['--accent','--accent2','--accent-ink','--action-text','--tint'];
-    for(const key of keys)root.style.removeProperty(key);
-    const selected=a[mode];if(selected===appearanceDefaults[mode])return;
+// Two palette endpoints are shared by both modes; only contrast corrections vary.
+function themePalette(value,mode){
+    const a=P.normalizeAppearance(value), dark=mode==='dark';
     const surface=dark?'#1c212a':'#ffffff', secondary=dark?'#252c37':'#f5f6f8', bg=dark?'#171b22':'#ffffff', target=dark?'#ffffff':'#000000';
-    const tint=themeMix(surface,selected,dark ? .20 : .12);
-    const accent=themeReadable(selected,[surface,bg,secondary],target,3);
-    const ink=themeReadable(selected,[surface,bg,secondary,tint],target,4.5);
-    const foreground=themeContrast(accent,'#ffffff')>=themeContrast(accent,'#000000')?'#ffffff':'#000000';
-    [accent,accent,ink,foreground,tint].forEach((color,i)=>root.style.setProperty(keys[i],color));
+    const surfaces=[surface,bg,secondary], raw=[a.first,themeMix(a.first,a.second,.5),a.second];
+    const tints=raw.map(c=>themeMix(surface,c,dark ? .20 : .12));
+    const accents=raw.map(c=>themeReadable(c,surfaces,target,3));
+    const inks=raw.map(c=>themeReadable(c,[...surfaces,...tints],target,4.5));
+    // One foreground must be readable across the entire gradient. Move both stops
+    // towards the mode's contrast target only as much as necessary. A safety margin
+    // covers rounding and non-monotone luminance between different RGB hues.
+    const foreground=dark?'#000000':'#ffffff';
+    const passes=c=>themeContrast(c,foreground)>=4.65&&surfaces.every(bg=>themeContrast(c,bg)>=3);
+    let stops=[target,target];
+    for(let i=0;i<=100;i++){
+        const candidate=[themeMix(raw[0],target,i/100),themeMix(raw[2],target,i/100)];
+        if(!candidate.every(passes))continue;
+        let readable=true;
+        for(let j=1;j<100;j++)if(!passes(themeMix(candidate[0],candidate[1],j/100))){readable=false;break;}
+        if(readable){stops=candidate;break;}
+    }
+    const fill=themeMix(stops[0],stops[1],.5);
+    // Explicit sRGB interpolation keeps the visual gradient identical to the palette
+    // calculation on newer engines; the fallback works on older Android WebViews.
+    const direction='110deg', gradient='linear-gradient('+direction+', '+stops.join(', ')+')';
+    const srgb='linear-gradient('+direction+' in srgb, '+stops.join(', ')+')';
+    const primary=a.gradient?(window.CSS?.supports('background',srgb)?srgb:gradient):fill;
+    return {'--accent':accents[0],'--accent2':fill,'--accent-alt':accents[2],'--accent-mid':accents[1],
+        '--accent-ink':inks[0],'--accent-mid-ink':inks[1],'--accent-alt-ink':inks[2],
+        '--action-text':foreground,'--tint':tints[0],'--tint-mid':tints[1],'--tint-alt':tints[2],
+        '--action-start':stops[0],'--action-end':stops[1],'--primary-fill':primary};
+}
+function paintPalette(node,value,mode){
+    for(const [key,color] of Object.entries(themePalette(value,mode)))node.style.setProperty(key,color);
+}
+function applyAppearance(value=appearancePreview||preferences.appearance){
+    const a=P.normalizeAppearance(value), mode=a.mode==='system'?(themeMedia.matches?'dark':'light'):a.mode;
+    const root=document.documentElement;root.dataset.theme=mode;paintPalette(root,a,mode);
 }
 applyAppearance();
 if(themeMedia.addEventListener)themeMedia.addEventListener('change',()=>applyAppearance());else themeMedia.addListener(()=>applyAppearance());
@@ -2146,28 +2172,49 @@ function appearanceSettings(){
     const original=P.normalizeAppearance(preferences.appearance), epoch=session;
     const modes=[['system','Адаптивная (как в системе)'],['light','Светлая'],['dark','Тёмная']];
     const colorFields={};let modeControl=null;
-    const sample=card(row(h('span',{class:'appearance-swatch'}),h('strong',{text:'Предпросмотр оформления'})),
-        h('div',{class:'notice'},'Акцентный текст и выделенные элементы'),h('div',{class:'primary appearance-sample-action'},'Основное действие'));
-    sample.classList.add('appearance-sample');
-    const current=()=>({mode:modeControl?.value||original.mode,light:colorFields.light?.hex.value.trim()??original.light,dark:colorFields.dark?.hex.value.trim()??original.dark});
+    const gradient=h('input',{type:'checkbox',checked:original.gradient,'aria-label':'Использовать градиенты'});
+    const gradientField=h('label',{class:'row appearance-gradient'},gradient,h('span',{text:'Использовать градиенты'}));
+    const palette=div('appearance-palette');palette.setAttribute('aria-label','Промежуточные оттенки');
+    const swatches=Array.from({length:9},()=>div('appearance-palette-swatch'));add(palette,swatches);
+    function sample(mode,title){
+        const node=h('section',{class:'appearance-preview','data-theme':mode,'aria-label':title+' — предпросмотр'},
+            h('strong',{class:'appearance-preview-title',text:title}),
+            div('appearance-preview-nav',div('nav-btn active',ico('tasks'),h('span',{text:'Задачи'})),div('nav-btn',ico('projects'),h('span',{text:'Проекты'}))),
+            h('div',{class:'filter-chip selected appearance-preview-filter'},'Мои активные'),
+            div('appearance-preview-task',h('strong',{text:'Пример задачи'}),h('span',{class:'appearance-preview-link',text:'Открыть задачу'}),
+                row(h('span',{class:'notification-dot unread'}),h('span',{class:'timer-dock-time',text:'01:24:08'}))),
+            div('notice','Выделенный элемент'),
+            div('primary appearance-sample-action',ico('plus'),h('span',{text:'Создать'})));
+        paintPalette(node,original,mode);return node;
+    }
+    const samples=[sample('light','Светлая тема'),sample('dark','Тёмная тема')];
+    const previews=div('appearance-preview-grid',samples);
+    const current=()=>({mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked});
     const validColor=v=>/^#[a-f0-9]{6}$/i.test(v);
-    const preview=()=>{const value=current();for(const key of ['light','dark'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));if(!validColor(value.light)||!validColor(value.dark))return;appearancePreview=P.normalizeAppearance(value);applyAppearance();};
+    const preview=()=>{
+        const value=current();for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
+        if(!validColor(value.first)||!validColor(value.second))return;
+        appearancePreview=P.normalizeAppearance(value);applyAppearance();
+        for(const node of samples)paintPalette(node,appearancePreview,node.dataset.theme);
+        swatches.forEach((node,i)=>{const color=themeMix(appearancePreview.first,appearancePreview.second,i/8);node.style.backgroundColor=color;node.title=color;});
+    };
     function colorField(key,title){
         const swatch=h('input',{type:'color',value:original[key],'aria-label':title+' — палитра'}),hex=h('input',{type:'text',value:original[key],maxlength:7,spellcheck:'false',autocapitalize:'off','aria-label':title+' — HEX'});
         colorFields[key]={swatch,hex};swatch.addEventListener('input',()=>{hex.value=swatch.value;preview();});hex.addEventListener('input',()=>{if(validColor(hex.value.trim()))swatch.value=hex.value.trim().toLowerCase();preview();});
         return div('field',label(title),div('appearance-color-row',swatch,hex));
     }
-    const light=colorField('light','Акцент светлой темы'),dark=colorField('dark','Акцент тёмной темы');
-    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;modeControl.value=appearanceDefaults.mode;for(const key of ['light','dark'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];preview();},'quiet full');
+    const first=colorField('first','Цвет №1'),second=colorField('second','Цвет №2');
+    gradient.addEventListener('change',preview);
+    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;preview();},'quiet full');
     const editor=form('Оформление',[selectField('mode','Тема',modes,original.mode,{required:true})],async values=>{
-        const value={...current(),mode:values.mode};if(!validColor(value.light)||!validColor(value.dark))throw Error('Введите оба цвета в формате #RRGGBB.');
+        const value={...current(),mode:values.mode};if(!validColor(value.first)||!validColor(value.second))throw Error('Введите оба цвета в формате #RRGGBB.');
         if(epoch!==session)return false;const previous=preferences.appearance;preferences.appearance=P.normalizeAppearance(value);
         const saved=persistPreferences(true)&&await P.flush();
         if(epoch!==session)return false;
         if(!saved){preferences.appearance=previous;persistPreferences(true);throw Error('Не удалось сохранить оформление. Повторите попытку.');}
         appearancePreview=null;applyAppearance();draw();toast('Оформление сохранено');
-    },{extra:stack(light,dark,sample,p('Цвет текста и оттенки подсветки автоматически подбираются для контрастности. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
-    modeControl=editor.controls[0][1].node.querySelector('select');modeControl.addEventListener('change',preview);
+    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,gradientField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Оттенки и контраст надписей автоматически адаптируются к фону. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
+    modeControl=editor.controls[0][1].node.querySelector('select');modeControl.addEventListener('change',preview);preview();
 }
 function imagePreviewSettings(){
     form('Изображения',[selectField('auto','Автоматически загружать превью',[['yes','Да'],['no','Нет, по нажатию']],preferences.autoImagePreviews===false?'no':'yes',{required:true})],async values=>{

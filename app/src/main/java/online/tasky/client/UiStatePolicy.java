@@ -18,11 +18,15 @@ final class UiStatePolicy {
         if (source.containsKey("appearance")) {
             Map<String,Object> input = object(source.get("appearance")), clean = new LinkedHashMap<>();
             if (input.containsKey("mode")) clean.put("mode", choice(input.get("mode"), "system", "light", "dark"));
-            for (String key : new String[]{"light", "dark"}) {
+            for (String key : new String[]{"first", "second", "light", "dark"}) {
                 if (!input.containsKey(key)) continue;
                 String color = text(input.get(key), 7);
                 if (!color.matches("#[a-fA-F0-9]{6}")) throw invalid();
                 clean.put(key, color.toLowerCase(java.util.Locale.ROOT));
+            }
+            if (input.containsKey("gradient")) {
+                if (!(input.get("gradient") instanceof Boolean)) throw invalid();
+                clean.put("gradient", input.get("gradient"));
             }
             out.put("appearance", clean);
         }
