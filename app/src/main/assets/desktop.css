@@ -154,3 +154,8 @@
 /* Keep the content and companion pane below the chrome at every width. */
 .desktop-chrome .overlay { top:var(--desktop-menu-height); }
 .tasky-desktop .task-actions-menu button { background-image:none; }
+
+/* Shared task detail reflows against the actual remaining workspace. */
+.tasky-desktop .content.task-detail .task-detail-grid { grid-template-columns:minmax(0,1fr); gap:8px; }
+@container (min-width:660px) { .tasky-desktop .content.task-detail .task-detail-grid { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); } }
+.tasky-desktop .content.task-detail .task-detail-grid .task-detail-side { padding:0; border:0; }

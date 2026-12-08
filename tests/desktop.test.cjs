@@ -114,7 +114,7 @@ test('legacy shared config receives the already saved appearance before reading 
  // Simulate the precise old schema and old saved merge base. The previous
  // release exported all other UI settings but never exported appearance.
  C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));
- legacy.schema=1;delete legacy.settings.ui.appearance;delete a.sharedConfig.base.ui.appearance;
+ legacy.schema=1;delete legacy.settings.ui.appearance;delete legacy.settings.ui.feedDisplay;delete a.sharedConfig.base.ui.appearance;delete a.sharedConfig.base.ui.feedDisplay;
  legacy.settings.ui.recentDoneHours=48;fs.writeFileSync(file,JSON.stringify(legacy));
  // A previously linked PC with an unsynchronized local theme and a stale
  // legacy base. Even changed legacy sections must not overwrite the file on
@@ -123,7 +123,7 @@ test('legacy shared config receives the already saved appearance before reading 
  a.uiState.recentDoneHours=72; // local legacy edit: existing remote section wins
 
  C.sync(a);const migrated=JSON.parse(fs.readFileSync(file,'utf8'));
- assert.equal(migrated.schema,2);assert.deepEqual(migrated.settings.ui.appearance,appearance);assert.deepEqual(a.uiState.appearance,appearance);assert.equal(a.uiState.recentDoneHours,48);assert.equal(a.uiState.drafts['99'].text,'private draft');
+ assert.equal(migrated.schema,3);assert.deepEqual(migrated.settings.ui.appearance,appearance);assert.deepEqual(a.uiState.appearance,appearance);assert.equal(a.uiState.recentDoneHours,48);assert.equal(a.uiState.drafts['99'].text,'private draft');
  assert.deepEqual(a.sharedConfig.base.ui.appearance,appearance);const bytes=fs.readFileSync(file,'utf8');C.sync(a);assert.equal(fs.readFileSync(file,'utf8'),bytes);
  C.sync(late);assert.deepEqual(late.uiState.appearance,appearance);assert.equal(late.uiState.recentDoneHours,48);assert.equal(late.feed.settings.enabled,true);assert.equal(late.uiState.drafts['77'].text,'other draft');assert.equal(fs.readFileSync(file,'utf8'),bytes);
  // The later device can now make real changes and both devices converge.
@@ -164,4 +164,13 @@ test('timer notice: verified active run, pause/resume, dismissal and profile iso
     active={task_id:5513,title:'Fixture',work_time:150,start_stamp:Math.floor(now/1000)+1,total_time:150};task.start_stamp=active.start_stamp;await controller.refresh(true);const running=stored;const staleScope=scope;scope={...scope,id:'b',epoch:2,token:'other'};controller.reset();assert.equal(await controller.action(staleScope,running,'pause'),false);assert.equal(controller.visible,null);
     assert.throws(()=>T.activeState({}));assert.equal(T.pausedState(first,{task:{...task,state:'done'}},10),null);assert.equal(T.pausedState(first,{task:{...task,resp_id:11}},10),null);
     assert.equal(T.canAct('start',paused,{id:999,stamp:1}),false);assert.ok(renders.length>4);
+});
+
+test('schema 2 feed-mode migration preserves existing settings and keeps description drafts private',()=>{
+ const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-feed-migration-'));try{
+ const a={accountId:7,userId:18,keyId:'feed-fixture',token:'tasky_feed_fixture_long_token',uiState:{feedDisplay:'full',descriptionDrafts:{99:{text:'private-description',base:'1:123:456',updatedAt:1}}},sharedConfig:{folder:dir}};
+ C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));legacy.schema=2;delete legacy.settings.ui.feedDisplay;delete a.sharedConfig.base.ui.feedDisplay;fs.writeFileSync(file,JSON.stringify(legacy));
+ C.sync(a);const migrated=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(migrated.schema,3);assert.equal(migrated.settings.ui.feedDisplay,'full');assert.ok(!JSON.stringify(migrated).includes('private-description'));
+ const b={...structuredClone(a),uiState:{feedDisplay:'compact'},sharedConfig:{folder:dir}};C.sync(b);assert.equal(b.uiState.feedDisplay,'full');b.uiState.feedDisplay='compact';C.sync(b);C.sync(a);assert.equal(a.uiState.feedDisplay,'compact');assert.equal(a.uiState.descriptionDrafts['99'].text,'private-description');
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

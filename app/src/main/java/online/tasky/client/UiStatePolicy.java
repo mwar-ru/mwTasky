@@ -73,6 +73,8 @@ final class UiStatePolicy {
         if (source.containsKey("boards")) out.put("boards", boards(object(source.get("boards"))));
         if (source.containsKey("recentTaskIds")) out.put("recentTaskIds", ids(source.get("recentTaskIds"), 12));
         if (source.containsKey("drafts")) out.put("drafts", drafts(object(source.get("drafts"))));
+        if (source.containsKey("feedDisplay")) out.put("feedDisplay", choice(source.get("feedDisplay"), "compact", "full"));
+        if (source.containsKey("descriptionDrafts")) out.put("descriptionDrafts", descriptionDrafts(object(source.get("descriptionDrafts"))));
         return out;
     }
     private static IllegalArgumentException invalid() { return new IllegalArgumentException("Invalid UI state"); }
@@ -201,6 +203,21 @@ final class UiStatePolicy {
             if (board.containsKey("mode")) clean.put("mode", choice(board.get("mode"), "board", "list"));
             if (board.containsKey("stageId")) clean.put("stageId", board.get("stageId") == null ? null : ProfilePolicy.integer(board.get("stageId"), true));
             if (board.containsKey("states")) clean.put("states", states(board.get("states")));
+            out.put(entry.getKey(), clean);
+        }
+        return out;
+    }
+    private static Map<String, Object> descriptionDrafts(Map<String, Object> input) {
+        if (input.size() > 5) throw invalid();
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : input.entrySet()) {
+            if (!ProfilePolicy.idKey(entry.getKey())) throw invalid();
+            Map<String, Object> draft = object(entry.getValue()), clean = new LinkedHashMap<>();
+            clean.put("text", text(draft.get("text"), 100000));
+            String base = text(draft.get("base"), 32);
+            if (!base.matches("[0-9]{1,7}:[a-f0-9]{1,8}:[a-f0-9]{1,8}")) throw invalid();
+            clean.put("base", base);
+            if (draft.containsKey("updatedAt")) clean.put("updatedAt", ProfilePolicy.integer(draft.get("updatedAt"), false));
             out.put(entry.getKey(), clean);
         }
         return out;

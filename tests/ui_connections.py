@@ -184,16 +184,16 @@ with sync_playwright() as pw:
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
     btn(page, '+ Комментарий').click()
     draft = 'Черновик первого рабочего пространства — сохранить после перезапуска.'
-    page.get_by_label('Комментарий (Markdown)', exact=True).fill(draft)
+    page.get_by_label('Комментарий', exact=True).fill(draft)
     btn(page, 'Закрыть').click()
     flush(page)
     assert page.evaluate("window.__taskyFixture.preferences().drafts['5513'].text") == draft
     btn(page, '+ Комментарий').click()
-    expect(page.get_by_label('Комментарий (Markdown)', exact=True)).to_have_value(draft)
+    expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
     page.evaluate('window.__taskyFixture.failNextCommentWrite()')
     btn(page, 'Отправить').click()
     page.locator('.overlay .error').wait_for()
-    expect(page.get_by_label('Комментарий (Markdown)', exact=True)).to_have_value(draft)
+    expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
     flush(page)
     assert page.evaluate("window.__taskyFixture.preferences().drafts['5513'].text") == draft
     snapshot(page, 'comment-draft-after-error')
@@ -264,7 +264,7 @@ with sync_playwright() as pw:
     task_title(page, 'Подготовить договор для клиента').click()
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
     btn(page, '+ Комментарий').click()
-    expect(page.get_by_label('Комментарий (Markdown)', exact=True)).to_have_value(draft)
+    expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
     btn(page, 'Отправить').click()
     page.locator('.overlay').wait_for(state='detached')
     page.locator('.content').get_by_text(draft, exact=True).wait_for()

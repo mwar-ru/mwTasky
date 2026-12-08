@@ -54,7 +54,7 @@ const C=require('../desktop/profile-config.cjs'),{Vault}=require('../desktop/vau
 const sharedDir=path.join(dir,'shared');fs.mkdirSync(sharedDir);
 const savedAppearance={mode:'dark',first:'#274c77',second:'#b56576',gradient:true,intensity:65,noise:true,noiseIntensity:43,pattern:'diamonds',patternElements:true};
 const oldProfile={id:'legacy-inactive',accountId:999,userId:987,keyId:'old-key',accountName:'Old Workspace',userName:'Old User',token:'tasky_abc123_legacy_fixture_secret',lastUsedAt:0,uiState:{appearance:savedAppearance},feed:{},sharedConfig:{folder:sharedDir}};
-C.sync(oldProfile);const legacyFile=path.join(sharedDir,C.fileName(oldProfile));const legacyConfig=JSON.parse(fs.readFileSync(legacyFile,'utf8'));legacyConfig.schema=1;legacyConfig.profile.keyPrefix='task…';delete legacyConfig.settings.ui.appearance;delete oldProfile.sharedConfig.base.ui.appearance;fs.writeFileSync(legacyFile,JSON.stringify(legacyConfig));
+C.sync(oldProfile);const legacyFile=path.join(sharedDir,C.fileName(oldProfile));const legacyConfig=JSON.parse(fs.readFileSync(legacyFile,'utf8'));legacyConfig.schema=1;legacyConfig.profile.keyPrefix='task…';delete legacyConfig.settings.ui.appearance;delete legacyConfig.settings.ui.feedDisplay;delete oldProfile.sharedConfig.base.ui.appearance;delete oldProfile.sharedConfig.base.ui.feedDisplay;fs.writeFileSync(legacyFile,JSON.stringify(legacyConfig));
 const seedVault=new Vault(path.join(dir,'connections.enc'),safeStorage);seedVault.transaction(()=>{seedVault.state.profiles=[oldProfile];});
 const runtime=require('../desktop/main.cjs').run({test:true,transport,safeStorage});
 const deadline=Date.now()+60000;
@@ -137,6 +137,11 @@ const deadline=Date.now()+60000;
     }
  }
  await narrowWidths('Task list');
+ const headerActions=()=>js(`(()=>{const buttons=[...document.querySelectorAll('.header-actions > button')];return buttons.length===3&&Math.max(...buttons.map(b=>b.offsetHeight))-Math.min(...buttons.map(b=>b.offsetHeight))<=1&&buttons.every(b=>b.offsetHeight<=40);})()`);
+ assert.equal(await headerActions(),true,'Compact task header actions must share one height');
+ await js(`(()=>{const area=document.createElement('div');area.id='ci-autoscroll';area.style.cssText='position:fixed;left:120px;top:100px;width:120px;height:100px;overflow:auto;z-index:100';const child=document.createElement('div');child.style.height='1200px';area.append(child);document.body.append(area);area.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,button:1,clientX:160,clientY:125}));area.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,button:1,clientX:160,clientY:125}));document.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:160,clientY:225}));})()`);
+ await wait('document.querySelector("#ci-autoscroll").scrollTop>5');await js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));document.querySelector('#ci-autoscroll').remove()`);assert.equal(await js('!!document.querySelector(".mouse-autoscroll-marker")'),false);
+ console.log('Compact header and middle-button scrolling passed');
  await assertFilterGeometry('Filter arrow must share the summary row without increasing header height');
  const navigate=async label=>{const selector='.bottom-nav .nav-btn[title='+JSON.stringify(label)+']';assert.ok(await js(`!!document.querySelector(${JSON.stringify(selector)})`),'Missing desktop navigation button: '+label);await js(`document.querySelector(${JSON.stringify(selector)}).click()`);};
  // Clicking the title, summary and centred toggle must all open/close it.
@@ -181,6 +186,8 @@ const deadline=Date.now()+60000;
  await js('document.querySelector(".task-row-main").click()');await wait('!!document.querySelector(".task-detail-grid")');await wait('!!document.querySelector(".desktop-companion [data-desktop-task-id]")');assert.equal(await js('window.innerWidth<1100||document.querySelector(".desktop-companion").getBoundingClientRect().width>0'),true);
  await narrowWidths('Task details');
  win.setContentSize(1380,840);await delay(400);
+ assert.equal(await js('document.querySelector(".task-description .rich-editor")?.isContentEditable'),true);
+ assert.equal(await js('getComputedStyle(document.querySelector(".task-header")).position'), 'sticky');
  console.log('Desktop UI functional assertions passed; proceeding to screenshot');
  const screenshot=await captureScreenshot(win);const output=process.env.DESKTOP_SCREENSHOT_DIR||path.join(dir,'screenshots');fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'desktop-task.png'),screenshot.toPNG());console.log('Electron shell, isolated bridge, saved connection, and companion list passed');app.exit(0);
 })().catch(e=>{console.error(e.stack||e.message||String(e));app.exit(1);});

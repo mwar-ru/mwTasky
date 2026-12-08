@@ -96,6 +96,13 @@ public class ProfilePolicyTest {
         assertEquals(true, UiStatePolicy.sanitize(map("autoImagePreviews",true)).get("autoImagePreviews"));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("autoImagePreviews","false")));
     }
+    @Test public void feedModeAndDescriptionDraftsAreValidated() {
+        assertEquals("full", UiStatePolicy.sanitize(map("feedDisplay", "full")).get("feedDisplay"));
+        assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("feedDisplay", "raw")));
+        Map<String,Object> draft=map("text", "description", "base", "10:123:456");
+        assertEquals(map("5513", draft), UiStatePolicy.sanitize(map("descriptionDrafts", map("5513", draft))).get("descriptionDrafts"));
+        assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("descriptionDrafts", map("5513", map("text", "draft", "base", "invalid")))));
+    }
     @Test public void appearanceIntensityAcceptsOnlyIntegerPercent() {
         for (int valid : new int[]{0, 1, 50, 100})
             assertEquals(map("intensity",valid), UiStatePolicy.sanitize(map("appearance",map("intensity",valid))).get("appearance"));

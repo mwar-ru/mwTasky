@@ -41,7 +41,7 @@
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
-            boards:{}, recentTaskIds:[], drafts:{}
+            boards:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact'
         };
     }
     function sort(value, project) {
@@ -101,6 +101,7 @@
         if(Array.isArray(rq['group_id[]']))result.reports.query['group_id[]']=ids(rq['group_id[]'],100);
         if(Array.isArray(rq['state[]']))result.reports.query['state[]']=[...new Set(rq['state[]'].filter(v=>states.includes(v)))];
         for(const key of ['created_from','created_to','closed_from','closed_to'])if(typeof rq[key]==='string'&&rq[key])result.reports.query[key]=text(rq[key],25);
+        result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
         const notifications = object(source.notifications);
         result.notifications.category = notifications.category === 'archive' ? 'archive' : 'active';
         if (notifications.readed === 0 || notifications.readed === 1) result.notifications.readed = notifications.readed;
@@ -127,6 +128,13 @@
                 replyId:typeof entry.replyId === 'string' && /^[a-f0-9]{24}$/i.test(entry.replyId) ? entry.replyId.toLowerCase() : null,
                 updatedAt:Number.isSafeInteger(entry.updatedAt) && entry.updatedAt >= 0 ? entry.updatedAt : 0
             };
+        }
+        const descriptions=Object.entries(object(source.descriptionDrafts));
+        if(descriptions.length>5)throw Error('Можно хранить до 5 черновиков описаний.');
+        for(const [key,entry] of descriptions){
+            if(!id(key)||typeof entry?.text!=='string'||typeof entry.base!=='string'||!/^\d{1,7}:[a-f0-9]{1,8}:[a-f0-9]{1,8}$/.test(entry.base))continue;
+            if(entry.text.length>100000)throw Error('Описание не должно превышать 100000 символов');
+            result.descriptionDrafts[String(id(key))]={text:entry.text,base:entry.base,updatedAt:Number.isSafeInteger(entry.updatedAt)&&entry.updatedAt>=0?entry.updatedAt:0};
         }
         if (new TextEncoder().encode(JSON.stringify(result)).length > 256 * 1024) {
             throw Error('Хранилище настроек и черновиков заполнено. Сократите текст или очистите ненужный черновик.');
