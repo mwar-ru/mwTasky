@@ -62,6 +62,8 @@ with sync_playwright() as pw:
     assert geometry['ok'], geometry
     expect(page.locator('.topbar').get_by_role('button',name='Обновить',exact=True)).to_have_count(0)
     row(5516).wait_for()
+    tones=page.locator('.tasks-list > .task-row').evaluate_all('rows=>rows.map(row=>row.dataset.cardTone)')
+    assert len(tones)>=2 and tones==[str(i%2) for i in range(len(tones))],tones
     assert any(q.get('cursor')==['page2'] for q in requests('listTasks'))
     assert len([q for q in requests('listTasks') if q.get('cursor')==['page2'] and q.get('state[]')==['open']])==1
     expect(row(5513)).to_have_count(1)
@@ -103,6 +105,7 @@ with sync_playwright() as pw:
     page.evaluate('window.__motionEvents=[];document.activeElement?.blur()')
     before=len(requests('listTasks'))
     page.keyboard.press('F5')
+    expect(page.get_by_role('status').filter(has_text='Обновлено')).to_be_visible()
     page.wait_for_function('n=>window.__requests.filter(r=>r.operation==="listTasks").length>n',arg=before)
     expect(page.locator('.pull-indicator')).to_have_count(0)
     assert page.evaluate('window.__motionEvents.length')==0

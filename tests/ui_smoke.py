@@ -720,13 +720,13 @@ with sync_playwright() as pw:
         for sample,dark in [(light_sample,False),(dark_sample,True)]:
             colors=sample.evaluate("""el=>{
                 const s=getComputedStyle(el);
-                return ['--bg',...Array.from({length:5},(_,i)=>'--card-tone-'+i)].map(k=>s.getPropertyValue(k).trim());
+                return ['--bg',...Array.from({length:2},(_,i)=>'--card-tone-'+i)].map(k=>s.getPropertyValue(k).trim());
             }""")
             def luminance(color):
                 rgb=[int(color[i:i+2],16)/255 for i in (1,3,5)]
                 return sum(w*(x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4) for w,x in zip((.2126,.7152,.0722),rgb))
             bg,*cards=map(luminance,colors)
-            assert len(set(colors[1:]))==5
+            assert (max(cards)+.05)/(min(cards)+.05)>1.12
             for card in cards:
                 assert ((card+.05)/(bg+.05) if dark else (bg+.05)/(card+.05))>1.12
     check_card_fills()

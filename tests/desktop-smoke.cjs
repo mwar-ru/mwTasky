@@ -94,6 +94,10 @@ const deadline=Date.now()+60000;
  // The UI's actual login form must go through the preload/main bridge.
  await js(`(()=>{const i=document.querySelector('input[type="password"]');if(!i)throw Error('missing token field');i.value='fixture-desktop-token';i.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('[data-profile-action=login]');if(!b)throw Error('missing login button');b.click();})()`);
  await wait('!!document.querySelector(".desktop-session .task-row")');console.log('Login and task list loaded');await wait('document.querySelector(".task-row .task-last-activity")?.textContent.includes("Latest CI comment")');assert.match(await js('document.querySelector(".task-row .task-last-activity").textContent'),/CI User/);assert.equal(await js('document.documentElement.classList.contains("tasky-desktop")'),true);assert.equal(await js('document.querySelector(".bottom-nav").getBoundingClientRect().left'),0);
+ win.focus();win.webContents.focus();
+ win.webContents.sendInputEvent({type:'keyDown',keyCode:'R',modifiers:['control']});
+ win.webContents.sendInputEvent({type:'keyUp',keyCode:'R',modifiers:['control']});
+ await wait('!!document.querySelector(".refresh-complete")');
  const summary=await js('window.TaskyDesktop.request("profiles",{action:"list"})');assert.ok(summary.ok);assert.equal(summary.value.profiles[0].userName,'CI User');assert.equal(Object.hasOwn(summary.value.profiles[0],'token'),false);assert.equal(fs.readFileSync(path.join(dir,'connections.enc')).includes(Buffer.from('fixture-desktop-token')),false);
  const scope=await js('window.TaskyDesktop.request("uiState",{action:"read",expectedProfileId:"different"})');assert.equal(scope.ok,false);
  const desktopSettings=await js('window.TaskyDesktop.request("desktopSettings",{action:"read"})');assert.equal(desktopSettings.ok,true);assert.equal(desktopSettings.value.autoCheckUpdates,true);assert.equal(desktopSettings.value.autoDownloadUpdates,false);assert.equal(desktopSettings.value.autoInstallUpdates,false);

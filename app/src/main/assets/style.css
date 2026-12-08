@@ -1157,6 +1157,6 @@ textarea.markdown-storage[hidden] { display:none!important; }
 
 [data-card-tone="0"] { --element-surface:var(--card-tone-0); }
 [data-card-tone="1"] { --element-surface:var(--card-tone-1); }
-[data-card-tone="2"] { --element-surface:var(--card-tone-2); }
-[data-card-tone="3"] { --element-surface:var(--card-tone-3); }
-[data-card-tone="4"] { --element-surface:var(--card-tone-4); }
+
+.refresh-complete { position:absolute; top:100%; right:10px; margin-top:4px; display:flex; gap:5px; align-items:center; padding:4px 8px; font-size:12px; color:var(--accent-ink); background:var(--surface); border:1px solid var(--line); border-radius:6px; pointer-events:none; }
+.refresh-complete .icon-svg { width:15px; height:15px; }
