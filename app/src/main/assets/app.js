@@ -899,7 +899,7 @@ function header(){
     const hasFilters=filterRoutes.has(route.name),open=filtersOpen();
     const toggle=b(ico(open?'up':'down'),event=>{event.stopPropagation();setFilters(!filtersOpen());},'filter-toggle',{'aria-label':open?'Свернуть фильтры':'Развернуть фильтры','aria-expanded':String(open),'aria-controls':'page-filters'});
     toggle.hidden=!hasFilters;
-    const head=div(hasFilters?'topbar has-filters':'topbar',div('topbar-main',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark',ico('tasks')),div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'}),hasFilters?h('p',{class:'current-filter',text:currentFilterSummary()}):null)),toggle);
+    const head=div(hasFilters?'topbar has-filters':'topbar',div(history.length?'topbar-main has-back':'topbar-main',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark',ico('tasks')),div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'}),hasFilters?h('p',{class:'current-filter',text:currentFilterSummary(),title:currentFilterSummary()}):null),toggle));
     // The entire header is the touch/mouse disclosure area. Keep the native
     // button for keyboard and assistive technology; independent actions such
     // as Back or Save must never also toggle the filters. Use the event path
@@ -3300,7 +3300,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.19 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.20 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

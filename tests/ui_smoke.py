@@ -834,6 +834,7 @@ with sync_playwright() as pw:
     snapshot('report')
     wait_req('getProjectReport')
     # The shared header also expands project report filters from the title.
+    assert page.locator('.filter-toggle').evaluate("el=>{const h=el.closest('.topbar'),a=h.getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect(),s=h.querySelector('.current-filter').getBoundingClientRect(),b=el.getBoundingClientRect();const hidden=el.hidden;el.hidden=true;const without=h.getBoundingClientRect().height;el.hidden=hidden;return Math.abs(a.left+a.width/2-r.left-r.width/2)<=1&&Math.abs(s.top+s.height/2-r.top-r.height/2)<=1&&s.right<=b.left+1&&Math.abs(a.height-without)<=.5&&a.height<=68;}")
     if page.locator('.filter-toggle').get_attribute('aria-expanded')=='true':
         page.locator('.filter-toggle').click()
     page.locator('.topbar h1').tap()
