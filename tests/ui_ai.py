@@ -22,7 +22,7 @@ with sync_playwright() as pw:
         window.TaskyNative.call=(id,cmd,json)=>{
             if(cmd!=='aiProvider')return originalCall(id,cmd,json);
             const p=JSON.parse(json);
-            setTimeout(()=>{
+            setTimeout(async()=>{
                 if(p.action==='cloud'){
                     window.__cloudCalls??=[];window.__cloudCalls.push(p);
                     const reply=data=>window.taskyReply(id,true,{status:200,raw:JSON.stringify(data)});
@@ -41,6 +41,7 @@ with sync_playwright() as pw:
                 }
                 if(p.action==='ollama'){
                     window.__modelBodies??=[];window.__modelBodies.push(JSON.parse(p.bodyText));
+                    if(window.__modelBodies.length===1)await new Promise(resolve=>{window.__finishFirstAnswer=resolve;document.documentElement.dataset.heldAnswer='1';});
                     for(const frame of [{message:{content:'Ответ'}},{done:true,prompt_eval_count:42,eval_count:3}]){
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
                     }
@@ -64,7 +65,31 @@ with sync_playwright() as pw:
     button('AI-анализ').click()
     page.get_by_label('Лимит задач · 0 без ограничения').fill('1')
     page.get_by_label('Сообщение для ИИ').fill('Дай краткое резюме')
+    def composer_geometry():
+        return page.locator('.ai-composer').evaluate("""node=>{
+            const input=node.querySelector('textarea').getBoundingClientRect();
+            const send=node.querySelector('button').getBoundingClientRect();
+            const nav=document.querySelector('.bottom-nav').getBoundingClientRect();
+            return Math.abs(input.bottom-nav.top)<1 && Math.abs(send.bottom-nav.top)<1 &&
+                Math.abs(input.height-send.height)<1 && send.width<=44 && !!node.querySelector('button svg');
+        }""")
+    assert composer_geometry()
+    page.get_by_label('Сообщение для ИИ').fill('Дай краткое резюме\nпо задачам')
+    assert composer_geometry()
     button('Проанализировать').click()
+    expect(page.locator('.ai-status')).to_contain_text('Ожидаем первый фрагмент')
+    expect(page.locator('.ai-status')).to_contain_text('Вход: ≈')
+    button('AI-анализ').click()
+    expect(page.locator('.ai-panel')).to_have_count(0)
+    expect(page.locator('.ai-toggle.ai-running')).to_be_visible()
+    button('AI-анализ').click()
+    expect(page.locator('.ai-status')).to_contain_text('Ожидаем первый фрагмент')
+    button('AI-анализ').click()
+    expect(page.locator('html')).to_have_attribute('data-held-answer','1')
+    page.evaluate('() => window.__finishFirstAnswer()')
+    expect(page.locator('.ai-toggle.ai-running')).to_have_count(0)
+    button('AI-анализ').click()
+    expect(page.locator('.ai-thread')).to_contain_text('42 входных токенов')
     expect(page.locator('.ai-thread')).to_contain_text('Ответ')
     first = page.evaluate('window.__modelBodies[0].messages.at(-1).content')
     assert '"task":' in first and '"comment":' in first and '"event":' in first
