@@ -1151,3 +1151,6 @@ textarea.markdown-storage[hidden] { display:none!important; }
 .topbar.with-timer-title.has-filters .topbar-main { grid-column:1 / -1; grid-row:1; }
 .topbar.with-timer-title.has-filters .top-account,.topbar.with-timer-title.has-filters h1 { margin-inline-end:25%; }
 .topbar.with-timer-title.has-filters .header-timer { grid-column:2; grid-row:1; position:relative; }
+
+.filter-panel.filter-moving { overflow:hidden; flex:none; min-height:0; justify-content:flex-end; overflow-anchor:none; }
+.filter-panel.filter-moving > * { flex-shrink:0; }

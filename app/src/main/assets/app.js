@@ -864,28 +864,56 @@ function currentFilterSummary(){
         default:return '';
     }
 }
-function syncFilterHeader(host=currentView?.node,keepPanel=false){
+function syncFilterHeader(host=currentView?.node){
     if(!host||host!==currentView?.node)return;
     const head=app.querySelector('.topbar'), summary=head?.querySelector('.current-filter'),toggle=head?.querySelector('.filter-toggle');
     if(!summary||!toggle)return;
     const text=host.dataset.filterSummary||currentFilterSummary();summary.textContent=text;summary.title=text;
     const open=filtersOpen();toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Свернуть фильтры':'Развернуть фильтры');replace(toggle,ico(open?'up':'down'));
     toggle.hidden=!filterRoutes.has(route.name);
-    const panel=host.querySelector(':scope > .filter-panel');if(panel){if(!keepPanel)panel.hidden=!open;panel.inert=!open;}
+    const panel=host.querySelector(':scope > .filter-panel');if(panel&&!panel.classList.contains('filter-moving')){panel.hidden=!open;panel.inert=!open;}
 }
 function filterSummary(host,text){host.dataset.filterSummary=text;if(host.isConnected)syncFilterHeader(host);}
-function setFilters(open,scroll=true){
+// During a drag the panel occupies exactly the revealed height in the document.
+function measureFilterPanel(panel){
+    const current=panel.hidden?0:panel.getBoundingClientRect().height;
+    panel._filterMotion?.cancel();
+    panel._filterMotion=null;
+    panel.hidden=false;
+    panel.style.height='';
+    const full=panel.getBoundingClientRect().height;
+    panel.classList.add('filter-moving');
+    panel.style.height=current+'px';
+    return {panel,full,current,start:current};
+}
+function settleFilters(host,open,drag){
+    const {panel,full,current}=drag,end=open?full:0;
+    const finish=()=>{
+        panel._filterMotion=null;
+        panel.classList.remove('filter-moving');
+        panel.style.height='';
+        panel.hidden=!open;
+        panel.inert=!open;
+        if(host===currentView?.node)schedulePageLoad();
+    };
+    panel.inert=!open;
+    if(!motionAllowed()||typeof panel.animate!=='function'||Math.abs(current-end)<1){finish();return;}
+    panel.style.height=end+'px';
+    const animation=panel.animate([{height:current+'px'},{height:end+'px'}],
+        {duration:Math.max(60,200*Math.abs(current-end)/Math.max(1,full)),easing:'ease-out'});
+    panel._filterMotion=animation;
+    animation.onfinish=()=>{if(panel._filterMotion===animation)finish();};
+}
+function setFilters(open,scroll=true,drag=null){
     const host=currentView?.node;if(!host?.isConnected||!filterRoutes.has(route.name))return;
-    if(filtersOpen()===open)return;
-    const panel=host.querySelector('.filter-panel');if(panel){panel._filterMotion?.cancel();if(!open&&panel.contains(document.activeElement))document.activeElement.blur();}
+    if(!drag&&filtersOpen()===open)return;
+    const panel=host.querySelector('.filter-panel');
+    if(panel&&!open&&panel.contains(document.activeElement))document.activeElement.blur();
+    const motion=drag||(panel?measureFilterPanel(panel):null);
     expandedFilters.set(filterKey(),open);
-    const animate=panel&&motionAllowed()&&typeof panel.animate==='function';
-    syncFilterHeader(host,animate&&!open);if(scroll)window.scrollTo(0,0);
-    if(animate){
-        const height=panel.getBoundingClientRect().height,frames=open?[{height:'0px',opacity:0,overflow:'hidden'},{height:height+'px',opacity:1,overflow:'hidden'}]:[{height:height+'px',opacity:1,overflow:'hidden'},{height:'0px',opacity:0,overflow:'hidden'}];
-        panel._filterMotion=panel.animate(frames,{duration:200,easing:'ease-out'});
-        panel._filterMotion.onfinish=()=>{if(host===currentView?.node){syncFilterHeader(host);schedulePageLoad();}};
-    }else if(panel)panel.hidden=!open;
+    syncFilterHeader(host);
+    if(scroll)window.scrollTo(0,0);
+    if(motion)settleFilters(host,open,motion);
     schedulePageLoad();
 }
 // Reset only the current screen's filters, using the same defaults as a fresh profile.
@@ -953,31 +981,48 @@ async function refreshPage(){
 }
 let gesture=null,skipGestureClickUntil=0;
 function scrollableAtTop(target){for(let n=target;n&&n!==document.body;n=n.parentElement){if(n.scrollTop>1&&/auto|scroll/.test(getComputedStyle(n).overflowY))return false;}return window.scrollY<=1;}
+function cancelGesture(){
+    const g=gesture;gesture=null;
+    if(g?.drag)settleFilters(g.view.node,g.kind==='close',g.drag);
+    if(!manualRefreshing)clearPull();
+}
 document.addEventListener('touchstart',event=>{
-    gesture=null;if(event.touches.length!==1||!me||activeModal||profileBusy||busy||manualRefreshing)return;
+    if(gesture)cancelGesture();
+    if(event.touches.length!==1||!me||activeModal||profileBusy||busy||manualRefreshing)return;
     const target=event.target;if(!(target instanceof Element)||target.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only],.overlay,.timer-dock,.header-timer,.bottom-nav'))return;
     const t=event.touches[0],header=target.closest('.topbar'),handle=target.closest('.filter-handle');
     const kind=handle&&filtersOpen()?'close':header&&filterRoutes.has(route.name)?(filtersOpen()?'close':'open'):target.closest('.content')&&scrollableAtTop(target)?'refresh':null;
     if(kind)gesture={kind,x:t.clientX,y:t.clientY,dy:0,claimed:false,view:currentView};
 },{passive:true});
 document.addEventListener('touchmove',event=>{
-    const g=gesture;if(!g||event.touches.length!==1||currentView!==g.view){gesture=null;clearPull();return;}
+    const g=gesture;if(!g)return;
+    if(event.touches.length!==1||currentView!==g.view){cancelGesture();return;}
     const t=event.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;g.dy=dy;
     if(!g.claimed&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)){gesture=null;return;}
     const amount=g.kind==='close'?-dy:dy;
     if(!g.claimed&&amount< -12){gesture=null;return;}
     if(amount>10&&Math.abs(dy)>Math.abs(dx)*1.2)g.claimed=true;
-    if(g.claimed){if(event.cancelable)event.preventDefault();if(g.kind==='refresh')paintPull(Math.max(0,dy));}
+    if(!g.claimed)return;
+    if(event.cancelable)event.preventDefault();
+    if(g.kind==='refresh'){paintPull(Math.max(0,dy));return;}
+    if(!g.drag){
+        const panel=g.view.node.querySelector('.filter-panel');
+        if(!panel){cancelGesture();return;}
+        window.scrollTo(0,0);
+        g.drag=measureFilterPanel(panel);
+    }
+    const drag=g.drag;
+    drag.current=Math.max(0,Math.min(drag.full,drag.start+dy));
+    drag.panel.style.height=drag.current+'px';
 },{passive:false});
 document.addEventListener('touchend',()=>{
-    const g=gesture;gesture=null;if(!g?.claimed||g.view!==currentView){if(!manualRefreshing)clearPull();return;}
+    const g=gesture;if(!g?.claimed||g.view!==currentView){cancelGesture();return;}gesture=null;
     skipGestureClickUntil=Date.now()+350;
-    if(g.kind==='open'&&g.dy>=48)setFilters(true);
-    else if(g.kind==='close'&&g.dy<=-48)setFilters(false);
+    if(g.drag)setFilters(g.kind==='open'?g.dy>=48:g.dy> -48,false,g.drag);
     else if(g.kind==='refresh'&&g.dy>=68){document.activeElement?.blur();void refreshPage();if(!manualRefreshing)clearPull();return;}
     clearPull();
 },{passive:true});
-document.addEventListener('touchcancel',()=>{gesture=null;if(!manualRefreshing)clearPull();},{passive:true});
+document.addEventListener('touchcancel',cancelGesture,{passive:true});
 document.addEventListener('click',event=>{if(Date.now()<skipGestureClickUntil&&event.target instanceof Element&&event.target.closest('.topbar,.filter-handle,.content')){event.preventDefault();event.stopImmediatePropagation();}},true);
 document.addEventListener('keydown',event=>{if(me&&!activeModal&&(event.key==='F5'||((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='r'))){event.preventDefault();void refreshPage();}});
 window.addEventListener('resize',()=>{if(me)syncLayout();});
@@ -1794,7 +1839,9 @@ function control(f) {
             const item = h('label', {class:'choice'}, check, userField && Number(value)>0 ? userOptionLabel(value,title) : ['projects','projects[]','add','remove'].includes(f.key)?h('span',{class:'stage-label'},projectIcon(projects.get(String(value)),true),h('span',{text:title})):h('span', {text:title}));
             checks.push({value,name:title,item,check});
         }
-        const presets=f.key==='coworkers'&&directorySnapshot?coworkerPresetPanel(checks,f.maxMembers,f.originalMembers):null;
+        const peopleFilter=['resp_id[]','created_by[]','owner_id[]','users[]'].includes(f.key);
+        const memberLimit=peopleFilter?100:f.maxMembers;
+        const presets=(peopleFilter||f.key==='coworkers')&&directorySnapshot?employeePresetPanel(checks,memberLimit,f.originalMembers):null;
         const bulk=presets?dept=>b('Добавить отдел',()=>presets.apply(activeIdsForDepartment(dept)),'quiet department-add',{'aria-label':'Добавить отдел '+groupName(dept)}):null;
         const filter=()=>{const query=search.value.trim().toLowerCase();if(userField)filterUserChoices(list,checks,query);else for(const item of checks)item.item.classList.toggle('hidden',!item.item.textContent.toLowerCase().includes(query));};
         if(userField){reorder=pin=>{userChoiceGroups(list,checks,pin,bulk);filter();};reorder(f.pin??me?.user?.id);}else add(list,checks.map(x=>x.item));
@@ -1802,7 +1849,7 @@ function control(f) {
         el = div('multi', presets?.panel||null, userField||opts.length > 8 ? search : null, opts.length ? list : p('Нет доступных вариантов.','muted'));
         read = () => {
             const values = checks.filter(item => item.check.checked).map(item => item.value);
-            if(f.maxMembers&&values.length>f.maxMembers)throw Error('Лимит Tasky: '+f.maxMembers+' соисполнителей при создании');
+            if(memberLimit&&values.length>memberLimit)throw Error('Можно выбрать до '+memberLimit+' сотрудников');
             if(f.originalMembers){const old=f.originalMembers.map(String);if(values.filter(v=>!old.includes(v)).length>50||old.filter(v=>!values.includes(v)).length>50)throw Error('За один запрос можно добавить или убрать до 50 соисполнителей');}
             return [...new Set(values)].map(value => f.number ? intVal(value, f.label) : value);
         };
@@ -1943,9 +1990,9 @@ function userChoiceGroups(list,choices,pin,bulk=null){
 }
 function filterUserChoices(list,choices,query){for(const item of choices)item.item.classList.toggle('hidden',!optionSearch(item.value,item.name).includes(query));for(const block of list.querySelectorAll('.user-choice-group'))block.classList.toggle('hidden',!!query&&![...block.querySelectorAll('.choice')].some(n=>!n.classList.contains('hidden')));}
 function activeIdsForDepartment(dept){return dept&&directorySnapshot?[...directorySnapshot.values()].filter(u=>activeEmployee(u)&&userDepartment(u)===String(dept)).map(u=>Number(u.id)):[];}
-function coworkerPresetPanel(checks,limit,originalMembers){
+function employeePresetPanel(checks,limit,originalMembers){
     const panel=div('coworker-presets stack');
-    function apply(ids){if(!directorySnapshot){toast('Обновите справочник сотрудников');return;}const wanted=new Set(ids.map(String)),eligible=checks.filter(x=>wanted.has(x.value)&&activeEmployee(directorySnapshot.get(x.value)));const count=checks.filter(x=>x.check.checked||eligible.includes(x)).length;if(limit&&count>limit){toast('Лимит Tasky: '+limit+' соисполнителей при создании. Уменьшите выбор.');return;}if(originalMembers){const previous=new Set(originalMembers.map(String));const additions=checks.filter(x=>(x.check.checked||eligible.includes(x))&&!previous.has(x.value));if(additions.length>50){toast('За один запрос можно добавить до 50 соисполнителей. Уменьшите выбор.');return;}}for(const x of eligible)x.check.checked=true;toast(eligible.length?'Выбрано сотрудников: '+eligible.length:'Нет активных сотрудников в этом наборе');}
+    function apply(ids){if(!directorySnapshot){toast('Обновите справочник сотрудников');return;}const wanted=new Set(ids.map(String)),eligible=checks.filter(x=>wanted.has(x.value)&&activeEmployee(directorySnapshot.get(x.value)));const count=checks.filter(x=>x.check.checked||eligible.includes(x)).length;if(limit&&count>limit){toast('Лимит Tasky: '+limit+' сотрудников. Уменьшите выбор.');return;}if(originalMembers){const previous=new Set(originalMembers.map(String));const additions=checks.filter(x=>(x.check.checked||eligible.includes(x))&&!previous.has(x.value));if(additions.length>50){toast('За один запрос можно добавить до 50 соисполнителей. Уменьшите выбор.');return;}}for(const x of eligible)x.check.checked=true;toast(eligible.length?'Выбрано сотрудников: '+eligible.length:'Нет активных сотрудников в этом наборе');}
     function redraw(){const presets=preferences.userPresets||[];replace(panel,H('Быстрые наборы',3),div('preset-buttons',b('Мой отдел',()=>apply(activeIdsForDepartment(currentDepartment())),'secondary'),...presets.map(x=>b(x.name,()=>apply(x.userIds),'secondary'))),p('Наборы добавляют активных сотрудников к текущему выбору.','muted'),...(!currentDepartment()?[p('У текущего пользователя нет отдела.','muted')]:[]));}
     redraw();return {panel,apply};
 }
@@ -2911,7 +2958,7 @@ async function tasksScreen(host, alive) {
 async function taskFilterForm() {
     const epoch = session, view = screenEpoch;
     try {
-        await directory({project:true, custom:true});
+        await directory({project:true, custom:true,freshPeople:true});
         if (epoch !== session || view !== screenEpoch) return;
         const filters = {...taskFilters.filters};
         if (taskFilters.preset === 'overdue') filters.complete_to = localCalendarTime();
@@ -3731,7 +3778,7 @@ function projectsScreen(host, alive) {
         {query:filters.query ? {query:filters.query, limit:20} : filters.filters}, 'projects', projectCard,
         {empty:'Проектов пока нет'});
 }
-async function projectFilterForm(){await directory({project:true});const f=projectFilters.filters;form('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить',resetFilter:true});}
+async function projectFilterForm(){await directory({project:true,freshPeople:true});const f=projectFilters.filters;form('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить',resetFilter:true});}
 function createProject(){form('Новый проект',[textField('name','Название',undefined,{required:true,maxLength:200}),{key:'color',label:'Цвет проекта',type:'color',value:'#4c85f5'},{key:'favorite',label:'Добавить в избранное',type:'bool',value:false}],async body=>{const result=await call('createProject',{body});toast('Проект создан');if(can('projects:read')&&result.project?.id)go('board',{id:result.project.id});else draw();},{submit:'Создать'});}
 function saveBoardChoice(projectId, choice) {
     const key = String(projectId);
@@ -3908,7 +3955,7 @@ async function receiveNotificationInbox(){
     if(!me||profileBusy||activeModal)return;const epoch=session;try{const result=await native('takeNotificationInbox');if(result?.show&&epoch===session&&me&&can('notifications:read')&&route.name!=='notifications')go('notifications');}catch{}
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
-async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить',resetFilter:true});}
+async function notificationFilterForm(){await directory({freshPeople:true});const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить',resetFilter:true});}
 async function reloadSharedPreferences(){if(!sharedReload||!desktop||!me||profileBusy||activeModal||busy||timerBusy||route.name==='deviceFeed'||document.activeElement?.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')||currentView?.node.querySelector('[data-description-dirty=true]'))return;const epoch=session,id=activeProfileId;sharedReload=false;try{if(!await P.flush()){sharedReload=true;return;}if(epoch!==session)return;preferences=await P.activate(id);if(epoch===session){applyPreferences();history=[];for(const view of viewSnapshots.values())view.valid=false;viewSnapshots.clear();draw();}}catch(e){if(epoch===session){sharedReload=true;toast(errText(e));}}}
 async function profileConfigSettings(){try{const state=await native('profileConfig',{action:'read'});const content=div('stack');const paint=s=>replace(content,H('Внешний конфиг',3),p('Общие настройки текущего подключения: оформление, фильтры, отчёты, изображения, пресеты сотрудников и расписание уведомлений. При первом запуске после обновления уже сохранённое оформление дополняет старый конфиг, если его там ещё нет. Существующие настройки файла имеют приоритет. Для синхронизации обновите все ПК до новой версии. Токен, черновики, история таймера и полученные события остаются на устройстве.','muted'),s.enabled?info(s.folder+' · '+s.file):info('Внешняя папка не выбрана'),s.error?div('error',s.error):null,b(s.enabled?'Изменить папку':'Выбрать папку',async()=>{try{if(!await P.flush())throw Error('Сначала сохраните локальные настройки');const next=await native('profileConfig',{action:'choose'});paint(next);sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'),s.enabled?b('Синхронизировать сейчас',async()=>{try{paint(await native('profileConfig',{action:'sync'}));sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'):null,s.enabled?b('Отключить внешний конфиг',async()=>{try{paint(await native('profileConfig',{action:'disconnect'}));toast('Локальные настройки сохранены');}catch(e){toast(errText(e));}},'danger-outline full'):null,p('Если в папке уже есть конфиг этого профиля, его настройки будут загружены. При одновременных изменениях одной группы настроек действует последнее сохранение.','muted'));paint(state);modal('Настройки профиля',content);}catch(e){toast(errText(e));}}
 function updateSettingsFields(state){
@@ -3963,7 +4010,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTasky 0.7.3 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTasky 0.7.4 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

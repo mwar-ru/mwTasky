@@ -59,6 +59,16 @@ with sync_playwright() as pw:
     assert page.evaluate('window.__taskyFixture.preferences().userPresets')==[{'name':'Команда выпуска','userIds':[22]}]
     close()
     nav('Задачи')
+    if page.locator('.filter-toggle').get_attribute('aria-expanded')=='false':
+        page.locator('.filter-toggle').click()
+    button('Фильтры').click()
+    authors=page.locator('.overlay .field').filter(has=page.get_by_text('Авторы',exact=True))
+    authors.get_by_role('checkbox',name='Елена Соколова').check()
+    for name in ['Мой отдел','Команда выпуска','Добавить отдел Разработка','Мой отдел']:
+        authors.get_by_role('button',name=name,exact=True).click()
+    chosen=authors.locator('input:checked').evaluate_all("nodes=>nodes.map(n=>n.getAttribute('aria-label')).sort()")
+    assert chosen==['Анна Смирнова','Елена Соколова','Иван Петров','Максим Орлов'],chosen
+    close()
     task(5513).locator('.task-row-main').click()
     expect(page.locator('.task-property-button .deadline-value')).to_have_class(re.compile('deadline-overdue'))
     button('Изменить ответственного').click()

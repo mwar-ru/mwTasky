@@ -36,17 +36,22 @@ with sync_playwright() as pw:
         return [parse_qs(urlsplit(q['url']).query) for q in page.evaluate('op=>window.__requests.filter(r=>r.operation===op)',operation)]
     # Genuine Chromium touch input; no calling application gesture handlers directly.
     cdp=page.context.new_cdp_session(page)
-    def swipe(locator,dy):
+    def swipe(locator,dy,track=False,cancel=False):
         rect=locator.bounding_box()
         assert rect, 'Gesture target not visible'
         x=rect['x']+min(55,rect['width']/2)
         y=rect['y']+min(18,rect['height']/2)
         assert 0<y<page.viewport_size['height'],rect
         cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
+        heights=[]
         for step in range(1,9):
             cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x,'y':y+dy*step/8}]})
             page.wait_for_timeout(15)
-        cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+            if track and step in (4,7):
+                heights.append(panel.evaluate('el=>el.getBoundingClientRect().height'))
+        if track:
+            assert min(heights)>0 and (heights[1]-heights[0])*dy>0,heights
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchCancel' if cancel else 'touchEnd','touchPoints':[]})
     row(5513).wait_for()
     toggle=page.locator('.filter-toggle')
     panel=page.locator('.filter-panel')
@@ -62,13 +67,16 @@ with sync_playwright() as pw:
     expect(row(5513)).to_have_count(1)
     expect(page.get_by_role('button',name='Показать ещё',exact=True)).to_have_count(0)
     page.evaluate('window.scrollTo(0,0)')
-    swipe(page.locator('.topbar-main'),95)
+    swipe(page.locator('.topbar-main'),64,track=True,cancel=True)
+    expect(panel).to_be_hidden()
+    expect(toggle).to_have_attribute('aria-expanded','false')
+    swipe(page.locator('.topbar-main'),95,track=True)
     expect(toggle).to_have_attribute('aria-expanded','true')
     expect(panel).to_be_visible()
     page.wait_for_timeout(400)
     assert panel.locator('.filter-controls').evaluate("el=>[...el.querySelectorAll('button,select,input[type=search]')].every(c=>parseFloat(getComputedStyle(c).minHeight)<=38)")
     assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
-    swipe(panel.locator('.filter-handle'),-85)
+    swipe(panel.locator('.filter-handle'),-85,track=True)
     expect(panel).to_be_hidden()
     page.wait_for_timeout(400)
     # Real taps on the title and summary toggle exactly once, in addition
