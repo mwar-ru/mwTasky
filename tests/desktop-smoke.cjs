@@ -61,15 +61,34 @@ const deadline=Date.now()+60000;
 (async()=>{const win=await runtime.ready;assert.deepEqual(JSON.parse(fs.readFileSync(legacyFile,'utf8')).settings.ui.appearance,savedAppearance,'Startup must export the saved theme for inactive connections');assert.equal(JSON.parse(fs.readFileSync(legacyFile,'utf8')).profile.keyPrefix,'abc123…');win.setSize(1380,900);if(process.platform==='linux')win.setPosition(20,20);win.show();console.log('Electron window loaded');const fileMenu=Menu.getApplicationMenu().items.find(item=>item.label==='Файл');assert.ok(fileMenu?.submenu,'File menu is missing');assert.deepEqual(fileMenu.submenu.items.map(item=>item.label),['Выход']);assert.equal(fileMenu.submenu.items[0].accelerator,'CmdOrCtrl+Q');console.log('File menu contains only Exit');const js=async code=>{try{return await win.webContents.executeJavaScript(code);}catch(error){throw new Error(`Renderer script failed: ${code}`,{cause:error});}};async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
  await wait('!!document.querySelector(".login-wrap")');console.log('Login screen visible');assert.equal(await js('typeof require'), 'undefined');assert.equal(await js('typeof window.process'), 'undefined');assert.equal(await js('typeof window.TaskyDesktop.request'),'function');
  // Renderer chrome is opaque and retains the native application menu for shortcuts.
- await wait('document.documentElement.classList.contains("desktop-chrome") && !!document.querySelector(".desktop-menubar")');
- await wait('!!document.querySelector(".desktop-menubar .desktop-menu-trigger")');
+ await wait('document.documentElement.classList.contains("desktop-chrome") && document.querySelector(".desktop-menubar")?.dataset.ready === "true"');
  assert.deepEqual(await js('[...document.querySelectorAll(".desktop-menu-trigger")].map(n=>n.textContent)'),['Файл','Правка','Вид']);
+ win.focus();win.webContents.focus();
+ const menuState=()=>js(`(()=>{const popup=document.querySelector('.desktop-menu-popup'),trigger=document.querySelector('.desktop-menu-trigger[aria-expanded=true]'),p=popup?.getBoundingClientRect(),t=trigger?.getBoundingClientRect();return {ready:document.querySelector('.desktop-menubar')?.dataset.ready,hidden:popup?.hidden,display:popup&&getComputedStyle(popup).display,entries:popup?.childElementCount,active:document.activeElement?.className,focused:document.hasFocus(),width:innerWidth,height:innerHeight,left:p?.left,top:p?.top,right:p?.right,bottom:p?.bottom,triggerBottom:t?.bottom};})()`);
+ const assertOpen=async label=>{const state=await menuState();console.log(label+': '+JSON.stringify(state));assert.ok(state.ready==='true'&&state.hidden===false&&state.display!=='none'&&state.entries>0,label+': menu did not stay open: '+JSON.stringify(state));assert.ok(state.left>=0&&state.top>=0&&state.right<=state.width+1&&state.bottom<=state.height+1,label+': popup outside window');};
  await js('document.querySelector(".desktop-menu-trigger").click()');
- await wait('!document.querySelector(".desktop-menu-popup").hidden');
+ await assertOpen('File menu immediately after click');
  assert.equal(await js('document.querySelector(".desktop-menu-entry").textContent.includes("Выход")'),true);
  assert.equal(await js('getComputedStyle(document.querySelector(".desktop-menu-popup")).backgroundImage'),'none');
- await js('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+ // Reproduce the viewport change that previously closed the first menu.
+ win.setContentSize(1000,760);
+ await wait('Math.abs(innerWidth-1000)<=32');
+ await assertOpen('File menu after window resize');
+ await js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
  await wait('document.querySelector(".desktop-menu-popup").hidden');
+ await js('document.querySelectorAll(".desktop-menu-trigger")[1].click()');
+ await assertOpen('Edit menu');
+ assert.equal(await js('document.querySelector(".desktop-menu-entry").dataset.menuAction'),'undo');
+ await js('document.querySelectorAll(".desktop-menu-trigger")[1].click()');
+ await wait('document.querySelector(".desktop-menu-popup").hidden');
+ // Keep context-menu coverage on the login field, independent of Tasky data.
+ await js(`(()=>{const input=document.querySelector('input[type="password"]'),r=input.getBoundingClientRect();input.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,button:2,clientX:r.left+8,clientY:r.top+8}));})()`);
+ await assertOpen('Text context menu');
+ assert.equal(await js(`document.querySelector('.desktop-menu-entry[data-menu-action="copy"]').disabled`),true);
+ assert.equal(await js(`document.querySelector('.desktop-menu-entry[data-menu-action="paste"]').disabled`),false);
+ await js('document.body.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}))');
+ await wait('document.querySelector(".desktop-menu-popup").hidden');
+ win.setSize(1380,900);
  assert.equal((await js('window.TaskyDesktop.request("desktopMenuAction",{action:"unknown"})')).ok,false);
  console.log('Themed desktop menu passed');
  // The UI's actual login form must go through the preload/main bridge.
@@ -130,7 +149,7 @@ const deadline=Date.now()+60000;
  console.log('Compact filter header passed; opening desktop settings');
  await navigate('Настройки');
  await wait(`!![...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))`);
- const menuSurface=await js(`(()=>{const n=document.querySelector('.content .menu-item');if(!n)return null;const root=document.documentElement,old=root.style.getPropertyValue('--element-surface');root.style.setProperty('--element-surface','rgba(23,45,67,.72)');const style=getComputedStyle(n),color=style.backgroundColor,image=style.backgroundImage;root.style.setProperty('--element-surface',old);return {color,image};})()`);
+ const menuSurface=await js(`(()=>{const n=document.querySelector('.content .menu-item:not(:hover)');if(!n)return null;const root=document.documentElement,old=root.style.getPropertyValue('--element-surface'),transition=n.style.transition;n.style.transition='none';getComputedStyle(n).backgroundColor;root.style.setProperty('--element-surface','rgba(23,45,67,.72)');const style=getComputedStyle(n),color=style.backgroundColor,image=style.backgroundImage;root.style.setProperty('--element-surface',old);getComputedStyle(n).backgroundColor;n.style.transition=transition;return {color,image};})()`);
  assert.ok(menuSurface&&/rgba\(23, 45, 67, 0\.72\)/.test(menuSurface.color)&&menuSurface.image==='none','Settings menu must reveal the continuous background');
  await js(`([...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))).click()`);
  await wait('!!document.querySelector(".appearance-editor .appearance-preview-grid")');

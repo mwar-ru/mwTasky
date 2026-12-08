@@ -10,26 +10,33 @@
     const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
     const bar=el('nav','desktop-menubar');bar.setAttribute('role','menubar');bar.setAttribute('aria-label','Меню приложения');
     const popup=el('div','desktop-menu-popup');popup.id='desktop-menu-popup';popup.hidden=true;popup.setAttribute('role','menu');
-    const buttons=[];let current=-1,previous=null,context=false,altOnly=false;
+    const buttons=[];let current=-1,previous=null,context=false,altOnly=false,ready=false,anchor=null;
     function remember(){const node=document.activeElement;if(node instanceof HTMLElement&&!bar.contains(node)&&!popup.contains(node)&&node!==document.body)previous=node;}
     function close(restore=true){
-        const wasOpen=!popup.hidden;popup.hidden=true;popup.replaceChildren();current=-1;context=false;
+        const wasOpen=!popup.hidden;popup.hidden=true;popup.replaceChildren();current=-1;context=false;anchor=null;
         for(const b of buttons)b.setAttribute('aria-expanded','false');
         if(restore&&wasOpen&&previous?.isConnected)previous.focus({preventScroll:true});
         if(restore)previous=null;
     }
     function run(action){close(true);void bridge.request('desktopMenuAction',{action}).then(result=>{if(!result?.ok)throw Error(result?.error||'Menu action failed');}).catch(error=>console.warn('Desktop menu action:',error.message));}
     function entries(){return [...popup.querySelectorAll('button:not(:disabled)')];}
+    function position(){
+        if(popup.hidden||!anchor)return;
+        let {x,y}=anchor;
+        if(current>=0){const trigger=buttons[current].getBoundingClientRect();x=trigger.left;y=trigger.bottom;}
+        const rect=popup.getBoundingClientRect();
+        popup.style.left=Math.max(2,Math.min(x,innerWidth-rect.width-2))+'px';
+        popup.style.top=Math.max(2,Math.min(y,innerHeight-rect.height-2))+'px';
+    }
     function open(items,x,y,index=-1,focus=true){
-        close(false);current=index;context=index<0;popup.replaceChildren();
+        if(!ready)return;
+        close(false);current=index;context=index<0;anchor={x,y};popup.replaceChildren();
         for(const item of items){
             if(!item){const line=el('div','desktop-menu-separator');line.setAttribute('role','separator');popup.append(line);continue;}
             const [action,label,shortcut,disabled]=item,b=el('button','desktop-menu-entry');b.type='button';b.dataset.menuAction=action;b.setAttribute('role','menuitem');b.disabled=!!disabled;b.append(el('span','desktop-menu-label',label));if(shortcut)b.append(el('span','desktop-menu-shortcut',shortcut));b.addEventListener('click',()=>run(action));popup.append(b);
         }
         if(index>=0)buttons[index].setAttribute('aria-expanded','true');
-        popup.hidden=false;const rect=popup.getBoundingClientRect();
-        popup.style.left=Math.max(2,Math.min(x,innerWidth-rect.width-2))+'px';
-        popup.style.top=Math.max(2,Math.min(y,innerHeight-rect.height-2))+'px';
+        popup.hidden=false;position();
         if(focus)entries()[0]?.focus({preventScroll:true});
     }
     function openTop(index,focus=true){remember();const rect=buttons[index].getBoundingClientRect();open(menus[index].items,rect.left,rect.bottom,index,focus);}
@@ -37,11 +44,16 @@
     // Pointer selection is preserved in the underlying text field. The popup
     // is not an editable DOM region; native editing commands run after focus is restored.
     popup.addEventListener('pointerdown',e=>e.preventDefault());
-    document.body.prepend(bar);document.body.append(popup);document.documentElement.classList.add('desktop-chrome');
-    void bridge.request('desktopMenuReady',{}).then(result=>{if(!result?.ok||result.value?.ready!==true)throw Error('Native menu unavailable');}).catch(()=>{close(false);bar.remove();popup.remove();document.documentElement.classList.remove('desktop-chrome');});
+    // Do not expose clickable renderer chrome until main has acknowledged
+    // hiding the native menubar. That change can resize the webContents on Windows.
+    void bridge.request('desktopMenuReady',{}).then(result=>{
+        if(!result?.ok||result.value?.ready!==true)throw Error(result?.error||'Native menu unavailable');
+        document.body.prepend(bar);document.body.append(popup);
+        ready=true;document.documentElement.classList.add('desktop-chrome');bar.dataset.ready='true';
+    }).catch(error=>{console.warn('Desktop menu initialization:',error.message);ready=false;close(false);bar.remove();popup.remove();document.documentElement.classList.remove('desktop-chrome');});
     document.addEventListener('pointerdown',e=>{if(!popup.hidden&&!popup.contains(e.target)&&!bar.contains(e.target))close(false);});
     document.addEventListener('contextmenu',e=>{
-        if(e.defaultPrevented||bar.contains(e.target)||popup.contains(e.target)||!(e.target instanceof Element))return;
+        if(!ready||e.defaultPrevented||bar.contains(e.target)||popup.contains(e.target)||!(e.target instanceof Element))return;
         const field=e.target.closest('textarea,input,[contenteditable=true]');
         const editable=field&&(field instanceof HTMLTextAreaElement||field instanceof HTMLInputElement&&['text','search','email','url','tel','password','number'].includes(field.type)||field.isContentEditable);
         const password=field instanceof HTMLInputElement&&field.type==='password';
@@ -53,6 +65,7 @@
         const rect=e.target.getBoundingClientRect();open(items,e.clientX||rect.left,e.clientY||rect.bottom,-1,false);
     });
     document.addEventListener('keydown',e=>{
+        if(!ready)return;
         if(e.key==='Alt'&&!e.repeat){altOnly=true;return;}if(e.altKey)altOnly=false;
         const top=buttons.indexOf(document.activeElement),inMenu=!popup.hidden&&(popup.contains(document.activeElement)||top>=0||context);
         if(!inMenu&&top<0)return;
@@ -65,6 +78,9 @@
             const n=e.key==='Home'?0:e.key==='End'?list.length-1:e.key==='ArrowDown'?(i+1)%list.length:i<0?list.length-1:(i+list.length-1)%list.length;list[n].focus({preventScroll:true});
         }
     },true);
-    document.addEventListener('keyup',e=>{if(e.key==='Alt'&&altOnly){altOnly=false;if(!popup.hidden)close();else{remember();buttons[0].focus({preventScroll:true});}e.preventDefault();}},true);
-    window.addEventListener('blur',()=>close(false));window.addEventListener('resize',()=>close(false));
+    document.addEventListener('keyup',e=>{if(ready&&e.key==='Alt'&&altOnly){altOnly=false;if(!popup.hidden)close();else{remember();buttons[0].focus({preventScroll:true});}e.preventDefault();}},true);
+    window.addEventListener('blur',()=>{if(!document.hasFocus())close(false);});
+    // Native-bar removal, zoom and window resize should re-anchor an open
+    // menu, not discard the user's click. Outside clicks and Escape still close it.
+    window.addEventListener('resize',position);
 })();
