@@ -79,6 +79,20 @@ with sync_playwright() as pw:
     button('Подтвердить').click()
     expect(button('Проанализировать')).to_be_visible()
     expect(page.locator('.ai-message')).to_have_count(0)
+    # Locator assertions retry in Playwright's isolated world under the shipped CSP.
+    # Publish only the fixture clipboard value on the DOM so both worlds can read it.
+    page.evaluate("""() => { Object.defineProperty(window, '__lastCopiedText', {
+        configurable: true,
+        get: () => document.documentElement.getAttribute('data-fixture-clipboard'),
+        set: text => document.documentElement.setAttribute('data-fixture-clipboard', text)
+    }); }""")
+    def check_copy(control, expected):
+        assert isinstance(expected, str) and expected
+        root = page.locator('html')
+        root.evaluate("el => el.removeAttribute('data-fixture-clipboard')")
+        control.click()
+        expect(root).to_have_attribute('data-fixture-clipboard', expected)
+
     for kind in ('f5', 'f5conversation', 'openai', 'gemini'):
         button('AI-анализ').click()
         button('Ещё').click()
@@ -105,15 +119,13 @@ with sync_playwright() as pw:
         received = messages.last.locator('details').filter(has_text='Полное тело ответа')
         stream = received.nth(1 if kind == 'f5conversation' else 0)
         stream.locator('summary').click()
-        stream.get_by_role('button', name='Копировать тело').click()
-        page.wait_for_function('window.__lastCopiedText === window.__lastStream')
-        messages.last.get_by_role('button', name='С контекстом').click()
-        page.wait_for_function("window.__lastCopiedText === 'Облачный ответ'")
+        check_copy(stream.get_by_role('button', name='Копировать тело'), page.evaluate('window.__lastStream'))
+        check_copy(messages.last.get_by_role('button', name='С контекстом'), 'Облачный ответ')
         inspect = messages.first.locator('details').filter(has_text='Полное тело запроса')
         request = inspect.nth(1 if kind == 'f5conversation' else 0)
         request.locator('summary').click()
-        request.get_by_role('button', name='Копировать тело').click()
-        page.wait_for_function("window.__lastCopiedText === window.__cloudCalls.filter(x=>x.stream).at(-1).bodyText")
+        check_copy(request.get_by_role('button', name='Копировать тело'),
+                   page.evaluate("window.__cloudCalls.filter(x=>x.stream).at(-1).bodyText"))
         body = page.evaluate("JSON.parse(window.__lastCopiedText)")
         if kind == 'gemini':
             assert body['contents'][-1]['role'] == 'user'
