@@ -803,11 +803,11 @@ with sync_playwright() as pw:
 
     # Progress and ready update button, including the same state on re-entering More.
     nav('Ещё')
-    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.15',percent:42})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.16',percent:42})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
     expect(page.locator('.update-control progress')).to_be_visible()
     assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
-    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.15',percent:100})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.16',percent:100})")
     expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')
     page.locator('.update-control').click()
     page.wait_for_function('window.__updateInstalls===1')
@@ -1001,8 +1001,30 @@ with sync_playwright() as pw:
     desktop_page.evaluate('window.__taskyDesktopPreview=true;window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true')
     for path in [assets/'spec.js',assets/'project-icons.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'reports.js',assets/'ui-state.js']:
         desktop_page.add_script_tag(content=path.read_text())
-    desktop_page.evaluate('window.__taskyFixture.seedProfiles()')
+    desktop_page.evaluate('''() => {
+        const fixture=window.__taskyFixture;fixture.seedProfiles();const state=fixture.exportLocalState();
+        state.uiStates[state.activeProfileId]={appearance:{mode:'system',first:'#274c77',second:'#b56576',gradient:true,intensity:85,noise:true,noiseIntensity:50,pattern:'diamonds',patternElements:true}};
+        fixture.importLocalState(state);
+    }''')
     desktop_page.add_script_tag(content=(assets/'app.js').read_text())
+    # Genuine pointer hover: a transparent task card must change its fill,
+    # keep the wallpaper visible, and revert on mouse leave in both themes.
+    hover_row=desktop_page.locator('.task-row[data-task-row-id="5513"]')
+    hover_row.wait_for()
+    for scheme in ['light','dark']:
+        desktop_page.emulate_media(color_scheme=scheme)
+        desktop_page.wait_for_function('scheme=>document.documentElement.dataset.theme===scheme',arg=scheme)
+        desktop_page.mouse.move(1,1)
+        original=hover_row.evaluate('el=>getComputedStyle(el).backgroundColor')
+        assert original.startswith('rgba(') and original.endswith(', 0.72)'),original
+        hover_row.locator('.task-row-main').hover()
+        assert hover_row.evaluate('el=>el.matches(":hover")')
+        hovered=hover_row.evaluate('el=>getComputedStyle(el).backgroundColor')
+        assert hovered!=original and hovered.startswith('rgba(') and hovered.endswith(', 0.72)'),(original,hovered)
+        assert hover_row.locator('.task-row-main').evaluate('el=>getComputedStyle(el).backgroundColor')=='rgba(0, 0, 0, 0)'
+        desktop_page.mouse.move(1,1)
+        assert hover_row.evaluate('el=>getComputedStyle(el).backgroundColor')==original
+    desktop_page.emulate_media(color_scheme='light')
     desktop_page.locator('.task-row-main').filter(has_text='Подготовить договор для клиента').click()
     preview_tile=desktop_page.get_by_role('button',name='Просмотр Макет в описании',exact=True)
     preview_tile.scroll_into_view_if_needed()

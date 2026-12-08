@@ -106,6 +106,15 @@ const deadline=Date.now()+60000;
  await narrowWidths('Task list');
  assert.ok(await js(`(()=>{const h=document.querySelector('.topbar.has-filters'),t=h?.querySelector('.filter-toggle');return !!t&&t.parentElement.classList.contains('topbar-main')&&h.getBoundingClientRect().height<=72;})()`),'Filter header is not compact');
  const navigate=async label=>{const selector='.bottom-nav .nav-btn[title='+JSON.stringify(label)+']';assert.ok(await js(`!!document.querySelector(${JSON.stringify(selector)})`),'Missing desktop navigation button: '+label);await js(`document.querySelector(${JSON.stringify(selector)}).click()`);};
+ // Reset must be accessible without scrolling and update the real filter.
+ await js('document.querySelector(".filter-toggle").click()');
+ await wait('!document.querySelector(".filter-panel").hidden');
+ await js(`(()=>{const sel=document.querySelector('.task-preset-select');sel.value='all';sel.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ await wait('document.querySelector(".current-filter").textContent==="Все задачи"');
+ await js('document.querySelector(".filter-panel-head .filter-reset").click()');
+ await wait('document.querySelector(".current-filter").textContent==="Мои активные"');
+ await js('document.querySelector(".filter-toggle").click()');
+ console.log('Filter reset passed');
  console.log('Compact filter header passed; opening desktop settings');
  await navigate('Настройки');
  await wait(`!![...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))`);

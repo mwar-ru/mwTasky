@@ -133,15 +133,18 @@ function themePalette(value,mode){
     const effects=themeBackgroundEffects(a,dark,neutralSurfaces,text);
     const surfaces=[...neutralSurfaces,...effects.bounds];
     const tints=raw.map(c=>themeSurface(surface,c,dark ? .20 : .12,dark,true));
-    const muted=themeReadable(dark?'#a4afbd':'#6b717c',[...surfaces,...tints],target,4.5);
+    const hoverSeed=themeReadable(raw[1],surfaces,target,3);
+    const hoverSurface=themeSurface(surface,hoverSeed,.15,dark,true);
+    const hoverBounds=[hoverSurface,...effects.bounds.map(bg=>a.patternElements?themeMix(bg,hoverSurface,.72):hoverSurface)];
+    const muted=themeReadable(dark?'#a4afbd':'#6b717c',[...surfaces,...tints,...hoverBounds],target,4.5);
     const lineBase=dark?'#343e4c':'#e6eaf1';
     const line=strength?themeReadable(themeMix(lineBase,raw[1],strength*.24),surfaces,target,1.25):lineBase;
     const elementLine=themeReadable(themeMix(lineBase,raw[1],strength*.16),surfaces,target,1.65);
     // Keep semantic colors independent of the selected palette. Only adjust
     // their foreground luminance when the tinted background requires it.
-    const semantic=(color,ownBg)=>(strength||a.noise||a.pattern!=='none')?themeReadable(color,[...surfaces,ownBg],target,4.5):color;
+    const semantic=(color,ownBg)=>(strength||a.noise||a.pattern!=='none')?themeReadable(color,[...surfaces,...hoverBounds,ownBg],target,4.5):color;
     const accents=raw.map(c=>themeReadable(c,surfaces,target,3));
-    const inks=raw.map(c=>themeReadable(c,[...surfaces,...tints],target,4.5));
+    const inks=raw.map(c=>themeReadable(c,[...surfaces,...tints,...hoverBounds],target,4.5));
     // One foreground must be readable across the entire gradient. Move both stops
     // towards the mode's contrast target only as much as necessary. A safety margin
     // covers rounding and non-monotone luminance between different RGB hues.
@@ -164,7 +167,7 @@ function themePalette(value,mode){
     // Only the page draws the wallpaper. Cards reveal that same continuous
     // background through their fill, without reducing foreground opacity.
     const translucent=color=>a.patternElements?'rgba('+themeRGB(color).join(',')+',0.72)':color;
-    return {'--background-effects':effects.image,'--element-surface':translucent(surface),'--element-secondary':translucent(secondary),'--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
+    return {'--background-effects':effects.image,'--element-surface':translucent(surface),'--element-hover':translucent(hoverSurface),'--element-secondary':translucent(secondary),'--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
         '--green':semantic(dark?'#86d4a3':'#2f7b50',dark?'#233d30':'#edf6ef'),
         '--amber':semantic(dark?'#ebc482':'#926019',dark?'#423725':'#fff5e3'),
         '--red':semantic(dark?'#ffa0a8':'#bd3845',dark?'#462b32':'#fff0f1'),
@@ -225,7 +228,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function paintUpdateControls(){
@@ -815,7 +818,7 @@ function currentFilterSummary(){
         case 'notifications':return [notificationFilters.category==='archive'?'Архив':'Активные',notificationFilters.readed===0?'Непрочитанные':notificationFilters.readed===1?'Прочитанные':'Все',Object.keys(notificationFilters).some(k=>!['limit','category','readed'].includes(k))?'Свой фильтр':null].filter(Boolean).join(' · ');
         case 'board':return [route.mode==='list'?'Список':'Доска',route.mode!=='list'&&route.stageId?stages.get(String(route.stageId))?.name:null,route.states?.length?route.states.map(x=>stateNames[x]||x).join(', '):'Все статусы'].filter(Boolean).join(' · ');
         case 'people':return 'Все сотрудники';
-        case 'reports':return reportPresetLabels.find(x=>x[0]===preferences.reports?.preset)?.[1]||'По отделу';
+        case 'reports':return reportPresetLabels.find(x=>x[0]===preferences.reports?.preset)?.[1]||'Активные + закрытые за текущий месяц';
         case 'reportProject':return [projectName(route.id),route.query?.closed_from||route.query?.closed_to?[route.query.closed_from,route.query.closed_to].filter(Boolean).join(' — '):'Все даты'].join(' · ');
         default:return '';
     }
@@ -844,8 +847,29 @@ function setFilters(open,scroll=true){
     }else if(panel)panel.hidden=!open;
     schedulePageLoad();
 }
+// Reset only the current screen's filters, using the same defaults as a fresh profile.
+function resetCurrentFilters(){
+    const defaults=P.defaults();
+    switch(route.name){
+        case 'tasks':Object.assign(taskFilters,defaults.tasks,{filters:{...defaults.tasks.filters,limit:30}});break;
+        case 'projects':Object.assign(projectFilters,defaults.projects,{filters:{...defaults.projects.filters,limit:30}});break;
+        case 'notifications':for(const key of Object.keys(notificationFilters))delete notificationFilters[key];Object.assign(notificationFilters,defaults.notifications,{limit:30});break;
+        case 'board':route={...route,mode:'board',stageId:null,states:[]};saveBoardChoice(route.id,route);break;
+        case 'people':break; // The search and department controls belong to the view, not the profile.
+        case 'reports':preferences.reports=defaults.reports;break;
+        case 'reportProject':route={...route,query:{}};break;
+        default:return;
+    }
+    // Drop cached result sets for this screen, but leave unrelated settings untouched.
+    for(const view of allViews())if(view.route.name===route.name&&(!['board','reportProject'].includes(route.name)||String(view.route.id)===String(route.id)))invalidateView(view);
+    persistPreferences(true);
+    draw();
+}
+function resetFilterButton(action=resetCurrentFilters){
+    return b([ico('reset'),'Сбросить фильтры'],action,'quiet filter-reset',{'aria-label':'Сбросить фильтры',title:'Вернуть настройки фильтра по умолчанию'});
+}
 function mountFilters(host,...controls){
-    const panel=div('filter-panel',div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
+    const panel=div('filter-panel',div('filter-panel-head',h('span',{class:'filter-panel-label',text:'Фильтры'}),resetFilterButton()),div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
     panel.id='page-filters';const open=filtersOpen();panel.hidden=!open;panel.inert=!open;
     host.prepend(panel);if(host.isConnected)syncFilterHeader(host);return panel;
 }
@@ -1577,7 +1601,7 @@ function control(f) {
         return value;
     }};
 }
-function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');modal(title,content,opts.cleanup,[b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit]);return {controls,content,submit};}
+function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');modal(title,content,opts.cleanup,[opts.resetFilter?resetFilterButton(()=>{if(!busy&&closeModal())resetCurrentFilters();}):null,b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit].filter(Boolean));return {controls,content,submit};}
 function picker({multiple=false,photo=false,accumulate=false}={}){
     let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
@@ -2565,7 +2589,7 @@ async function taskFilterForm() {
             taskFilters.preset = 'custom';
             // Preserve the explicit personal/all scope instead of silently switching it.
             draw();
-        }, {submit:'Применить', intro:'Снимите отметку с себя, чтобы выбрать других ответственных или весь отдел. Условия применяются вместе. Для фильтров по отделам нужен доступ к справочнику сотрудников. Сортировка по своему полю ограничена первыми 1000 задачами.'});
+        }, {submit:'Применить', resetFilter:true, intro:'Снимите отметку с себя, чтобы выбрать других ответственных или весь отдел. Условия применяются вместе. Для фильтров по отделам нужен доступ к справочнику сотрудников. Сортировка по своему полю ограничена первыми 1000 задачами.'});
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }
 function dateFields(prefixes, values) {
@@ -3069,14 +3093,13 @@ function projectsScreen(host, alive) {
                 'filter-chip ' + (filters.filters.favorite === undefined ? 'selected' : '')),
             b('Избранные', () => { filters.filters.favorite = 1; filters.query = ''; draw(); },
                 'filter-chip ' + (filters.filters.favorite === 1 ? 'selected' : '')),
-            b('Фильтры', projectFilterForm, 'secondary'),
-            filters.query ? b('Сбросить', () => { filters.query = ''; draw(); }, 'quiet') : null),
+            b('Фильтры', projectFilterForm, 'secondary')),
         filters.query ? info('Поиск по названию во всех доступных проектах.') : null);
     listPage(host, alive, filters.query ? 'searchProjects' : 'listProjects',
         {query:filters.query ? {query:filters.query, limit:20} : filters.filters}, 'projects', projectCard,
         {empty:'Проектов пока нет'});
 }
-async function projectFilterForm(){await directory({project:true});const f=projectFilters.filters;form('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить'});}
+async function projectFilterForm(){await directory({project:true});const f=projectFilters.filters;form('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить',resetFilter:true});}
 function createProject(){form('Новый проект',[textField('name','Название',undefined,{required:true,maxLength:200}),{key:'color',label:'Цвет проекта',type:'color',value:'#4c85f5'},{key:'favorite',label:'Добавить в избранное',type:'bool',value:false}],async body=>{const result=await call('createProject',{body});toast('Проект создан');if(can('projects:read')&&result.project?.id)go('board',{id:result.project.id});else draw();},{submit:'Создать'});}
 function saveBoardChoice(projectId, choice) {
     const key = String(projectId);
@@ -3125,7 +3148,7 @@ async function boardScreen(host, alive, currentRoute) {
     if (mode === 'board' && !selected) return;
     add(panel.querySelector('.filter-controls'), row(mode === 'board' ? h('h2',{},stageLabel(selected)) : null, h('span', {class:'grow'}),
         b('Статусы', () => form('Статусы проекта', [{key:'states', label:'Показывать', type:'multi', options:states, value:choice.states || []}],
-            values => changeBoardChoice({states:values.states}), {submit:'Применить'}), 'quiet')));
+            values => changeBoardChoice({states:values.states}), {submit:'Применить',resetFilter:true}), 'quiet')));
     const query = {limit:mode === 'board' ? 50 : 30, ...(choice.states?.length ? {'state[]':choice.states} : {}),
         ...(mode === 'list' ? {'projects[]':[project.id]} : {})};
     const renderTask = task => {
@@ -3192,7 +3215,7 @@ async function receiveNotificationInbox(){
     if(!me||profileBusy||activeModal)return;try{const result=await native('takeNotificationInbox');if(result?.show&&me&&can('notifications:read'))go('deviceFeed');}catch{}
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
-async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
+async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить',resetFilter:true});}
 async function reloadSharedPreferences(){if(!sharedReload||!desktop||!me||profileBusy||activeModal||busy||timerBusy||route.name==='deviceFeed'||document.activeElement?.matches('input,textarea,select'))return;const epoch=session,id=activeProfileId;sharedReload=false;try{if(!await P.flush()){sharedReload=true;return;}if(epoch!==session)return;preferences=await P.activate(id);if(epoch===session){applyPreferences();history=[];for(const view of viewSnapshots.values())view.valid=false;viewSnapshots.clear();draw();}}catch(e){if(epoch===session){sharedReload=true;toast(errText(e));}}}
 async function profileConfigSettings(){try{const state=await native('profileConfig',{action:'read'});const content=div('stack');const paint=s=>replace(content,H('Внешний конфиг',3),p('Общие настройки текущего подключения: оформление, фильтры, отчёты, изображения и расписание уведомлений. При первом запуске после обновления уже сохранённое оформление дополняет старый конфиг, если его там ещё нет. Существующие настройки файла имеют приоритет. Для синхронизации обновите все ПК до новой версии. Токен, черновики, история таймера и полученные события остаются на устройстве.','muted'),s.enabled?info(s.folder+' · '+s.file):info('Внешняя папка не выбрана'),s.error?div('error',s.error):null,b(s.enabled?'Изменить папку':'Выбрать папку',async()=>{try{if(!await P.flush())throw Error('Сначала сохраните локальные настройки');const next=await native('profileConfig',{action:'choose'});paint(next);sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'),s.enabled?b('Синхронизировать сейчас',async()=>{try{paint(await native('profileConfig',{action:'sync'}));sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'):null,s.enabled?b('Отключить внешний конфиг',async()=>{try{paint(await native('profileConfig',{action:'disconnect'}));toast('Локальные настройки сохранены');}catch(e){toast(errText(e));}},'danger-outline full'):null,p('Если в папке уже есть конфиг этого профиля, его настройки будут загружены. При одновременных изменениях одной группы настроек действует последнее сохранение.','muted'));paint(state);modal('Настройки профиля',content);}catch(e){toast(errText(e));}}
 function updateSettingsFields(state){
@@ -3246,7 +3269,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.15 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.16 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}
@@ -3274,7 +3297,7 @@ async function reportScreen(host,alive,r){const project=r.name==='reportProject'
     if(!project){
         const chooser=h('select',{'aria-label':'Пресет отчёта'},reportPresetLabels.map(([key,title])=>h('option',{value:key},title)));chooser.value=selected.preset;
         chooser.addEventListener('change',()=>{if(chooser.value==='custom'){chooser.value=selected.preset;reportFilter(r).catch(e=>toast(errText(e)));}else setReportPreset(chooser.value);});
-        mountFilters(host,card(label('Пресет отчёта'),chooser,row(b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary'),b('Сбросить фильтры',()=>setReportPreset('current'),'quiet')),
+        mountFilters(host,card(label('Пресет отчёта'),chooser,row(b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary')),
             selected.preset==='current'?p('Мой отдел · все открытые задачи + выполненные в '+R.month(new Date()).closed_from.slice(0,7),'muted'):selected.preset==='previous'?p('Мой отдел · '+R.month(new Date(),-1).closed_from+' — '+R.month(new Date(),-1).closed_to,'muted'):selected.preset==='department'?p('Мой отдел · все даты и статусы','muted'):p('Сохранённый ручной фильтр','muted')));
         if(!queries.length){add(host,info('У пользователя нет отдела. Выберите отдел вручную в фильтрах.'));return;}
     }else mountFilters(host,b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary'));
@@ -3297,7 +3320,7 @@ async function reportFilter(r){
     const project=r.name==='reportProject', current=R.normalize(preferences.reports), planned=R.plan(current,me.user.group_id);
     const q=project?r.query||{}:current.preset==='custom'?current.query:planned[planned.length-1]||{};
     const fields=[...(!project?[{key:'state[]',label:'Статусы',type:'multi',options:states,value:current.preset==='current'?['open','done']:q['state[]']||[]},idsField('group_id[]','Отделы',q['group_id[]']||[],optionsFor([...groups.values(),...(!groups.has(String(me.user.group_id))&&me.user.group_id?[{id:me.user.group_id,name:'Мой отдел'}]:[])]))]:[]),...dateFields(project?['closed']:['created','closed'],q).map(field=>({...field,type:field.value&&String(field.value).includes(' ')?'datetime-local':'date'}))];
-    form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
+    form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',resetFilter:true,intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
 if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});

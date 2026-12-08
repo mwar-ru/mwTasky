@@ -906,3 +906,26 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 @media (max-width:380px) { .appearance-editor .appearance-fields { grid-template-columns:minmax(0,1fr); } }
 @container (max-width:360px) { .appearance-editor .appearance-fields { grid-template-columns:minmax(0,1fr); } }
 @container (max-width:245px) { .appearance-editor .appearance-preview-grid { grid-template-columns:minmax(0,1fr); } }
+
+/* Reset is at the top of every expanded filter panel, not after its fields. */
+.filter-panel-head { display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0; }
+.filter-panel-label { color:var(--muted); font-size:11px; font-weight:500; }
+.filter-reset { flex:0 1 auto; min-width:0; min-height:34px; padding:5px 8px; gap:5px; font-size:12px; line-height:1.3; color:var(--accent-ink); white-space:normal; }
+.filter-reset .icon-svg { width:16px; height:16px; flex:none; }
+.sheet-actions:has(.filter-reset) { flex-wrap:wrap; }
+.sheet-actions > .filter-reset { margin-right:auto; min-height:44px; }
+@media (max-width:380px) { .sheet-actions:has(.filter-reset) > .filter-reset { flex:1 0 100%; margin-right:0; } }
+/* Hover must win over the translucent surface rule. Keep the wallpaper
+   visible, and highlight only the outer card, not every nested task element. */
+@media (any-hover:hover) and (any-pointer:fine) {
+  .content .task-row:hover, .content .task-card:not(.task-row-main):hover,
+  .content .project-card:hover, .content .person-card:hover,
+  .content .notification-card:hover, .content .board-task:hover,
+  .content .menu-item:hover, .content .method-card:hover {
+    background-color:var(--element-hover,var(--tint-mid,var(--surface2)));
+    box-shadow:inset 0 0 0 1px var(--accent-mid,var(--accent));
+  }
+  .content .board-task .task-row:hover, .content .board-task .task-card:hover,
+  .content .task-row-main.task-card:hover { background-color:transparent; box-shadow:none; }
+  .filter-reset:hover { background-color:var(--tint-mid,var(--surface2)); }
+}

@@ -118,6 +118,39 @@ with sync_playwright() as pw:
     expect(page.locator('#app')).not_to_have_class(re.compile('side-layout'))
     expect(dock).to_have_attribute('data-task-id','5513')
     assert page.evaluate('Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)<=document.documentElement.clientWidth+1')
+    # Reset is visible at the top of each filter panel and restores the actual
+    # default, not just the visible search field. The fixed form footer can
+    # perform the same action without scrolling to the last input.
+    def nav(name):
+        page.get_by_role('navigation',name='Разделы').get_by_role('button',name=name,exact=True).click()
+    def open_filters():
+        if toggle.get_attribute('aria-expanded')=='false':toggle.click()
+        expect(panel).to_be_visible()
+    def reset_panel():
+        open_filters();panel.locator('.filter-panel-head .filter-reset').click()
+    open_filters();panel.get_by_role('button',name='Избранные',exact=True).click()
+    expect(page.locator('.current-filter')).to_have_text('Избранные')
+    reset_panel();expect(page.locator('.current-filter')).to_have_text('Все проекты')
+    page.wait_for_function("()=>{const p=window.__taskyFixture.preferences().projects;return p?.query===''&&Object.keys(p.filters||{}).length===0}")
+    nav('Задачи');open_filters()
+    page.get_by_label('Вид задач',exact=True).select_option('all')
+    expect(page.locator('.current-filter')).to_have_text('Все задачи')
+    panel.get_by_role('button',name='Фильтры',exact=True).click()
+    reset=page.locator('.sheet-actions .filter-reset')
+    expect(reset).to_be_visible()
+    assert reset.evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
+    reset.click();expect(page.locator('.overlay')).to_have_count(0)
+    expect(page.locator('.current-filter')).to_have_text('Мои активные')
+    page.wait_for_function("()=>{const t=window.__taskyFixture.preferences().tasks;return t?.mine===true&&t.preset==='mine_active'&&t.query===''&&Object.keys(t.filters||{}).length===1&&t.filters['state[]']?.join()==='open'}")
+    nav('Лента');open_filters();panel.get_by_role('button',name='Архив',exact=True).click()
+    expect(page.locator('.current-filter')).to_contain_text('Архив')
+    panel.get_by_role('button',name='Непрочитанные',exact=True).click()
+    reset_panel();expect(page.locator('.current-filter')).to_have_text('Активные · Все')
+    page.wait_for_function("()=>{const n=window.__taskyFixture.preferences().notifications;return n?.category==='active'&&Object.keys(n).length===1}")
+    nav('Проекты');page.get_by_role('button',name=re.compile('Редизайн сайта')).click()
+    open_filters();panel.get_by_role('button',name='Список',exact=True).click()
+    expect(page.locator('.current-filter')).to_contain_text('Список')
+    reset_panel();expect(page.locator('.current-filter')).to_have_text('Доска · План · Все статусы')
     assert not errors,errors
     browser.close()
     print('Adaptive navigation, touch refresh, auto paging and timer dock smoke passed.')
