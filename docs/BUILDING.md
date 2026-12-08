@@ -7,7 +7,7 @@ Workflow `build.yml` разрешает зависимости в `desktop-lock`
 
 Сборки, автоматические тесты и публикация релизов этого проекта выполняются в **GitHub Actions**. Основной процесс описан в [.github/workflows/build.yml](../.github/workflows/build.yml); локальный Android SDK для этого процесса не требуется.
 
-Workflow **Android CI** запускается при push в `main`, при push тега `v*` и вручную через **Actions → Android CI → Run workflow**. Pull request сам по себе запуск не создаёт: отдельный триггер `pull_request` не настроен.
+Workflow **Android CI** запускается при push в `main` и вручную через **Actions → Android CI → Run workflow**. Pull request сам по себе запуск не создаёт: отдельный триггер `pull_request` не настроен.
 
 События push с удалением ветки или тега пропускаются: сборка и публикация для них не выполняются. Для остальных запусков требуется полный Android-проект. Шаг **Require Android project files** проверяет `app/build.gradle`, `settings.gradle`, `build.gradle` и `app/src/main/AndroidManifest.xml`; отсутствие любого из этих файлов завершает запуск ошибкой.
 
@@ -56,7 +56,7 @@ CI декодирует хранилище во временный файл runn
 5. Настраивает Gradle, устанавливает Android SDK Platform 35 и Build Tools 35.0.0.
 6. Выполняет Java unit-тесты, Android Lint и сборку release APK через `ci/build-release.sh`.
 7. Проверяет подпись APK, извлекает его фактическую версию и создаёт `update.json` и `SHA256SUMS.txt`.
-8. Загружает артефакты. Для подходящего тега после успешной сборки отдельная job публикует GitHub Release.
+8. Загружает артефакты. После успешных тестов и сборок всех платформ отдельная job публикует GitHub Release для актуального коммита main.
 
 Скрипт сборки использует задачи `:app:testReleaseUnitTest`, `:app:lintRelease` и `:app:assembleRelease`. Проверки интерфейса не обращаются к рабочему аккаунту Tasky и не заменяют проверку Android Keystore, системных файловых диалогов и установки обновления на устройстве.
 
@@ -76,13 +76,11 @@ CI декодирует хранилище во временный файл runn
 
 1. Обновите `versionName` и увеличьте `versionCode` в `app/build.gradle`.
 2. Добавьте описание изменений в `CHANGELOG.md` и `RELEASE_NOTES.md`. Используйте semantic commit message с типом `feat`, `fix`, `docs`, `style`, `refactor`, `test` или `chore`.
-3. Отправьте изменения в `main` и проверьте результат workflow для этого коммита.
-4. Создайте и отправьте новый тег **`v<versionName>`** на выбранный коммит. Не перемещайте уже опубликованный тег на другой коммит.
-5. Дождитесь успешного выполнения job `build` и затем `release` для тега. Проверьте APK и файлы метаданных в [Releases](https://github.com/mwar-ru/mwTaskyAndroid/releases).
+3. Отправьте изменения в `main` одной командой публикации. GitHub Actions выполнит тесты и сборки Android, Windows и Linux.
+4. При успехе CI создаёт тег и GitHub Release для протестированного коммита. Отдельная команда `-Tag` не нужна. При ошибке исправьте main и повторите push без смены номера неопубликованной версии.
+5. Уже опубликованные теги и релизы не перезаписываются. Если main изменился после начала сборки, устаревший запуск пропускает публикацию.
 
-Имя тега обязано совпадать с фактическим `versionName` внутри APK: это проверяет [ci/create-update-manifest.py](../ci/create-update-manifest.py). Одного тега недостаточно для обновления установленного приложения — его `versionCode` должен увеличиться.
-
-Job публикации прикрепляет APK, `update.json` и `SHA256SUMS.txt`, использует `RELEASE_NOTES.md` и автоматически сформированные GitHub release notes. Обычный push в `main` создаёт артефакты CI, но не GitHub Release.
+Имена файлов обновлений и идентификаторы пакетов остаются прежними, чтобы установленная версия могла обновиться до mwTasky. На рабочих ПК исходники могут храниться в общей папке OneDrive, а Git-каталог должен быть локальным: `C:\Other\AI\Builds\GitRepos\mwTasky.git`. Не синхронизируйте объекты, index и lock-файлы Git через OneDrive.
 
 ## Канал обновлений
 

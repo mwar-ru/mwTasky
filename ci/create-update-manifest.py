@@ -25,7 +25,7 @@ manifest = {
     "applicationId": package_id,
     "versionCode": int(code),
     "versionName": name,
-    "tag": tag,
+    "tag": f"v{name}",
     "apk": apk.name,
     "size": apk.stat().st_size,
     "sha256": digest,

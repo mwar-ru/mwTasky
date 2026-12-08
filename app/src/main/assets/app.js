@@ -804,7 +804,7 @@ function nav(){
     items.push(['more',desktop?'Настройки':'Ещё',null,'more']);
     const active=desktop&&['reports','people','timer'].includes(route.name)?route.name:rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},
-        div('desktop-brand',div('brand-mark',ico('tasks')),div('grow',h('strong',{text:'mwTaskyAndroid'}))),
+        div('desktop-brand',div('brand-mark',ico('tasks')),div('grow',h('strong',{text:'mwTasky'}))),
         div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(['reports','people','timer'].includes(k)?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t}))),
         div('sidebar-bottom',div('sidebar-timer-slot'),b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Подключения',title:me.user.name+' · '+me.account.name})));
 }
@@ -1891,21 +1891,34 @@ function activityTextValue(e){const actor=e.owner_id?userName(e.owner_id):'Tasky
 function activityLine(id){const text=activityText(id);return h('p',{class:'task-last-activity','data-task-activity':String(id),text,title:text});}
 function visibleActivityNode(n){const r=n.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<window.innerHeight&&r.right>0&&r.left<window.innerWidth;}
 function repaintActivity(){for(const n of document.querySelectorAll('[data-task-activity]')){const text=activityText(n.dataset.taskActivity);if(n.textContent!==text)n.textContent=text;n.title=text;}for(const n of document.querySelectorAll('[data-notification-task]')){const text=notificationTaskText(n.dataset.notificationTask);if(n.textContent!==text)n.textContent=text;}}
-async function hydrateVisibleActivity(){
-    if(!me||profileBusy||!foreground||document.visibilityState==='hidden'||activeModal||busy||timerBusy||activityWorker||Date.now()<Math.max(activityNext,activityBackoff))return;
-    repaintActivity();const nodes=[...document.querySelectorAll('[data-task-activity],[data-notification-task]')].filter(visibleActivityNode);
-    const title=nodes.find(n=>n.dataset.notificationTask&&!taskTitles.has(n.dataset.notificationTask)&&!timerTasks.get(n.dataset.notificationTask)?.title&&(titleRetries.get(n.dataset.notificationTask)||0)<Date.now());
-    const next=nodes.find(n=>n.dataset.taskActivity&&(!activityCache.has(n.dataset.taskActivity)||Date.now()-activityCache.get(n.dataset.taskActivity).at>90000));
-    if(!can('tasks:read')||!title&&!next)return;
-    const epoch=session,rev=dataRevision,worker={};activityWorker=worker;
-    try{
-        if(title){const id=title.dataset.notificationTask;titleRetries.set(id,Date.now()+120000);try{const data=await call('getTask',{path:{task_id:Number(id)}});if(epoch===session&&data.task?.title)taskTitles.set(id,data.task.title);}catch(e){if(e.status===429)throw e;} }
-        else{const id=next.dataset.taskActivity,args={path:{task_id:Number(id)},query:{limit:1}},parts=[];let partial=!can('comments:read');
-            for(const op of ['getTaskFeed',...(can('comments:read')?['listComments']:[])]){try{const data=await call(op,args,true);if(epoch!==session||rev!==dataRevision)return;const event=op==='getTaskFeed'?data.events?.[0]:data.comments?.[0];if(event&&activityDate(event))parts.push({...event,comment:op==='listComments'});}catch(e){if(e.status===429)throw e;partial=true;}}
-            if(epoch===session&&rev===dataRevision){parts.sort((a,b)=>activityDate(b).localeCompare(activityDate(a))||String(b.id||'').localeCompare(String(a.id||'')));activityCache.set(id,{at:Date.now(),last:parts[0]||(partial?activityCache.get(id)?.last:null)||null,partial,error:partial&&!parts.length});if(activityCache.size>400)activityCache.delete(activityCache.keys().next().value);}
+const ACTIVITY_CONCURRENCY=3,ACTIVITY_TTL=90000;
+function activityRateLimit(error){if(error?.status!==429)return false;const seconds=Number(/Retry-After: (\d+)/.exec(error.message)?.[1])||60;activityBackoff=Math.max(activityBackoff,Date.now()+Math.max(60,Math.min(seconds,3600))*1000);return true;}
+async function hydrateLoadedActivity(){
+    if(!me||!can('tasks:read')||profileBusy||!foreground||document.visibilityState==='hidden'||activeModal||busy||timerBusy||activityWorker||Date.now()<Math.max(activityNext,activityBackoff))return;
+    repaintActivity();const now=Date.now(),nodes=[...document.querySelectorAll('[data-task-activity],[data-notification-task]')];
+    // Only the current attached views, including rows below the viewport. Hidden snapshots are detached.
+    const tasks=new Map(),titles=new Map();
+    for(const n of nodes){const id=n.dataset.taskActivity,title=n.dataset.notificationTask,visible=visibleActivityNode(n);
+        if(id&&(!activityCache.has(id)||now-activityCache.get(id).at>ACTIVITY_TTL))tasks.set(id,{id,type:'activity',visible:visible||!!tasks.get(id)?.visible,missing:!activityCache.has(id)});
+        if(title&&!taskTitles.has(title)&&!timerTasks.get(title)?.title&&(titleRetries.get(title)||0)<now)titles.set(title,{id:title,type:'title',visible:visible||!!titles.get(title)?.visible,missing:true});}
+    const queue=[...tasks.values(),...titles.values()].sort((a,b)=>Number(b.missing)-Number(a.missing)||Number(b.visible)-Number(a.visible));
+    if(!queue.length)return;
+    const epoch=session,rev=dataRevision,view=currentView,worker={};activityWorker=worker;let cursor=0;
+    const valid=()=>activityWorker===worker&&epoch===session&&rev===dataRevision;
+    const mayStart=()=>valid()&&currentView===view&&foreground&&!document.hidden&&!profileBusy&&!activeModal&&!busy&&!timerBusy&&Date.now()>=activityBackoff;
+    async function load(job){const {id,type}=job;
+        if(type==='title'){titleRetries.set(id,Date.now()+120000);try{const data=await call('getTask',{path:{task_id:Number(id)}});if(valid()&&data.task?.title)taskTitles.set(id,data.task.title);}catch(e){if(valid())activityRateLimit(e);}return;}
+        const args={path:{task_id:Number(id)},query:{limit:1}},parts=[];let partial=!can('comments:read');
+        // At most three requests at once across the workers, not six per-task requests.
+        for(const op of ['getTaskFeed',...(can('comments:read')?['listComments']:[])]){
+            if(!mayStart())return;
+            try{const data=await call(op,args);if(!valid())return;const event=op==='getTaskFeed'?data.events?.[0]:data.comments?.[0];if(event&&activityDate(event))parts.push({...event,comment:op==='listComments'});}
+            catch(e){if(!valid()||activityRateLimit(e))return;partial=true;}
         }
-    }catch(e){if(epoch===session){if(e.status===429){const seconds=Number(/Retry-After: (\d+)/.exec(e.message)?.[1])||60;activityBackoff=Date.now()+Math.max(60,Math.min(seconds,3600))*1000;}else if(next)activityCache.set(next.dataset.taskActivity,{...activityCache.get(next.dataset.taskActivity),at:Date.now(),error:true});}}
-    finally{if(activityWorker===worker){activityWorker=null;activityNext=Date.now()+650;repaintActivity();}}
+        if(valid()){parts.sort((a,b)=>activityDate(b).localeCompare(activityDate(a))||String(b.id||'').localeCompare(String(a.id||'')));activityCache.set(id,{at:Date.now(),last:parts[0]||(partial?activityCache.get(id)?.last:null)||null,partial,error:partial&&!parts.length});}
+    }
+    try{await Promise.all(Array.from({length:Math.min(ACTIVITY_CONCURRENCY,queue.length)},async()=>{while(cursor<queue.length&&mayStart()){const job=queue[cursor++];try{await load(job);}catch(e){if(valid()){if(!activityRateLimit(e)&&job.type==='activity')activityCache.set(job.id,{...activityCache.get(job.id),at:Date.now(),error:true});}}if(valid())repaintActivity();}}));}
+    finally{if(activityWorker===worker){activityWorker=null;activityNext=Date.now()+650;const live=new Set([...document.querySelectorAll('[data-task-activity]')].map(n=>n.dataset.taskActivity));for(const id of activityCache.keys()){if(activityCache.size<=Math.max(400,live.size))break;if(!live.has(id))activityCache.delete(id);}repaintActivity();}}
 }
 
 function taskCard(task) {
@@ -2321,7 +2334,7 @@ window.taskyPause=()=>{foreground=false;};
 window.taskyResume = () => { foreground=true;refreshCurrent(); receiveTaskLink(); presentTaskLink(); receiveNotificationInbox(); };
 window.addEventListener('focus', resumeTimerSync);
 document.addEventListener('visibilitychange', resumeTimerSync);
-setInterval(tickTimerCounters, 1000);setInterval(hydrateVisibleActivity,900);setInterval(reloadSharedPreferences,2000);
+setInterval(tickTimerCounters, 1000);setInterval(hydrateLoadedActivity,900);setInterval(reloadSharedPreferences,2000);
 window.taskyRefreshNow=refreshCurrent;
 if(!window.__fixtureDisableAutoRefresh)setInterval(refreshCurrent,15000);
 function stateSwitch(current,setter,labels=states){return div('chips',labels.map(([value,title])=>b(title,()=>setter(value),'filter-chip '+(current===value?'selected':''))));}
@@ -3266,7 +3279,7 @@ async function deviceFeedScreen(host,alive){
     if(currentView?.node===host)currentView.refreshers.push(async()=>{const data=await native('deviceNotifications',{action:'read'});if(alive()&&currentView?.node===host)renderInbox(data);});
 }
 async function receiveNotificationInbox(){
-    if(!me||profileBusy||activeModal)return;try{const result=await native('takeNotificationInbox');if(result?.show&&me&&can('notifications:read'))go('deviceFeed');}catch{}
+    if(!me||profileBusy||activeModal)return;const epoch=session;try{const result=await native('takeNotificationInbox');if(result?.show&&epoch===session&&me&&can('notifications:read')&&route.name!=='notifications')go('notifications');}catch{}
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
 async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить',resetFilter:true});}
@@ -3323,7 +3336,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.21 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTasky 0.6.22 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

@@ -44,3 +44,6 @@ Thumbs.db
 /desktop-dist/
 
 /desktop-release/
+
+# User-supplied source artwork; the combined app icon is in app/src/main/assets/branding.
+/Icon.png

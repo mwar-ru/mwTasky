@@ -70,7 +70,7 @@ final class AppUpdater {
             Intent launch=new Intent(activity,MainActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent tap=PendingIntent.getActivity(activity,NOTICE,launch,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             String body=downloaded?"Скачано. Откройте «Ещё», чтобы установить.":"Доступна новая версия. Откройте приложение, чтобы скачать.";
-            manager.notify(NOTICE,new Notification.Builder(activity,CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("mwTaskyAndroid "+c.version).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(tap).setAutoCancel(true).build());
+            manager.notify(NOTICE,new Notification.Builder(activity,CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("mwTasky "+c.version).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(tap).setAutoCancel(true).build());
         }catch(Exception ignored){}
     }
     private void installOrDefer(){if(visible()){installWhenVisible=false;installReady();}else installWhenVisible=true;}
@@ -195,7 +195,7 @@ final class AppUpdater {
     private void requestInstall(File file){
         if(activity.getPackageManager().canRequestPackageInstalls()){openInstaller(file);return;}
         prompt=new AlertDialog.Builder(activity).setTitle("Разрешение Android")
-            .setMessage("Разрешите mwTaskyAndroid устанавливать обновления. Затем вернитесь в приложение, чтобы подтвердить установку.")
+            .setMessage("Разрешите mwTasky устанавливать обновления. Затем вернитесь в приложение, чтобы подтвердить установку.")
             .setNegativeButton("Отмена",null).setPositiveButton("Открыть настройки",(d,w)->{
                 pendingInstall=file;
                 try{activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));}catch(Exception e){pendingInstall=null;alert("Установка недоступна","Не удалось открыть настройки Android.");}
