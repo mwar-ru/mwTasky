@@ -911,7 +911,8 @@ with sync_playwright() as pw:
     expect(page.locator('.feed-event-body')).to_contain_text('Конец полного комментария без сокращения.')
     assert page.locator('.feed-event-body').evaluate("el=>el.scrollHeight<=el.clientHeight+1")
     feed_mention=page.locator('.feed-event-body .user-mention')
-    expect(feed_mention).to_have_text('Анна Смирнова')
+    # The enclosing mention also contains avatar fallback initials.
+    expect(feed_mention.locator('.user-name')).to_have_text('Анна Смирнова')
     avatar_loaded(feed_mention,17)
     feed_mention.click()
     expect(page.locator('.overlay').get_by_role('heading',name='Анна Смирнова',exact=True)).to_be_visible()
