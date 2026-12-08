@@ -1,13 +1,13 @@
 {
   "name": "mwtaskyandroid",
-  "version": "0.6.25",
+  "version": "0.7.0",
   "private": true,
   "description": "Independent Tasky REST API client for Android, Windows and Linux",
   "author": {
     "name": "mwTasky",
     "email": "359529075+mwar-ru@users.noreply.github.com"
   },
-  "homepage": "https://github.com/mwar-ru/mwTaskyAndroid",
+  "homepage": "https://github.com/mwar-ru/mwTasky",
   "main": "desktop/entry.cjs",
   "scripts": {
     "desktop:check": "node --test tests/desktop.test.cjs",
@@ -45,7 +45,7 @@
       {
         "provider": "github",
         "owner": "mwar-ru",
-        "repo": "mwTaskyAndroid",
+        "repo": "mwTasky",
         "private": false,
         "releaseType": "release"
       }
@@ -60,7 +60,7 @@
         }
       ],
       "icon": "desktop/generated/icon.png",
-      "artifactName": "mwTaskyAndroid-Windows-x64.exe",
+      "artifactName": "mwTasky-Windows-x64.exe",
       "executableName": "mwTaskyAndroid"
     },
     "nsis": {
@@ -91,10 +91,10 @@
       "executableName": "mwtaskyandroid"
     },
     "appImage": {
-      "artifactName": "mwTaskyAndroid-Linux-x64.AppImage"
+      "artifactName": "mwTasky-Linux-x64.AppImage"
     },
     "deb": {
-      "artifactName": "mwTaskyAndroid-Linux-amd64.deb"
+      "artifactName": "mwTasky-Linux-amd64.deb"
     }
   },
   "productName": "mwTasky"

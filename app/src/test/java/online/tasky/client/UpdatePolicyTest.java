@@ -18,11 +18,20 @@ public class UpdatePolicyTest {
         assertEquals("<b>text</b>",UpdatePolicy.releaseNotes("<b>text</b>"));
     }
     @Test public void metadata(){assertTrue(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,CERT,CERT));assertFalse(UpdatePolicy.validMetadata(1,"other",ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,CERT,CERT));assertFalse(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,HASH,CERT));assertFalse(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",UpdatePolicy.MAX_APK+1,HASH,CERT,CERT));}
+    @Test public void transferWindow(){
+        UpdatePolicy.TransferMeter meter=new UpdatePolicy.TransferMeter(10000,0);
+        assertNull(meter.sample(100,100));
+        assertEquals(Long.valueOf(1000),meter.sample(1000,1000));
+        assertEquals(Long.valueOf(1000),meter.sample(2000,2000));
+        assertEquals(Long.valueOf(600),meter.sample(4000,6000));
+        assertNotNull(meter.sample(10000,6100));
+    }
     @Test public void renamedReleaseAssets(){
-        assertTrue(UpdatePolicy.validMetadata(1,ID,ID,37,"v0.7.0","0.7.0","mwTasky.apk",500,HASH,CERT,CERT));
-        assertFalse(UpdatePolicy.validMetadata(1,ID,ID,37,"v0.7.0","0.7.0","other.apk",500,HASH,CERT,CERT));
+        assertTrue(UpdatePolicy.validMetadata(1,ID,ID,38,"v0.7.0","0.7.0","mwTasky.apk",500,HASH,CERT,CERT));
+        assertFalse(UpdatePolicy.validMetadata(1,ID,ID,38,"v0.7.0","0.7.0","other.apk",500,HASH,CERT,CERT));
         assertTrue(UpdatePolicy.releaseAssetUrl("https://github.com/mwar-ru/mwTasky/releases/download/v0.7.0/mwTasky.apk","v0.7.0","mwTasky.apk","mwar-ru/mwTaskyAndroid"));
-        assertTrue(UpdatePolicy.releaseAssetUrl("https://github.com/mwar-ru/mwTaskyAndroid/releases/download/v0.6.24/mwTaskyAndroid.apk","v0.6.24","mwTaskyAndroid.apk","mwar-ru/mwTaskyAndroid"));
+        assertFalse(UpdatePolicy.releaseAssetUrl("https://github.com/mwar-ru/mwTaskyAndroid/releases/download/v0.6.24/mwTaskyAndroid.apk","v0.6.24","mwTaskyAndroid.apk","mwar-ru/mwTaskyAndroid"));
+        assertFalse(UpdatePolicy.releaseAssetUrl("https://github.com/mwar-ru/mwTasky/releases/download/v0.7.0/mwTaskyAndroid.apk","v0.7.0","mwTaskyAndroid.apk","mwar-ru/mwTasky"));
         assertFalse(UpdatePolicy.releaseAssetUrl("https://github.com/other/mwTasky/releases/download/v0.7.0/mwTasky.apk","v0.7.0","mwTasky.apk","mwar-ru/mwTaskyAndroid"));
     }
     @Test public void archive(){assertTrue(UpdatePolicy.validArchive(ID,ID,2,2,1,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,3,1,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,2,2,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,2,1,CERT,HASH));assertFalse(UpdatePolicy.validArchive(ID,"other",2,2,1,CERT,CERT));}

@@ -187,7 +187,7 @@ a { color: var(--accent-ink); overflow-wrap: anywhere; }
 }
 .nav-btn { flex: 1; min-width: 0; max-width: 200px; min-height: 56px; padding: 7px 4px 6px; flex-direction: column; gap: 4px; background: transparent; color: var(--muted); font-size: 11px; border-radius: 6px; }
 .nav-btn .icon-svg { width: 22px; height: 22px; }
-.nav-btn.active { color: var(--accent-alt-ink, var(--accent-ink)); background: var(--tint-alt, var(--tint)); }
+.nav-btn.active { color: var(--action-text); background: var(--primary-fill, var(--accent2)); font-weight:600; }
 .title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
 .title-row > div { min-width: 0; }
 .title-row .eyebrow { margin-bottom: 4px; }
@@ -1084,3 +1084,11 @@ textarea.markdown-storage[hidden] { display:none!important; }
 
 .rich-editor [data-md-duplicate][hidden],.rich-editor p[hidden] { display:none!important; }
 .content.task-detail .card { background-color:var(--task-panel,var(--surface)); }
+
+/* v0.7.0: transfer progress and high-contrast primary navigation. */
+.update-transfer { display:flex; flex-direction:column; gap:2px; margin-top:4px; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:0; }
+.update-transfer-line { display:flex; justify-content:space-between; flex-wrap:wrap; column-gap:8px; row-gap:2px; }
+.update-rate { color:var(--text); font-weight:600; }
+.update-eta:empty,.update-size:empty { display:none; }
+#app .nav-sections .nav-btn.active,.appearance-preview-nav .nav-btn.active { color:var(--action-text); background:var(--primary-fill,var(--accent2)); }
+#app .nav-sections .nav-btn.active:hover { color:var(--action-text); background:var(--primary-fill,var(--accent2)); filter:brightness(.96); }

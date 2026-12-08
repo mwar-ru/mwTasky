@@ -817,9 +817,15 @@ with sync_playwright() as pw:
 
     # Progress and ready update button, including the same state on re-entering More.
     nav('Ещё')
-    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.17',percent:42})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.7.1',percent:42,receivedBytes:42*1048576,totalBytes:100*1048576,bytesPerSecond:2*1048576,lastDataAt:Date.now()+10000})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
     expect(page.locator('.update-control progress')).to_be_visible()
+    expect(page.locator('.update-control .update-size')).to_have_text('42 МБ из 100 МБ')
+    expect(page.locator('.update-control .update-rate')).to_have_text('2 МБ/с')
+    expect(page.locator('.update-control .update-eta')).to_have_text('Осталось ≈ 29 сек.')
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.7.1',percent:42,receivedBytes:42*1048576,totalBytes:100*1048576,bytesPerSecond:2*1048576,lastDataAt:Date.now()-5000})")
+    expect(page.locator('.update-control .update-rate')).to_have_text('Ожидание данных')
+    expect(page.locator('.update-control .update-eta')).to_have_text('')
     assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
     page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.17',percent:100})")
     expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')

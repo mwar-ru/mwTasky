@@ -9,7 +9,7 @@
 .tasky-desktop .bottom-nav { left: 0; top: 0; bottom: 0; right: auto; height: auto; width: var(--desktop-nav); border-top: 0; border-right: 1px solid var(--line); padding: 12px 9px; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 5px; background: var(--surface2); overflow-y: auto; }
 .tasky-desktop .nav-btn { flex: none; flex-direction: row; justify-content: flex-start; align-items: center; gap: 10px; min-height: 40px; padding: 9px 10px; font-size: 13px; max-width: none; }
 .tasky-desktop .nav-btn .icon-svg { width: 20px; height: 20px; }
-.tasky-desktop .nav-btn.active { color: var(--accent-alt-ink, var(--accent-ink)); background: var(--tint-alt, var(--tint)); font-weight: 600; }
+.tasky-desktop .nav-btn.active { color: var(--action-text); background: var(--primary-fill, var(--accent2)); font-weight: 600; }
 .tasky-desktop .desktop-brand { display: flex; align-items: center; gap: 7px; padding: 6px 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
 .tasky-desktop .desktop-brand .brand-mark { width: 30px; height: 30px; margin: 0; font-size: 20px; }
 .tasky-desktop .desktop-brand strong { font-size: 12px; overflow-wrap: anywhere; }

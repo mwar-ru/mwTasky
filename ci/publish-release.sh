@@ -27,6 +27,6 @@ if [[ -n "$refs" ]]; then
 fi
 # gh creates the tag at the tested SHA if absent. Never push a tag before tests.
 gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "mwTasky $tag" --notes-file RELEASE_NOTES.md --latest \
-  dist/mwTaskyAndroid.apk dist/update.json dist/SHA256SUMS.txt \
-  dist/windows/mwTaskyAndroid-Windows-x64.exe dist/windows/SHA256SUMS-windows.txt \
-  dist/linux/mwTaskyAndroid-Linux-x64.AppImage dist/linux/mwTaskyAndroid-Linux-amd64.deb dist/linux/SHA256SUMS-linux.txt
+  dist/mwTasky.apk dist/update.json dist/SHA256SUMS.txt \
+  dist/windows/mwTasky-Windows-x64.exe dist/windows/SHA256SUMS-windows.txt \
+  dist/linux/mwTasky-Linux-x64.AppImage dist/linux/mwTasky-Linux-amd64.deb dist/linux/SHA256SUMS-linux.txt

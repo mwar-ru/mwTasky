@@ -41,6 +41,7 @@ final class AppUpdater {
     private File pendingInstall;
     private String phase="idle", statusVersion="", statusError="";
     private int percent=0;
+    private long receivedBytes,totalBytes,bytesPerSecond,lastDataAt;
     private Candidate ready;
     private boolean restored, installWhenVisible;
     private AlertDialog prompt;
@@ -50,7 +51,7 @@ final class AppUpdater {
         prefs=activity.getSharedPreferences("release_updates",Activity.MODE_PRIVATE);
         folder=new File(activity.getFilesDir(),"updates");
     }
-    JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);}catch(JSONException ignored){}return result;}
+    JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);if("downloading".equals(phase))result.put("receivedBytes",receivedBytes).put("totalBytes",totalBytes).put("bytesPerSecond",bytesPerSecond).put("lastDataAt",lastDataAt);}catch(JSONException ignored){}return result;}
     private void state(String value,String version,int progress,String error){phase=value;statusVersion=version==null?"":version;percent=progress;statusError=error==null?"":error;}
     JSONObject settings(){JSONObject result=new JSONObject();try{result.put("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true)).put("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false)).put("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));}catch(JSONException ignored){}return result;}
     JSONObject configure(JSONObject values){boolean check=values.optBoolean("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true));boolean download=check&&values.optBoolean("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false));boolean install=download&&values.optBoolean("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));prefs.edit().putBoolean("autoCheckUpdates",check).putBoolean("autoDownloadUpdates",download).putBoolean("autoInstallUpdates",install).apply();return settings();}
@@ -171,17 +172,18 @@ final class AppUpdater {
         }catch(Exception e){dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();ui(()->{ready=null;busy=false;idle();cancelNotice();automaticCheck();});}});
     }
     private void download(Candidate next,boolean manual){
-        if(busy||closed)return;busy=true;state("downloading",next.version,0,null);
+        if(busy||closed)return;busy=true;receivedBytes=0;totalBytes=next.size;bytesPerSecond=0;lastDataAt=System.currentTimeMillis();state("downloading",next.version,0,null);
         worker.execute(()->{
             File tmp=new File(folder,"pending.part"),dest=new File(folder,APK);
             try {
                 validateCandidate(next,installedInfo());
                 if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Не удалось создать временную папку.");
                 tmp.delete();dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();
-                MessageDigest hash=MessageDigest.getInstance("SHA-256");long count=0;int lastProgress=-1;
+                MessageDigest hash=MessageDigest.getInstance("SHA-256");long count=0;
                 try(Response r=get(next.url,"application/octet-stream");InputStream in=r.body().byteStream();FileOutputStream out=new FileOutputStream(tmp)){
                     byte[] buf=new byte[65536];int n;
-                    while((n=in.read(buf))!=-1){count+=n;if(count>next.size||count>UpdatePolicy.MAX_APK)throw new IOException("Неверный размер APK.");out.write(buf,0,n);hash.update(buf,0,n);int value=(int)(count*100/next.size);if(value!=lastProgress){lastProgress=value;final int p=value;ui(()->state("downloading",next.version,p,null));}}out.getFD().sync();
+                    UpdatePolicy.TransferMeter meter=new UpdatePolicy.TransferMeter(next.size,android.os.SystemClock.elapsedRealtime());
+                    while((n=in.read(buf))!=-1){count+=n;if(count>next.size||count>UpdatePolicy.MAX_APK)throw new IOException("Неверный размер APK.");out.write(buf,0,n);hash.update(buf,0,n);Long rate=meter.sample(count,android.os.SystemClock.elapsedRealtime());if(rate!=null){final long loaded=count,speed=rate,stamp=System.currentTimeMillis();final int p=(int)(count*100/next.size);ui(()->{receivedBytes=loaded;bytesPerSecond=speed;lastDataAt=stamp;state("downloading",next.version,p,null);});}}out.getFD().sync();
                 }
                 ui(()->state("verifying",next.version,100,null));
                 if(count!=next.size||!UpdatePolicy.sameDigest(UpdatePolicy.hex(hash.digest()),next.sha))throw new IOException("SHA-256 или размер APK не совпадает.");

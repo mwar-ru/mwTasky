@@ -17,7 +17,7 @@ ref = os.environ.get("GITHUB_REF", "")
 tag = ref.removeprefix("refs/tags/") if ref.startswith("refs/tags/") else None
 if tag and tag != f"v{name}":
     raise SystemExit(f"Release tag {tag} must match APK versionName v{name}")
-apk = pathlib.Path("dist/mwTaskyAndroid.apk")
+apk = pathlib.Path("dist/mwTasky.apk")
 with apk.open("rb") as stream:
     digest = hashlib.file_digest(stream, "sha256").hexdigest()
 manifest = {

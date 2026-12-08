@@ -23,7 +23,7 @@ function validateIcons(catalogue){if(!catalogue||typeof catalogue!=='object'||Ar
 function run(options={}){
     if(app.isPackaged&&Object.keys(options).length)throw Error('Runtime overrides are disabled in packaged app');
     // Keep the existing encrypted vault and storage paths when changing the display name.
-    if(app.isPackaged){const storage=path.join(app.getPath('appData'),'mwTaskyAndroid');fs.mkdirSync(storage,{recursive:true});app.setPath('userData',storage);app.setName('mwTasky');}
+    if(app.isPackaged){const root=app.getPath('appData'),legacy=path.join(root,'mwTaskyAndroid'),fresh=path.join(root,'mwTasky');const storage=fs.existsSync(legacy)?legacy:fresh;fs.mkdirSync(storage,{recursive:true});app.setPath('userData',storage);app.setName('mwTasky');}
     const transport=options.transport||N.fetchApi;
     protocol.registerSchemesAsPrivileged([{scheme:'tasky',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
     if(process.platform==='win32')app.setAppUserModelId('ru.mwar.mwtaskyandroid.desktop');
@@ -165,7 +165,7 @@ function run(options={}){
             if(!info.newer){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});if(!silent)await dialog.showMessageBox(win,{title:'mwTasky',type:'info',message:'Обновлений нет',detail:'Установлена: '+info.current+'\nПоследняя стабильная: '+info.tag+'\n\n'+(info.notes||''),buttons:['OK']});return {done:true};}
             if(updateReady&&updateReady.info.tag===info.tag)return {done:true};
             if(updateReady){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});}
-            const getFile=async(existing)=>{if(!existing)updateStatus('downloading',{version:info.tag,percent:0});const file=existing||await U.download(info.asset,updateCache,{onProgress:n=>updateStatus('downloading',{version:info.tag,percent:n}),onVerify:()=>updateStatus('verifying',{version:info.tag,percent:100})});await rememberReady(info,file);};
+            const getFile=async(existing)=>{if(!existing)updateStatus('downloading',{version:info.tag,percent:0,receivedBytes:0,totalBytes:info.asset.size,bytesPerSecond:0,lastDataAt:Date.now()});const file=existing||await U.download(info.asset,updateCache,{onProgress:(n,detail)=>updateStatus('downloading',{version:info.tag,percent:n,...detail}),onVerify:()=>updateStatus('verifying',{version:info.tag,percent:100})});await rememberReady(info,file);};
             const finishDownload=async(existing)=>{await getFile(existing);if(U.installOnDownload(!silent,appPrefs().autoCheckUpdates&&appPrefs().autoDownloadUpdates&&appPrefs().autoInstallUpdates)){installing=await installReady();}else notifyUpdate(info,true);return {done:true,installing};};
             const existing=canInstall?await U.cachedFile(info.asset,updateCache):null;
             if(silent){if(canInstall&&(existing||appPrefs().autoCheckUpdates&&appPrefs().autoDownloadUpdates))return await finishDownload(existing);notifyUpdate(info,false);return {done:true};}

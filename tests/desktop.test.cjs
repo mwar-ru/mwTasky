@@ -37,12 +37,12 @@ test('update handoff: manual, opted-in background and unstarted cold launch',()=
 });
 
 test('desktop updates validate release asset, size, digest and redirect hosts',async()=>{
-    const U=require('../desktop/updater.cjs'),{Readable}=require('node:stream');const bytes=Buffer.from('fixture installer'),digest=crypto.createHash('sha256').update(bytes).digest('hex'),tag='v0.7.0',name='mwTaskyAndroid-Windows-x64.exe',url='https://github.com/mwar-ru/mwTaskyAndroid/releases/download/'+tag+'/'+name;
+    const U=require('../desktop/updater.cjs'),{Readable}=require('node:stream');const bytes=Buffer.from('fixture installer'),digest=crypto.createHash('sha256').update(bytes).digest('hex'),tag='v0.7.0',name='mwTasky-Windows-x64.exe',url='https://github.com/mwar-ru/mwTasky/releases/download/'+tag+'/'+name;
     const data={tag_name:tag,draft:false,prerelease:false,assets:[{name,state:'uploaded',size:bytes.length,digest:'sha256:'+digest,browser_download_url:url}]};
     const info=U.releaseInfo(data,'0.6.3','win32',false);assert.equal(info.newer,true);assert.equal(info.asset.digest,digest);assert.equal(U.releaseInfo({...data,assets:[{...data.assets[0],digest:null}]},'0.6.3','win32',false).asset,null);assert.throws(()=>U.releaseInfo({...data,prerelease:true},'0.6.3','win32',false));assert.throws(()=>U.releaseUrl('https://evil.example.test/a.exe'));
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-update-'));try{const request=async()=>({status:200,headers:{get:()=>null},body:Readable.from([bytes])});const phases=[];const file=await U.download(info.asset,dir,{request,onProgress:p=>phases.push(p),onVerify:()=>phases.push("verify")});assert.deepEqual(phases,[100,"verify"]);assert.equal(await U.cachedFile(info.asset,dir),file);assert.equal(await U.verify(file,info.asset),true);fs.writeFileSync(file,Buffer.alloc(bytes.length));assert.equal(await U.cachedFile(info.asset,dir),null);await assert.rejects(U.verify(file,info.asset),/SHA-256/);await assert.rejects(U.download(info.asset,dir,{request:async()=>({status:200,headers:{get:()=>null},body:Readable.from([Buffer.alloc(bytes.length)])})}),/SHA-256/);await assert.rejects(U.download(info.asset,dir,{request:async()=>({status:302,headers:{get:()=> 'https://evil.example.test/a.exe'},body:null})}),/release host/);
-    const imageName='mwTaskyAndroid-Linux-x64.AppImage';
-    const imageInfo=U.releaseInfo({...data,assets:[{...data.assets[0],name:imageName,browser_download_url:'https://github.com/mwar-ru/mwTaskyAndroid/releases/download/'+tag+'/'+imageName}]},'0.6.3','linux',true);
+    const imageName='mwTasky-Linux-x64.AppImage';
+    const imageInfo=U.releaseInfo({...data,assets:[{...data.assets[0],name:imageName,browser_download_url:'https://github.com/mwar-ru/mwTasky/releases/download/'+tag+'/'+imageName}]},'0.6.3','linux',true);
     assert.equal(imageInfo.canInstall,true);assert.ok(imageInfo.asset);
     const image=path.join(dir,'test.AppImage');fs.writeFileSync(image,'old',{mode:0o700});
     const imageFile=await U.download(imageInfo.asset,dir,{request});
@@ -56,7 +56,16 @@ test('desktop updates validate release asset, size, digest and redirect hosts',a
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('final bridge only queries the canonical update channel',async()=>{
+test('transfer rate uses a monotonic rolling window and bounded updates',()=>{
+    const {TransferMeter}=require('../desktop/updater.cjs');const m=new TransferMeter(10000,0);
+    assert.equal(m.sample(100,100,100),null);
+    assert.deepEqual(m.sample(1000,1000,2000),{receivedBytes:1000,totalBytes:10000,bytesPerSecond:1000,lastDataAt:2000});
+    assert.equal(m.sample(2000,2000,3000).bytesPerSecond,1000);
+    assert.equal(m.sample(4000,6000,7000).bytesPerSecond,600);
+    assert.equal(m.sample(10000,6100,7100).receivedBytes,10000);
+});
+
+test('canonical channel uses only mwTasky release names',async()=>{
     const U=require('../desktop/updater.cjs'),{Readable}=require('node:stream');
     const tag='v0.7.0',digest='a'.repeat(64),name='mwTasky-Windows-x64.exe';
     const asset={name,state:'uploaded',size:123,digest:'sha256:'+digest,browser_download_url:'https://github.com/mwar-ru/mwTasky/releases/download/'+tag+'/'+name};
@@ -65,9 +74,8 @@ test('final bridge only queries the canonical update channel',async()=>{
     assert.equal(U.releaseInfo({...data,assets:[{...asset,browser_download_url:asset.browser_download_url.replace('/mwar-ru/','/other/')} ]},'0.6.24','win32',false).asset,null);
     const urls=[];const result=await U.getRelease('0.6.25','win32',false,{request:async url=>{urls.push(url.href);return {status:200,body:Readable.from([Buffer.from(JSON.stringify(data))])};}});
     assert.deepEqual(urls,['https://api.github.com/repos/mwar-ru/mwTasky/releases/latest']);assert.equal(result.asset.name,name);
-    const unavailable=[];await assert.rejects(U.getRelease('0.6.25','win32',false,{request:async url=>{unavailable.push(url.href);return {status:404,body:null};}}),/HTTP 404/);
-    assert.deepEqual(unavailable,urls);
-    await assert.rejects(U.getRelease('0.6.25','win32',false,{request:async()=>({status:302,headers:{get:()=> 'https://api.github.com/repos/mwar-ru/mwTaskyAndroid/releases/latest'},body:null})}),/Invalid release API redirect/);
+    assert.equal(U.releaseInfo({...data,assets:[{...asset,name:'mwTaskyAndroid-Windows-x64.exe',browser_download_url:asset.browser_download_url.replace('mwTasky-Windows','mwTaskyAndroid-Windows')}]},'0.6.25','win32',false).asset,null);
+    const missing=[];await assert.rejects(U.getRelease('0.6.25','win32',false,{request:async url=>{missing.push(url.href);return {status:404,body:null};}}),/HTTP 404/);assert.deepEqual(missing,urls);
     await assert.rejects(U.getRelease('0.6.24','win32',false,{request:async()=>({status:302,headers:{get:()=> 'https://api.github.com/repos/other/mwTasky/releases/latest'},body:null})}),/Invalid release API redirect/);
 });
 

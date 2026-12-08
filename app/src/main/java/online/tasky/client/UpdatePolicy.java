@@ -18,13 +18,25 @@ final class UpdatePolicy {
     static boolean apkName(String apk) { return "mwTaskyAndroid.apk".equals(apk) || "mwTasky.apk".equals(apk); }
     static boolean releaseAssetUrl(String url, String tag, String asset, String configuredRepo) {
         if (tag == null || !tag.matches("v[0-9]+\\.[0-9]+\\.[0-9]+") || !(apkName(asset) || "update.json".equals(asset))) return false;
-        for (String repo : new String[]{"mwar-ru/mwTasky", "mwar-ru/mwTaskyAndroid", configuredRepo}) {
-            if (("https://github.com/"+repo+"/releases/download/"+tag+"/"+asset).equals(url)) return true;
-        }
-        return false;
+        return ("https://github.com/mwar-ru/mwTasky/releases/download/"+tag+"/"+asset).equals(url) && ("mwTasky.apk".equals(asset) || "update.json".equals(asset));
     }
     static boolean validMetadata(int schema, String appId, String expectedId, long code, String tag, String version, String apk, long size, String hash, String cert, String currentCert) {
         return schema == 1 && expectedId.equals(appId) && code > 0 && validVersion(tag,version) && apkName(apk) && size > 0 && size <= MAX_APK && digest(hash) && sameDigest(cert,currentCert);
+    }
+    /** Time-based progress window, independent of transport and wall clock. */
+    static final class TransferMeter {
+        private final long total;
+        private long last;
+        private final java.util.ArrayDeque<long[]> samples=new java.util.ArrayDeque<>();
+        TransferMeter(long total,long now){this.total=total;last=now;samples.add(new long[]{now,0});}
+        Long sample(long bytes,long now){
+            if(bytes<total&&now-last<500)return null;
+            last=now;
+            while(samples.size()>1){java.util.Iterator<long[]> i=samples.iterator();i.next();if(i.next()[0]>now-5000)break;samples.removeFirst();}
+            long[] first=samples.getFirst();long elapsed=now-first[0];
+            long speed=elapsed>=500?Math.max(0,Math.round((bytes-first[1])*1000.0/elapsed)):0;
+            samples.add(new long[]{now,bytes});return speed;
+        }
     }
     /** Treat GitHub release notes as plain text, never executable HTML. */
     static String releaseNotes(String notes) {

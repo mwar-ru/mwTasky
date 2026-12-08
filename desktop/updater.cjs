@@ -7,8 +7,8 @@ const {Transform}=require('node:stream');
 const {pipeline}=require('node:stream/promises');
 const P=require('./policy.cjs');
 const N=require('./network.cjs');
-// Accept only the two official repository paths and known package names.
-const REPOS=['mwTasky','mwTaskyAndroid'];
+// Only the canonical public repository and current package names.
+const REPOS=['mwTasky'];
 const ROOTS=REPOS.map(name=>'https://github.com/mwar-ru/'+name+'/releases');
 const APIS=['https://api.github.com/repos/mwar-ru/mwTasky/releases/latest'];
 function assetNames(platform,appImage){const suffix=platform==='win32'?'-Windows-x64.exe':platform==='linux'?(appImage?'-Linux-x64.AppImage':'-Linux-amd64.deb'):'';return suffix?REPOS.map(name=>name+suffix):[];}
@@ -31,7 +31,7 @@ function releaseInfo(data,current,platform,appImage){
     return {tag,current,newer:P.newer(tag,current),notes:P.clip(data.body,32000),page,asset:selected,canInstall:platform==='win32'||platform==='linux'&&!!appImage};
 }
 async function getRelease(current,platform,appImage,{request=N.chromiumRequest}={}){
-    // The final bridge checks only the new channel. The old channel remains frozen.
+    // Only the canonical update channel is queried.
     for(const raw of APIS){
         let url=releaseUrl(raw);
         for(let hop=0;hop<6;hop++){
@@ -59,10 +59,22 @@ function cacheFile(asset,cache){
     return path.join(cache,asset.tag+'-'+asset.digest.slice(0,16)+'-'+asset.name);
 }
 async function cachedFile(asset,cache){const file=cacheFile(asset,cache);try{await verify(file,asset);return file;}catch{return null;}}
+class TransferMeter {
+    constructor(total,now=performance.now()){this.total=total;this.samples=[[now,0]];this.last=now;}
+    sample(bytes,now=performance.now(),wall=Date.now()){
+        if(bytes<this.total&&now-this.last<500)return null;
+        this.last=now;
+        while(this.samples.length>1&&this.samples[1][0]<=now-5000)this.samples.shift();
+        const [start,previous]=this.samples[0],elapsed=now-start;
+        const bytesPerSecond=elapsed>=500?Math.max(0,Math.round((bytes-previous)*1000/elapsed)):0;
+        this.samples.push([now,bytes]);
+        return {receivedBytes:bytes,totalBytes:this.total,bytesPerSecond,lastDataAt:wall};
+    }
+}
 async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress=()=>{},onVerify=()=>{}}={}){
     const final=cacheFile(asset,cache);
     await fsp.mkdir(cache,{recursive:true,mode:0o700});
-    if(await cachedFile(asset,cache)){onProgress(100);onVerify();return final;}
+    if(await cachedFile(asset,cache)){onProgress(100,{receivedBytes:asset.size,totalBytes:asset.size,bytesPerSecond:0,lastDataAt:Date.now()});onVerify();return final;}
     const tmp=final+'.'+crypto.randomUUID()+'.part';let response=null;
     try{
         let u=releaseUrl(asset.url);for(let i=0;i<8;i++){
@@ -72,8 +84,8 @@ async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress
         }
         if(response?.status!==200)throw Error('Update download HTTP '+(response?.status||0));
         const length=Number(response.headers.get('content-length'));if(length&&length!==asset.size)throw Error('Invalid update size');
-        let count=0,last=-1;const hash=crypto.createHash('sha256');
-        const check=new Transform({transform(chunk,_,cb){count+=chunk.length;if(count>asset.size){cb(Error('Update exceeds declared size'));return;}hash.update(chunk);const percent=Math.floor(count*100/asset.size);if(percent!==last){last=percent;onProgress(percent);}cb(null,chunk);}});
+        let count=0;const hash=crypto.createHash('sha256'),meter=new TransferMeter(asset.size);
+        const check=new Transform({transform(chunk,_,cb){count+=chunk.length;if(count>asset.size){cb(Error('Update exceeds declared size'));return;}hash.update(chunk);const detail=meter.sample(count);if(detail)onProgress(Math.floor(count*100/asset.size),detail);cb(null,chunk);}});
         await pipeline(response.body,check,fs.createWriteStream(tmp,{flags:'wx',mode:0o600}),{signal});
         onVerify();if(count!==asset.size||hash.digest('hex')!==asset.digest)throw Error('Invalid update SHA-256 or size');
         await verify(tmp,asset);await fsp.rename(tmp,final);return final;
@@ -101,4 +113,4 @@ function installOnDownload(manual,autoInstall){return manual===true||autoInstall
 function installOnStartup(firstLaunch,installerStarted){return firstLaunch===true&&installerStarted!==true;}
 function windowsUpdateArgs(){return ['--updated','/S','--force-run'];}
 async function launchWindowsUpdate(file,asset,{spawn=require('node:child_process').spawn}={}){await verify(file,asset);if(!file.toLowerCase().endsWith('.exe'))throw Error('Invalid update installer');const child=spawn(file,windowsUpdateArgs(),{detached:true,stdio:'ignore',windowsHide:true,shell:false});await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});child.unref();}
-module.exports={assetNames,releasePage,releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate,installOnDownload,installOnStartup};
+module.exports={TransferMeter,assetNames,releasePage,releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate,installOnDownload,installOnStartup};
