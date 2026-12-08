@@ -1,10 +1,8 @@
 plugins { id 'com.android.application' }
 
 def ciStore = System.getenv('ANDROID_KEYSTORE_PATH')
-def updateRepo = System.getenv('UPDATE_REPOSITORY') ?: 'mwar-ru/mwTaskyAndroid'
-if (!(updateRepo in ['mwar-ru/mwTasky', 'mwar-ru/mwTaskyAndroid', 'mwar-ru/mwTaskyAndroid-releases'])) {
-    throw new GradleException('Unexpected update repository')
-}
+// Final legacy bridge: its update destination must never be overridden by the old channel.
+def updateRepo = 'mwar-ru/mwTasky'
 android {
     namespace 'online.tasky.client'
     compileSdk 35
@@ -12,8 +10,8 @@ android {
         applicationId 'ru.mwar.mwtaskyandroid'
         minSdk 26
         targetSdk 35
-        versionCode 36
-        versionName '0.6.24'
+        versionCode 37
+        versionName '0.6.25'
         buildConfigField 'String', 'UPDATE_REPOSITORY', '"' + updateRepo + '"'
     }
     buildFeatures { buildConfig true }

@@ -56,15 +56,18 @@ test('desktop updates validate release asset, size, digest and redirect hosts',a
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('renamed repository and packages remain trusted across bridge',async()=>{
+test('final bridge only queries the canonical update channel',async()=>{
     const U=require('../desktop/updater.cjs'),{Readable}=require('node:stream');
     const tag='v0.7.0',digest='a'.repeat(64),name='mwTasky-Windows-x64.exe';
     const asset={name,state:'uploaded',size:123,digest:'sha256:'+digest,browser_download_url:'https://github.com/mwar-ru/mwTasky/releases/download/'+tag+'/'+name};
     const data={tag_name:tag,assets:[asset]};
     assert.equal(U.releaseInfo(data,'0.6.24','win32',false).asset.name,name);
     assert.equal(U.releaseInfo({...data,assets:[{...asset,browser_download_url:asset.browser_download_url.replace('/mwar-ru/','/other/')} ]},'0.6.24','win32',false).asset,null);
-    const urls=[];const result=await U.getRelease('0.6.24','win32',false,{request:async url=>{urls.push(url.href);return urls.length===1?{status:404,body:null}:{status:200,body:Readable.from([Buffer.from(JSON.stringify(data))])};}});
-    assert.match(urls[0],/\/mwTasky\/releases\/latest$/);assert.match(urls[1],/\/mwTaskyAndroid\/releases\/latest$/);assert.equal(result.asset.name,name);
+    const urls=[];const result=await U.getRelease('0.6.25','win32',false,{request:async url=>{urls.push(url.href);return {status:200,body:Readable.from([Buffer.from(JSON.stringify(data))])};}});
+    assert.deepEqual(urls,['https://api.github.com/repos/mwar-ru/mwTasky/releases/latest']);assert.equal(result.asset.name,name);
+    const unavailable=[];await assert.rejects(U.getRelease('0.6.25','win32',false,{request:async url=>{unavailable.push(url.href);return {status:404,body:null};}}),/HTTP 404/);
+    assert.deepEqual(unavailable,urls);
+    await assert.rejects(U.getRelease('0.6.25','win32',false,{request:async()=>({status:302,headers:{get:()=> 'https://api.github.com/repos/mwar-ru/mwTaskyAndroid/releases/latest'},body:null})}),/Invalid release API redirect/);
     await assert.rejects(U.getRelease('0.6.24','win32',false,{request:async()=>({status:302,headers:{get:()=> 'https://api.github.com/repos/other/mwTasky/releases/latest'},body:null})}),/Invalid release API redirect/);
 });
 

@@ -10,7 +10,7 @@ const N=require('./network.cjs');
 // Accept only the two official repository paths and known package names.
 const REPOS=['mwTasky','mwTaskyAndroid'];
 const ROOTS=REPOS.map(name=>'https://github.com/mwar-ru/'+name+'/releases');
-const APIS=REPOS.map(name=>'https://api.github.com/repos/mwar-ru/'+name+'/releases/latest');
+const APIS=['https://api.github.com/repos/mwar-ru/mwTasky/releases/latest'];
 function assetNames(platform,appImage){const suffix=platform==='win32'?'-Windows-x64.exe':platform==='linux'?(appImage?'-Linux-x64.AppImage':'-Linux-amd64.deb'):'';return suffix?REPOS.map(name=>name+suffix):[];}
 function assetRoot(tag,name,url){return ROOTS.find(root=>url===root+'/download/'+tag+'/'+name);}
 function releasePage(tag,root=ROOTS[0]){return root+'/tag/'+tag;}
@@ -31,8 +31,7 @@ function releaseInfo(data,current,platform,appImage){
     return {tag,current,newer:P.newer(tag,current),notes:P.clip(data.body,32000),page,asset:selected,canInstall:platform==='win32'||platform==='linux'&&!!appImage};
 }
 async function getRelease(current,platform,appImage,{request=N.chromiumRequest}={}){
-    // The new URL returns 404 until the owner renames the existing repository.
-    // Only fall back on 404; do not mask rate limits or network errors.
+    // The final bridge checks only the new channel. The old channel remains frozen.
     for(const raw of APIS){
         let url=releaseUrl(raw);
         for(let hop=0;hop<6;hop++){
