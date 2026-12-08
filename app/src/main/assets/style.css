@@ -809,6 +809,24 @@ html { overscroll-behavior-y: contain; }
 @media (prefers-reduced-motion:reduce) { .pull-indicator.refreshing .icon-svg { animation:none; } }
 #app.side-layout .top-account { display:none; }
 
+/* The expanded timer dock shares the same task-state marker as the task list.
+   Keep controls separate from the task-opening button. Narrow docks have a
+   compact two-by-two action area; the existing 104px dock height is retained. */
+.timer-dock-actions { display:flex; flex:none; align-items:center; justify-content:center; gap:4px; min-width:0; }
+.timer-dock-actions .dock-toggle,.timer-dock-actions .dock-close { width:44px; min-width:44px; }
+.dock-state-action { display:grid; place-items:center; padding:0; }
+.dock-state-action .status-dot { display:grid; place-items:center; width:20px; height:20px; }
+.dock-state-action .status-dot .icon-svg { display:block; width:14px; height:14px; }
+.dock-state-action .status-dot::after { display:none; }
+@media (max-width:459px) {
+  #app:not(.side-layout) .timer-dock-actions { display:grid; grid-template-columns:repeat(2,44px); grid-auto-rows:44px; gap:2px; }
+}
+#app.side-layout .sidebar-dock .timer-dock-actions { width:100%; }
+#app.side-layout .sidebar-dock .timer-dock-actions > .timer-dock-action { flex:1 1 0; min-width:0; width:auto; }
+@media (hover:hover) and (pointer:fine) {
+  .dock-state-action:not(:disabled):hover { background:var(--surface2); border-color:var(--accent-ink); }
+}
+
 /* Accent controls use the shared palette in all responsive modes. */
 .appearance-color-row { display:flex; align-items:center; gap:10px; }
 .appearance-color-row input[type=color] { flex:0 0 42px; width:42px; min-height:46px; padding:4px; cursor:pointer; }
