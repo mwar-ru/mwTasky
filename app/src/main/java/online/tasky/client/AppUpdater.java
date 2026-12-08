@@ -28,7 +28,8 @@ final class AppUpdater {
     private static final String APK="mwTaskyAndroid.apk", META="update.json", REPO=BuildConfig.UPDATE_REPOSITORY;
     private static final String CHANNEL="app_updates";
     private static final int NOTICE=9412;
-    private static final long DAILY=24L*60*60*1000;
+    // Process-wide: Activity recreation and returning from the background are not cold starts.
+    private static final UpdatePolicy.CheckSchedule CHECK_SCHEDULE=new UpdatePolicy.CheckSchedule();
     private final Activity activity;
     private final SharedPreferences prefs;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -88,7 +89,11 @@ final class AppUpdater {
         if("installing".equals(phase))idle();
         automaticCheck();
     }
-    private void automaticCheck(){long now=System.currentTimeMillis(), last=prefs.getLong("lastAttempt",0L);if(prefs.getBoolean("autoCheckUpdates",true)&&ready==null&&(now<last||now-last>=DAILY))check(false);}
+    private void automaticCheck(){
+        if(!visible()||busy||(prompt!=null&&prompt.isShowing()))return;
+        long now=System.currentTimeMillis(), last=prefs.getLong("lastAttempt",0L);
+        if(CHECK_SCHEDULE.shouldCheck(prefs.getBoolean("autoCheckUpdates",true),ready!=null,now,last))check(false);
+    }
     void close(){closed=true;github.dispatcher().cancelAll();worker.shutdownNow();if(prompt!=null)prompt.dismiss();}
     private boolean visible(){return !closed&&resumed&&!activity.isFinishing()&&!activity.isDestroyed();}
     private void message(String text){if(visible())Toast.makeText(activity,text,Toast.LENGTH_LONG).show();}
@@ -98,6 +103,7 @@ final class AppUpdater {
         if(closed)return;
         if(busy||(prompt!=null&&prompt.isShowing())){if(manual)message("Проверка обновлений уже открыта");return;}
         if(ready!=null){if(manual)installReady();return;}
+        CHECK_SCHEDULE.handled(); // A manual network check also satisfies this process launch.
         busy=true;state("checking",null,0,null);
         prefs.edit().putLong("lastAttempt",System.currentTimeMillis()).apply();
         if(manual)message("Проверяем GitHub Releases…");
@@ -156,7 +162,7 @@ final class AppUpdater {
             File legacy=new File(new File(activity.getCacheDir(),"updates"),APK);
             if(!dest.isFile()&&legacy.isFile()){validateFile(legacy,c);if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Не удалось создать папку обновлений.");if(!legacy.renameTo(dest))throw new IOException("Не удалось перенести APK.");}
             validateFile(dest,c);
-            ui(()->{ready=c;busy=false;idle();if(UpdatePolicy.installOnStartup(firstLaunch,installerStarted(c)))installOrDefer();});
+            ui(()->{ready=c;busy=false;idle();CHECK_SCHEDULE.handled();if(UpdatePolicy.installOnStartup(firstLaunch,installerStarted(c)))installOrDefer();});
         }catch(Exception e){dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();ui(()->{ready=null;busy=false;idle();cancelNotice();automaticCheck();});}});
     }
     private void download(Candidate next,boolean manual){

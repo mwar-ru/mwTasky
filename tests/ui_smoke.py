@@ -803,11 +803,11 @@ with sync_playwright() as pw:
 
     # Progress and ready update button, including the same state on re-entering More.
     nav('Ещё')
-    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.16',percent:42})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.17',percent:42})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
     expect(page.locator('.update-control progress')).to_be_visible()
     assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
-    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.16',percent:100})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.17',percent:100})")
     expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')
     page.locator('.update-control').click()
     page.wait_for_function('window.__updateInstalls===1')

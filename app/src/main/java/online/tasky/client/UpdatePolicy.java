@@ -27,6 +27,17 @@ final class UpdatePolicy {
         return "Установлена версия: " + installed + "\nПоследний стабильный релиз: " + latest
             + "\n\nЧто нового\n\n" + releaseNotes(notes);
     }
+    static final long DAILY_CHECK_INTERVAL = 24L * 60 * 60 * 1000;
+    /** One first-foreground decision per process; all callers are on the UI thread. */
+    static final class CheckSchedule {
+        private boolean coldStartPending = true;
+        boolean shouldCheck(boolean enabled, boolean ready, long now, long lastAttempt) {
+            boolean coldStart = coldStartPending;
+            handled();
+            return enabled && !ready && (coldStart || now < lastAttempt || now - lastAttempt >= DAILY_CHECK_INTERVAL);
+        }
+        void handled() { coldStartPending = false; }
+    }
     // A cold start retries only packages whose installer has not yet been opened.
     static boolean installOnDownload(boolean manual, boolean autoInstall) { return manual || autoInstall; }
     static boolean installOnStartup(boolean firstLaunch, boolean installerStarted) { return firstLaunch && !installerStarted; }

@@ -19,6 +19,29 @@ public class UpdatePolicyTest {
     }
     @Test public void metadata(){assertTrue(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,CERT,CERT));assertFalse(UpdatePolicy.validMetadata(1,"other",ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,CERT,CERT));assertFalse(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,HASH,CERT));assertFalse(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",UpdatePolicy.MAX_APK+1,HASH,CERT,CERT));}
     @Test public void archive(){assertTrue(UpdatePolicy.validArchive(ID,ID,2,2,1,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,3,1,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,2,2,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,2,1,CERT,HASH));assertFalse(UpdatePolicy.validArchive(ID,"other",2,2,1,CERT,CERT));}
+    @Test public void coldStartBypassesDailyLimitOnlyOnce(){
+        long now=2*UpdatePolicy.DAILY_CHECK_INTERVAL;
+        UpdatePolicy.CheckSchedule process=new UpdatePolicy.CheckSchedule();
+        assertTrue(process.shouldCheck(true,false,now,now-1000));
+        assertFalse(process.shouldCheck(true,false,now+1000,now));
+        assertFalse(process.shouldCheck(true,false,now+UpdatePolicy.DAILY_CHECK_INTERVAL-1,now));
+        assertTrue(process.shouldCheck(true,false,now+UpdatePolicy.DAILY_CHECK_INTERVAL,now));
+        assertTrue(new UpdatePolicy.CheckSchedule().shouldCheck(true,false,now+1000,now));
+    }
+    @Test public void coldStartRespectsDisabledAndReadyAndManualCheck(){
+        long now=2*UpdatePolicy.DAILY_CHECK_INTERVAL;
+        UpdatePolicy.CheckSchedule disabled=new UpdatePolicy.CheckSchedule();
+        assertFalse(disabled.shouldCheck(false,false,now,now));
+        assertFalse(disabled.shouldCheck(true,false,now+1,now));
+        UpdatePolicy.CheckSchedule ready=new UpdatePolicy.CheckSchedule();
+        assertFalse(ready.shouldCheck(true,true,now,now));
+        assertFalse(ready.shouldCheck(true,false,now+1,now));
+        assertFalse(ready.shouldCheck(true,true,now+UpdatePolicy.DAILY_CHECK_INTERVAL,now));
+        UpdatePolicy.CheckSchedule manual=new UpdatePolicy.CheckSchedule();
+        manual.handled();
+        assertFalse(manual.shouldCheck(true,false,now,now));
+        assertTrue(manual.shouldCheck(true,false,now-1,now));
+    }
     @Test public void installationTransitions(){
         assertTrue(UpdatePolicy.installOnDownload(true,false));
         assertTrue(UpdatePolicy.installOnDownload(false,true));
