@@ -42,7 +42,7 @@ async function captureScreenshot(win){
     throw Error('All screenshot captures failed: '+(last?.message||'unknown error'));
 }
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-desktop-ci-'));app.setPath('userData',dir);
-const me={account:{id:123,name:'CI Workspace',domain:'ci'},user:{id:10,name:'CI User',role:'admin',group_id:3},apikey:{id:'ci-key',scopes:['tasks:read','account:read','comments:read','projects:read','reports:read','notifications:read']}};
+const me={account:{id:123,name:'CI Workspace',domain:'ci'},user:{id:10,name:'CI User',role:'admin',group_id:3},apikey:{id:'ci-key',scopes:['tasks:read','tasks:write','account:read','comments:read','projects:read','projects:write','reports:read','notifications:read']}};
 const task={id:5513,title:'Desktop fixture task',state:'open',resp_id:10,created_by:10,projects:[],body_markdown:'**Desktop fixture description**',files:{},work_time:600,coworkers:[],subtasks:[],comments:0};
 const wrap=data=>({status:200,text:JSON.stringify(data),ms:1,retryAfter:''});
 const transport=async request=>{switch(request.operation){case 'getMe':return wrap(me);case 'listTasks':return wrap({total:request.url.includes('done')?0:1,tasks:request.url.includes('done')?[]:[task],linked:{projects:[],stages:{}}});case 'getTask':return wrap({task,linked:{projects:[],stages:{},subtasks:[]}});case 'listUsers':return wrap({users:[me.user],groups:[{id:3,name:'CI Dept'}]});case 'listProjects':return wrap({projects:[],total:0});case 'listCustomFields':return wrap({custom_fields:[]});case 'getActiveTimer':return wrap({timer:null});case 'listNotifications':return wrap({events:[],linked:{}});case 'getTaskFeed':return wrap({events:[{id:'66f1c0a2b3e4d5f6a7b8c9d1',type:'resp_changed',owner_id:10,created_at:'2026-12-01 09:00:00'}]});case 'listComments':return wrap({comments:[{id:'66f1c0a2b3e4d5f6a7b8c9d2',owner_id:10,created_at:'2026-12-02 09:00:00',text:'Latest CI comment'}]});default:return wrap({});}};
@@ -125,7 +125,16 @@ const deadline=Date.now()+60000;
     const redirect=await N.chromiumRequest(new URL(base+'/redirect'));assert.equal(redirect.status,302);assert.equal(new URL(redirect.headers.get('location'),base).pathname,'/target');
  }finally{server.closeAllConnections();server.close();}
  const assertFilterGeometry=async label=>{const geometry=await js(`(()=>{const el=document.querySelector('.topbar.has-filters .filter-toggle');return el?(el=>{const h=el.closest('.topbar'),a=h.getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect(),s=h.querySelector('.current-filter').getBoundingClientRect(),b=el.getBoundingClientRect(),grid=getComputedStyle(el.parentElement),style=getComputedStyle(el);const hidden=el.hidden,layout={rows:grid.gridTemplateRows,columns:grid.gridTemplateColumns,position:style.position,display:style.display};let without;try{el.hidden=true;without=h.getBoundingClientRect().height;}finally{el.hidden=hidden;}const xError=Math.abs(a.left+a.width/2-r.left-r.width/2),yError=Math.abs(s.top+s.height/2-r.top-r.height/2),overlap=Math.max(0,s.right-b.left),heightDelta=Math.abs(a.height-without);return {ok:!hidden&&b.width>0&&b.height>0&&r.width>0&&r.height>0&&xError<=1&&yError<=1&&overlap<=1&&heightDelta<=.5&&a.height<=68,xError,yError,overlap,heightDelta,headerHeight:a.height,heightWithoutToggle:without,header:a.toJSON(),arrow:r.toJSON(),summary:s.toJSON(),button:b.toJSON(),layout,viewport:innerWidth};})(el):{ok:false,missing:'filter-toggle'};})()`);assert.ok(geometry.ok,label+': '+JSON.stringify(geometry));};
- async function narrowWidths(label){
+ // This account intentionally has write scopes: otherwise both Create and the
+ // editable description must be hidden. Read-only UI is covered separately.
+ const assertHeaderActions=async (label,createLabel)=>{
+    const geometry=await js(`(()=>{const bar=document.querySelector('.content > .header-actions'),buttons=bar?[...bar.querySelectorAll(':scope > button')]:[];return {bar:bar?.getBoundingClientRect().toJSON(),buttons:buttons.map(b=>({text:b.textContent.trim(),label:b.getAttribute('aria-label'),create:b.classList.contains('header-create'),rect:b.getBoundingClientRect().toJSON(),height:b.offsetHeight,minHeight:getComputedStyle(b).minHeight})),viewport:innerWidth};})()`);
+    const b=geometry.buttons;
+    const expected=b.length===3&&b[0].label==='Недавние задачи'&&b[1].label==='Избранные проекты'&&b[2].create&&b[2].text===createLabel;
+    const aligned=expected&&b.every(x=>x.height>=32&&x.height<=40&&x.rect.width>0&&Math.abs(x.rect.top-b[0].rect.top)<=1&&x.rect.left>=geometry.bar.left-1&&x.rect.right<=geometry.bar.right+1)&&Math.max(...b.map(x=>x.height))-Math.min(...b.map(x=>x.height))<=1;
+    assert.ok(aligned,label+': '+JSON.stringify(geometry));
+ };
+ async function narrowWidths(label,createLabel){
     for(const width of [320,400,580,720,980,1380]){
         win.setContentSize(width,760);await delay(400);
         const layout=await js(`(()=>{const root=document.documentElement,n=document.querySelector('.bottom-nav').getBoundingClientRect(),c=document.querySelector('.content').getBoundingClientRect();return {width:innerWidth,client:root.clientWidth,scroll:Math.max(root.scrollWidth,document.body.scrollWidth),navTop:n.top,navBottom:n.bottom,height:innerHeight,left:c.left,right:c.right};})()`);
@@ -134,11 +143,10 @@ const deadline=Date.now()+60000;
         assert.ok(layout.scroll<=layout.client+2&&layout.left>=-1&&layout.right<=layout.client+2,'Horizontal overflow: '+JSON.stringify(layout));
         if(layout.width<=600)assert.ok(layout.navTop>0&&Math.abs(layout.navBottom-layout.height)<=2,'Narrow navigation is not at bottom');
         if(await js(`!!document.querySelector('.topbar.has-filters')`))await assertFilterGeometry(label+' filter arrow geometry at width '+width);
+        if(createLabel)await assertHeaderActions(label+' header actions at width '+width,createLabel);
     }
  }
- await narrowWidths('Task list');
- const headerActions=()=>js(`(()=>{const buttons=[...document.querySelectorAll('.header-actions > button')];return buttons.length===3&&Math.max(...buttons.map(b=>b.offsetHeight))-Math.min(...buttons.map(b=>b.offsetHeight))<=1&&buttons.every(b=>b.offsetHeight<=40);})()`);
- assert.equal(await headerActions(),true,'Compact task header actions must share one height');
+ await narrowWidths('Task list','Новая задача');
  await js(`(()=>{const area=document.createElement('div');area.id='ci-autoscroll';area.style.cssText='position:fixed;left:120px;top:100px;width:120px;height:100px;overflow:auto;z-index:100';const child=document.createElement('div');child.style.height='1200px';area.append(child);document.body.append(area);area.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,button:1,clientX:160,clientY:125}));area.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,button:1,clientX:160,clientY:125}));document.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:160,clientY:225}));})()`);
  await wait('document.querySelector("#ci-autoscroll").scrollTop>5');await js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));document.querySelector('#ci-autoscroll').remove()`);assert.equal(await js('!!document.querySelector(".mouse-autoscroll-marker")'),false);
  console.log('Compact header and middle-button scrolling passed');
@@ -158,7 +166,10 @@ const deadline=Date.now()+60000;
  await wait('document.querySelector(".current-filter").textContent==="Мои активные"');
  await js('document.querySelector(".filter-toggle").click()');
  console.log('Filter reset passed');
- console.log('Compact filter header passed; opening desktop settings');
+ await navigate('Проекты');
+ await wait('!!document.querySelector(".content > .header-actions .header-create") && document.querySelector(".content > .header-actions .header-create").textContent.includes("Новый проект")');
+ await narrowWidths('Project list','Новый проект');
+ console.log('Compact filter and project header actions passed; opening desktop settings');
  await navigate('Лента');
  await wait('!!document.querySelector(".filter-panel")');
  assert.ok(await js(`![...document.querySelectorAll('.content button')].some(b=>b.textContent.trim()==='На устройстве')`),'Device settings shortcut must not appear in the feed');

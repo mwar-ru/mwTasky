@@ -255,6 +255,8 @@ with sync_playwright() as pw:
     expect(page.get_by_label('Вид задач', exact=True)).to_have_value('mine_active')
     assert not page.evaluate('window.__taskyFixture.preferences().drafts || {}')
     expect(btn(page, 'Запустить таймер задачи #5513')).to_have_count(0)
+    expect(page.locator('.header-actions > button')).to_have_count(2)
+    expect(page.locator('.header-actions .header-create')).to_have_count(0)
     open_connections(page)
     switch(page, primary['id'], 'Студия Север')
     ensure_filters(page)
