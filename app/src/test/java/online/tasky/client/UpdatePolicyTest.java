@@ -19,5 +19,13 @@ public class UpdatePolicyTest {
     }
     @Test public void metadata(){assertTrue(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,CERT,CERT));assertFalse(UpdatePolicy.validMetadata(1,"other",ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,CERT,CERT));assertFalse(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,HASH,CERT));assertFalse(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",UpdatePolicy.MAX_APK+1,HASH,CERT,CERT));}
     @Test public void archive(){assertTrue(UpdatePolicy.validArchive(ID,ID,2,2,1,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,3,1,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,2,2,CERT,CERT));assertFalse(UpdatePolicy.validArchive(ID,ID,2,2,1,CERT,HASH));assertFalse(UpdatePolicy.validArchive(ID,"other",2,2,1,CERT,CERT));}
+    @Test public void installationTransitions(){
+        assertTrue(UpdatePolicy.installOnDownload(true,false));
+        assertTrue(UpdatePolicy.installOnDownload(false,true));
+        assertFalse(UpdatePolicy.installOnDownload(false,false));
+        assertTrue(UpdatePolicy.installOnStartup(true,false));
+        assertFalse(UpdatePolicy.installOnStartup(true,true));
+        assertFalse(UpdatePolicy.installOnStartup(false,false));
+    }
     @Test public void checksums(){assertTrue(UpdatePolicy.sameDigest(HASH,HASH.toUpperCase()));assertFalse(UpdatePolicy.sameDigest("x","x"));assertEquals("00ff",UpdatePolicy.hex(new byte[]{0,(byte)255}));}
 }

@@ -25,6 +25,17 @@ test('direct DNS accepts routed synthetic and global IPv6 addresses without manu
     await N.guardExternal(url,{resolveProxy:async()=> 'PROXY 127.0.0.1:7890',resolveHost:async()=>{throw Error('must not resolve locally');}});
     assert.throws(()=>P.publicUrl('https://198.18.12.34/p.png'));assert.throws(()=>P.publicUrl('https://[::1]/p.png'));assert.doesNotThrow(()=>P.publicUrl('https://[2606:4700::1111]/p.png'));
 });
+test('update handoff: manual, opted-in background and unstarted cold launch',()=>{
+    const U=require('../desktop/updater.cjs');
+    assert.equal(U.installOnDownload(true,false),true);
+    assert.equal(U.installOnDownload(false,true),true);
+    assert.equal(U.installOnDownload(false,false),false);
+    assert.equal(U.installOnStartup(true,false),true);
+    assert.equal(U.installOnStartup(true,undefined),true); // previous ready.json
+    assert.equal(U.installOnStartup(true,true),false); // cancelled/already started
+    assert.equal(U.installOnStartup(false,false),false);
+});
+
 test('desktop updates validate release asset, size, digest and redirect hosts',async()=>{
     const U=require('../desktop/updater.cjs'),{Readable}=require('node:stream');const bytes=Buffer.from('fixture installer'),digest=crypto.createHash('sha256').update(bytes).digest('hex'),tag='v0.7.0',name='mwTaskyAndroid-Windows-x64.exe',url='https://github.com/mwar-ru/mwTaskyAndroid/releases/download/'+tag+'/'+name;
     const data={tag_name:tag,draft:false,prerelease:false,assets:[{name,state:'uploaded',size:bytes.length,digest:'sha256:'+digest,browser_download_url:url}]};
@@ -84,7 +95,7 @@ test('external profile config merges settings only and leaves device data and ke
  const b={...structuredClone(a),uiState:{},feed:{settings:{enabled:false},pending:[]},sharedConfig:{folder:dir}};assert.equal(C.sync(b).changed,true);assert.equal(b.uiState.recentDoneHours,36);assert.equal(b.feed.settings.enabled,true);
  a.uiState.autoImagePreviews=false;C.sync(a);b.feed.settings.seconds=120;C.sync(b);C.sync(a);assert.equal(a.feed.settings.seconds,120);assert.equal(b.uiState.autoImagePreviews,false);assert.equal(a.uiState.drafts['99'].text,'private draft');assert.equal(a.feed.pending[0].id,'secret event');
  const changed=C.mergeUI(a.uiState,{recentDoneHours:36},{recentDoneHours:72});assert.equal(changed.recentDoneHours,72);assert.equal(changed.autoImagePreviews,false);
- const appearance={mode:'dark',first:'#9d174d',second:'#84cc16',gradient:true,intensity:73,noise:true,pattern:'grid'};a.uiState=C.mergeUI(a.uiState,a.uiState,{...a.uiState,appearance});assert.deepEqual(a.uiState.appearance,appearance);C.sync(a);C.sync(b);assert.equal(b.uiState.appearance.mode,'system');assert.deepEqual(a.uiState.appearance,appearance);assert.ok(!fs.readFileSync(file,'utf8').includes('#9d174d'));
+ const appearance={mode:'dark',first:'#9d174d',second:'#84cc16',gradient:true,intensity:73,noise:true,noiseIntensity:80,pattern:'grid',patternElements:true};a.uiState=C.mergeUI(a.uiState,a.uiState,{...a.uiState,appearance});assert.deepEqual(a.uiState.appearance,appearance);C.sync(a);C.sync(b);assert.equal(b.uiState.appearance.mode,'system');assert.deepEqual(a.uiState.appearance,appearance);assert.ok(!fs.readFileSync(file,'utf8').includes('#9d174d'));
  fs.writeFileSync(file,'bad');assert.throws(()=>C.sync(a));assert.equal(fs.readFileSync(file,'utf8'),'bad');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

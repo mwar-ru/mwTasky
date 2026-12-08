@@ -104,3 +104,5 @@
   background-image:var(--surface-effects, none);
   background-repeat:repeat;
 }
+
+.tasky-desktop .sheet.action-sheet { padding-bottom:0; }

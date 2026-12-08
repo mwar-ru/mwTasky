@@ -830,3 +830,24 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 /* Show the whole illustrated tile in both previews; avoid repeating clipped
    drawings on every small task card. */
 .appearance-wallpaper-sample:not([hidden]) { aspect-ratio:1; background-color:var(--bg); background-size:var(--background-preview-size, auto); border:1px solid var(--line); border-radius:6px; }
+
+/* Action forms: only the content scrolls. Keep real buttons visible with the
+   keyboard, on narrow screens and at either end of long forms. */
+.sheet.action-sheet { overflow:hidden; min-height:0; gap:8px; padding-bottom:0; }
+.sheet.action-sheet > .sheet-handle, .sheet.action-sheet > .row { flex-shrink:0; }
+.sheet-scroll { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:3px 1px 10px; scrollbar-width:thin; }
+.sheet-scroll > .stack { gap:14px; }
+.sheet-actions { flex:0 0 auto; display:flex; align-items:center; justify-content:flex-end; gap:8px; padding:10px 0 max(12px,env(safe-area-inset-bottom)); border-top:1px solid var(--element-line,var(--line)); background:var(--surface); }
+.sheet-actions > button { flex:0 1 auto; min-width:0; width:auto; overflow-wrap:anywhere; }
+.sheet-actions > .primary { flex:1 1 auto; }
+.topbar-main > .page-save { flex:0 1 auto; max-width:48%; min-width:0; font-size:12px; overflow-wrap:anywhere; }
+/* Clear separation without making adjacent surfaces radically different. */
+.card, .task-row, .task-card:not(.task-row-main), .project-card, .person-card,
+.notification-card, .menu-item, .method-card, .board-task, .filter-panel,
+.timer-dock, #app .sidebar-dock-popover, .appearance-preview-task,
+.appearance-preview-header, .appearance-preview-nav { border-color:var(--element-line,var(--line)); }
+.tasks-list { border-top-color:var(--element-line,var(--line)); }
+.appearance-intensity input[type=range]:disabled { opacity:.45; }
+@media (min-width:700px) { .sheet-actions > .primary { flex:0 1 auto; min-width:150px; } }
+
+.appearance-preview-task { background-color:var(--surface); }

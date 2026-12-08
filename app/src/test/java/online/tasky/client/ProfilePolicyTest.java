@@ -102,6 +102,13 @@ public class ProfilePolicyTest {
         for (Object invalid : new Object[]{-1, 101, 2.5, "50", true})
             assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("intensity",invalid))));
     }
+    @Test public void appearanceElementEffectsAreValidated() {
+        for (int valid : new int[]{0, 35, 100})
+            assertEquals(map("noiseIntensity",valid,"patternElements",true), UiStatePolicy.sanitize(map("appearance",map("noiseIntensity",valid,"patternElements",true))).get("appearance"));
+        for (Object invalid : new Object[]{-1,101,1.5,"50"})
+            assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("noiseIntensity",invalid))));
+        assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("patternElements","true"))));
+    }
     @Test public void appearanceEffectsAllowOnlyKnownPatternsAndBooleanNoise() {
         for (String pattern : new String[]{"none","dots","grid","diagonal","waves","diamonds","illustrations"})
             assertEquals(map("noise",true,"pattern",pattern), UiStatePolicy.sanitize(map("appearance",map("noise",true,"pattern",pattern))).get("appearance"));

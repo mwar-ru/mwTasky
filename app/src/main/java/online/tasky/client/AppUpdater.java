@@ -1,6 +1,10 @@
 package online.tasky.client;
 
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -22,6 +26,8 @@ import java.util.concurrent.*;
 /** Public GitHub Releases only. Never receives, reads or transmits a Tasky key. */
 final class AppUpdater {
     private static final String APK="mwTaskyAndroid.apk", META="update.json", REPO=BuildConfig.UPDATE_REPOSITORY;
+    private static final String CHANNEL="app_updates";
+    private static final int NOTICE=9412;
     private static final long DAILY=24L*60*60*1000;
     private final Activity activity;
     private final SharedPreferences prefs;
@@ -35,30 +41,54 @@ final class AppUpdater {
     private String phase="idle", statusVersion="", statusError="";
     private int percent=0;
     private Candidate ready;
-    private boolean restored;
+    private boolean restored, installWhenVisible;
     private AlertDialog prompt;
 
     AppUpdater(Activity activity){
         this.activity=activity;
         prefs=activity.getSharedPreferences("release_updates",Activity.MODE_PRIVATE);
-        folder=new File(activity.getCacheDir(),"updates");
+        folder=new File(activity.getFilesDir(),"updates");
     }
     JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);}catch(JSONException ignored){}return result;}
     private void state(String value,String version,int progress,String error){phase=value;statusVersion=version==null?"":version;percent=progress;statusError=error==null?"":error;}
+    JSONObject settings(){JSONObject result=new JSONObject();try{result.put("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true)).put("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false)).put("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));}catch(JSONException ignored){}return result;}
+    JSONObject configure(JSONObject values){boolean check=values.optBoolean("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true));boolean download=check&&values.optBoolean("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false));boolean install=download&&values.optBoolean("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));prefs.edit().putBoolean("autoCheckUpdates",check).putBoolean("autoDownloadUpdates",download).putBoolean("autoInstallUpdates",install).apply();return settings();}
+    private boolean autoDownload(){return prefs.getBoolean("autoDownloadUpdates",false);}
+    private boolean autoInstall(){return autoDownload()&&prefs.getBoolean("autoInstallUpdates",false);}
+    private String recordKey(Candidate c){return c.tag+":"+c.sha;}
+    private boolean installerStarted(Candidate c){return recordKey(c).equals(prefs.getString("installerStarted", ""));}
+    private void cancelNotice(){try{activity.getSystemService(NotificationManager.class).cancel(NOTICE);}catch(Exception ignored){}}
+    private void notifyUpdate(Candidate c,boolean downloaded){
+        if(downloaded)message("Обновление скачано. Откройте «Ещё» и нажмите «Установить обновление».");
+        else message("Доступно обновление "+c.version+". Откройте «Ещё» для скачивания.");
+        try{
+            NotificationManager manager=activity.getSystemService(NotificationManager.class);
+            manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Обновления приложения",NotificationManager.IMPORTANCE_DEFAULT));
+            if(Build.VERSION.SDK_INT>=33&&activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;
+            if(!manager.areNotificationsEnabled())return;
+            Intent launch=new Intent(activity,MainActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent tap=PendingIntent.getActivity(activity,NOTICE,launch,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            String body=downloaded?"Скачано. Откройте «Ещё», чтобы установить.":"Доступна новая версия. Откройте приложение, чтобы скачать.";
+            manager.notify(NOTICE,new Notification.Builder(activity,CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("mwTaskyAndroid "+c.version).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(tap).setAutoCancel(true).build());
+        }catch(Exception ignored){}
+    }
+    private void installOrDefer(){if(visible()){installWhenVisible=false;installReady();}else installWhenVisible=true;}
     private void idle(){if(ready!=null)state("ready",ready.version,100,null);else state("idle",null,0,null);}
     void onPause(){resumed=false;}
     void onResume(){
         resumed=true;
         if(pendingInstall!=null){
-            File file=pendingInstall;pendingInstall=null;
-            if(activity.getPackageManager().canRequestPackageInstalls())openInstaller(file);
+            pendingInstall=null;
+            if(activity.getPackageManager().canRequestPackageInstalls()){prompt=null;installReady();}
             else {message("Установка не разрешена. Готовый файл сохранён.");}
             return;
         }
-        if(!restored){restored=true;String record=prefs.getString("ready",null);if(record!=null){restore(record);return;}}
+        if(!restored){restored=true;String record=prefs.getString("ready",null);if(record!=null){restore(record,true);return;}cancelNotice();}
+        if(installWhenVisible&&!busy){installWhenVisible=false;installReady();return;}
+        if("installing".equals(phase))idle();
         automaticCheck();
     }
-    private void automaticCheck(){long now=System.currentTimeMillis(), last=prefs.getLong("lastAttempt",0L);if(ready==null&&(now<last||now-last>=DAILY))check(false);}
+    private void automaticCheck(){long now=System.currentTimeMillis(), last=prefs.getLong("lastAttempt",0L);if(prefs.getBoolean("autoCheckUpdates",true)&&ready==null&&(now<last||now-last>=DAILY))check(false);}
     void close(){closed=true;github.dispatcher().cancelAll();worker.shutdownNow();if(prompt!=null)prompt.dismiss();}
     private boolean visible(){return !closed&&resumed&&!activity.isFinishing()&&!activity.isDestroyed();}
     private void message(String text){if(visible())Toast.makeText(activity,text,Toast.LENGTH_LONG).show();}
@@ -86,7 +116,7 @@ final class AppUpdater {
                 if(!UpdatePolicy.newer(versionCode(installed),next.code)){
                     ui(()->{busy=false;idle();if(manual)alert("Обновлений нет",UpdatePolicy.noUpdateMessage(installed.versionName,next.version,next.notes));});return;
                 }
-                ui(()->{busy=false;idle();if(visible())offer(installed.versionName,next);});
+                ui(()->{busy=false;idle();if(manual){if(visible())offer(installed.versionName,next);else notifyUpdate(next,false);}else if(autoDownload())download(next,false);else notifyUpdate(next,false);});
             }catch(Exception e){
                 String msg=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Не удалось проверить релиз.";
                 ui(()->{busy=false;state("error",null,0,msg);if(manual)alert("Обновление недоступно",msg+"\nРепозиторий: "+REPO);});
@@ -103,7 +133,7 @@ final class AppUpdater {
     private void offer(String current,Candidate c){
         prompt=new AlertDialog.Builder(activity).setTitle("Доступно обновление")
             .setMessage("Установлена: "+current+"\nНовая версия: "+c.version+"\nРазмер: "+String.format(java.util.Locale.ROOT,"%.1f МБ",c.size/1048576.0)+"\n\n"+UpdatePolicy.releaseNotes(c.notes))
-            .setNegativeButton("Позже",null).setPositiveButton("Скачать",(d,w)->download(c)).show();
+            .setNegativeButton("Позже",null).setPositiveButton("Скачать и установить",(d,w)->download(c,true)).show();
     }
     private void validateCandidate(Candidate next,PackageInfo current)throws Exception{
         JSONObject m=next.meta;
@@ -118,21 +148,25 @@ final class AppUpdater {
         PackageInfo archive=activity.getPackageManager().getPackageArchiveInfo(dest.getAbsolutePath(),signatureFlags());
         if(archive==null||!next.version.equals(archive.versionName)||!UpdatePolicy.validArchive(activity.getPackageName(),archive.packageName,next.code,versionCode(archive),versionCode(current),certificate(current),certificate(archive)))throw new IOException("APK имеет другую подпись, пакет или версию.");
     }
-    private void restore(String record){
+    private void restore(String record,boolean firstLaunch){
         if(busy||closed)return;busy=true;state("verifying",null,100,null);
         worker.execute(()->{File dest=new File(folder,APK);try{
-            JSONObject saved=new JSONObject(record),meta=saved.getJSONObject("meta");String tag=meta.getString("tag");Candidate c=new Candidate(tag,"https://github.com/"+REPO+"/releases/download/"+tag+"/"+APK,meta,saved.optString("notes"));validateFile(dest,c);
-            ui(()->{ready=c;busy=false;idle();});
-        }catch(Exception e){dest.delete();prefs.edit().remove("ready").apply();ui(()->{ready=null;busy=false;idle();automaticCheck();});}});
+            JSONObject saved=new JSONObject(record),meta=saved.getJSONObject("meta");String tag=meta.getString("tag");Candidate c=new Candidate(tag,"https://github.com/"+REPO+"/releases/download/"+tag+"/"+APK,meta,saved.optString("notes"));
+            // Migrate the previously verified cache to private persistent storage.
+            File legacy=new File(new File(activity.getCacheDir(),"updates"),APK);
+            if(!dest.isFile()&&legacy.isFile()){validateFile(legacy,c);if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Не удалось создать папку обновлений.");if(!legacy.renameTo(dest))throw new IOException("Не удалось перенести APK.");}
+            validateFile(dest,c);
+            ui(()->{ready=c;busy=false;idle();if(UpdatePolicy.installOnStartup(firstLaunch,installerStarted(c)))installOrDefer();});
+        }catch(Exception e){dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();ui(()->{ready=null;busy=false;idle();cancelNotice();automaticCheck();});}});
     }
-    private void download(Candidate next){
+    private void download(Candidate next,boolean manual){
         if(busy||closed)return;busy=true;state("downloading",next.version,0,null);
         worker.execute(()->{
             File tmp=new File(folder,"pending.part"),dest=new File(folder,APK);
             try {
                 validateCandidate(next,installedInfo());
                 if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Не удалось создать временную папку.");
-                tmp.delete();dest.delete();prefs.edit().remove("ready").apply();
+                tmp.delete();dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();
                 MessageDigest hash=MessageDigest.getInstance("SHA-256");long count=0;int lastProgress=-1;
                 try(Response r=get(next.url,"application/octet-stream");InputStream in=r.body().byteStream();FileOutputStream out=new FileOutputStream(tmp)){
                     byte[] buf=new byte[65536];int n;
@@ -143,14 +177,14 @@ final class AppUpdater {
                 if(!tmp.renameTo(dest))throw new IOException("Не удалось сохранить APK.");
                 validateFile(dest,next);
                 JSONObject record=new JSONObject().put("meta",next.meta).put("notes",next.notes==null?"":next.notes.substring(0,Math.min(next.notes.length(),32000)));
-                prefs.edit().putString("ready",record.toString()).commit();
-                ui(()->{ready=next;busy=false;idle();message("Обновление скачано. Откройте «Ещё» и нажмите «Установить обновление».");});
+                if(!prefs.edit().putString("ready",record.toString()).remove("installerStarted").commit())throw new IOException("Не удалось сохранить состояние обновления.");
+                ui(()->{ready=next;busy=false;idle();if(UpdatePolicy.installOnDownload(manual,autoInstall())){if(!visible())notifyUpdate(next,true);installOrDefer();}else notifyUpdate(next,true);});
             }catch(Exception e){tmp.delete();dest.delete();prefs.edit().remove("ready").apply();String msg=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Не удалось проверить скачанный APK.";ui(()->{ready=null;busy=false;state("error",next.version,0,msg);message(msg);});}
         });
     }
     void installReady(){
-        if(closed||busy)return;if(ready==null){check(true);return;}final Candidate candidate=ready;File dest=new File(folder,APK);busy=true;state("verifying",candidate.version,100,null);
-        worker.execute(()->{try{validateFile(dest,candidate);ui(()->{busy=false;idle();if(visible())requestInstall(dest);});}catch(Exception e){dest.delete();prefs.edit().remove("ready").apply();ui(()->{ready=null;busy=false;state("error",candidate.version,0,"Файл обновления повреждён или устарел. Скачайте его снова.");message(statusError);});}});
+        if(closed||busy||pendingInstall!=null||"installing".equals(phase)||(prompt!=null&&prompt.isShowing()))return;if(ready==null){check(true);return;}final Candidate candidate=ready;File dest=new File(folder,APK);busy=true;state("verifying",candidate.version,100,null);
+        worker.execute(()->{try{validateFile(dest,candidate);ui(()->{busy=false;idle();if(visible())requestInstall(dest);else installWhenVisible=true;});}catch(Exception e){dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();ui(()->{ready=null;busy=false;cancelNotice();state("error",candidate.version,0,"Файл обновления повреждён или устарел. Скачайте его снова.");message(statusError);});}});
     }
     private void requestInstall(File file){
         if(activity.getPackageManager().canRequestPackageInstalls()){openInstaller(file);return;}
@@ -166,7 +200,9 @@ final class AppUpdater {
             Uri uri=FileProvider.getUriForFile(activity,activity.getPackageName()+".updates",file);
             Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             activity.startActivity(intent);
-        }catch(Exception e){alert("Установка недоступна","Не удалось запустить системный установщик APK.");}
+            if(ready!=null){prefs.edit().putString("installerStarted",recordKey(ready)).commit();state("installing",ready.version,100,null);}
+            cancelNotice();
+        }catch(Exception e){idle();alert("Установка недоступна","Не удалось запустить системный установщик APK.");}
     }
     private PackageInfo installedInfo()throws PackageManager.NameNotFoundException{return activity.getPackageManager().getPackageInfo(activity.getPackageName(),signatureFlags());}
     @SuppressWarnings("deprecation") private static int signatureFlags(){return Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;}

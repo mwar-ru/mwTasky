@@ -37,6 +37,15 @@ final class UiStatePolicy {
                 if (!(input.get("noise") instanceof Boolean)) throw invalid();
                 clean.put("noise", input.get("noise"));
             }
+            if (input.containsKey("noiseIntensity")) {
+                long noiseIntensity = ProfilePolicy.integer(input.get("noiseIntensity"), false);
+                if (noiseIntensity > 100) throw invalid();
+                clean.put("noiseIntensity", (int) noiseIntensity);
+            }
+            if (input.containsKey("patternElements")) {
+                if (!(input.get("patternElements") instanceof Boolean)) throw invalid();
+                clean.put("patternElements", input.get("patternElements"));
+            }
             if (input.containsKey("pattern")) clean.put("pattern", choice(input.get("pattern"), "none", "dots", "grid", "diagonal", "waves", "diamonds", "illustrations"));
             out.put("appearance", clean);
         }

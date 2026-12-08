@@ -64,7 +64,7 @@ function run(options={}){
         render:showTimerNotice,
         changed:(scope,taskId)=>{if(timerController.current(scope)){vault.transaction(()=>{(vault.get(scope.id).extras||={}).lastTimerTaskId=taskId;});signal('timerChanged');}}
     });
-    function appPrefs(){let autoStart=!!vault.state.appSettings?.autoStart;if(app.isPackaged){try{if(process.platform==='win32')autoStart=app.getLoginItemSettings({path:process.execPath,args:['--hidden']}).openAtLogin;else if(process.platform==='linux')autoStart=fs.existsSync(autostartFile())&&fs.readFileSync(autostartFile(),'utf8').includes('X-mwTaskyAndroid-Owned=true');}catch{}}return {closeToTray:vault.state.appSettings?.closeToTray!==false,autoStart,autoCheckUpdates:vault.state.appSettings?.autoCheckUpdates!==false,autoDownloadUpdates:vault.state.appSettings?.autoDownloadUpdates===true};}
+    function appPrefs(){let autoStart=!!vault.state.appSettings?.autoStart;if(app.isPackaged){try{if(process.platform==='win32')autoStart=app.getLoginItemSettings({path:process.execPath,args:['--hidden']}).openAtLogin;else if(process.platform==='linux')autoStart=fs.existsSync(autostartFile())&&fs.readFileSync(autostartFile(),'utf8').includes('X-mwTaskyAndroid-Owned=true');}catch{}}return {closeToTray:vault.state.appSettings?.closeToTray!==false,autoStart,autoCheckUpdates:vault.state.appSettings?.autoCheckUpdates!==false,autoDownloadUpdates:vault.state.appSettings?.autoDownloadUpdates===true,autoInstallUpdates:vault.state.appSettings?.autoInstallUpdates===true};}
     function syncTray(){if(!tray||tray.isDestroyed())return;const p=vault.active(),count=(p?.feed?.pending?.length||0)+(p?.feed?.overflow||0),state=timerController.visible,scope=timerScope();tray.setToolTip('mwTaskyAndroid'+(count?' · '+count:'')+(state?' · '+T.duration(timerController.elapsed()):''));tray.setContextMenu(Menu.buildFromTemplate([{label:'Открыть mwTaskyAndroid',click:ensureWindow},...(state&&scope?[{label:(state.stamp?'Таймер: ':'На паузе: ')+state.title.slice(0,80),click:()=>openTimerTask(scope,state)},...(scope.scopes.includes('tasks:write')?[{label:state.stamp?'Пауза таймера':'Возобновить таймер',click:()=>runTimerAction(scope,state,state.stamp?'pause':'start')}]:[]),{label:'Показать уведомление таймера',click:()=>{closeTimerNotice();timerRetryAt=0;showTimerNotice(scope,state);}},...(!state.stamp?[{label:'Скрыть таймер на паузе',click:()=>{void timerController.dismiss(scope,state).catch(()=>{});}}]:[])]:[]),{label:'Уведомления'+(count?' ('+count+')':''),click:()=>{notificationInbox=true;ensureWindow();signal('notification');}},{label:updateState.phase==='ready'?'Установить обновление':'Проверить обновления',click:()=>checkUpdates().catch(e=>dialog.showErrorBox('mwTaskyAndroid',publicError(e)))},{type:'separator'},{label:'Выход',click:()=>requestQuit()}]));}
     function removeFile(id){const pending=imports.get(id),file=files.get(id);imports.delete(id);files.delete(id);const target=pending?.path||(file?.temporary?file.path:null);if(target)try{fs.unlinkSync(target);}catch{}}
     function clearFiles(){for(const id of [...imports.keys(),...files.keys()])removeFile(id);}
@@ -111,53 +111,70 @@ function run(options={}){
     let updateState={phase:'idle'},updateReady=null;
     function updateStatus(phase,extra={}){updateState={phase,...extra};updateProgress=phase==='downloading'?extra.percent:null;signal('updateState');}
     function readyStatus(){if(updateReady)updateStatus('ready',{version:updateReady.info.tag,percent:100});else updateStatus('idle');}
-    async function rememberReady(info,file){updateReady={info,file};readyStatus();try{await fsp.mkdir(updateCache,{recursive:true,mode:0o700});const tmp=updateRecord+'.'+crypto.randomUUID()+'.part';try{await fsp.writeFile(tmp,JSON.stringify(info),{mode:0o600,flag:'wx'});await fsp.rename(tmp,updateRecord);}finally{await fsp.unlink(tmp).catch(()=>{});}}catch{/* Verified package remains available in this process. */}}
+    async function persistReady(info,installerStarted){
+        await fsp.mkdir(updateCache,{recursive:true,mode:0o700});
+        const tmp=updateRecord+'.'+crypto.randomUUID()+'.part';
+        try{await fsp.writeFile(tmp,JSON.stringify({...info,installerStarted:installerStarted===true}),{mode:0o600,flag:'wx'});await fsp.rename(tmp,updateRecord);}
+        finally{await fsp.unlink(tmp).catch(()=>{});}
+    }
+    async function rememberReady(info,file){await persistReady(info,false);updateReady={info,file,installerStarted:false};readyStatus();syncTray();}
     async function restoreReady(){
         if(!app.isPackaged||process.arch!=='x64')return;
-        try{const st=await fsp.lstat(updateRecord);if(!st.isFile()||st.size>65536)throw Error('Invalid release record');const info=JSON.parse(await fsp.readFile(updateRecord,'utf8'));
+        try{const st=await fsp.lstat(updateRecord);if(!st.isFile()||st.size>160*1024)throw Error('Invalid release record');const info=JSON.parse(await fsp.readFile(updateRecord,'utf8'));
             const asset=info?.asset,expected=process.platform==='win32'?'mwTaskyAndroid-Windows-x64.exe':process.platform==='linux'&&process.env.APPIMAGE?'mwTaskyAndroid-Linux-x64.AppImage':null;
             if(!expected||asset?.name!==expected||asset.tag!==info.tag||!P.newer(info.tag,app.getVersion()))throw Error('Invalid release record');
             const file=await U.cachedFile(asset,updateCache);if(!file)throw Error('Invalid update file');
-            updateReady={info:{tag:asset.tag,current:app.getVersion(),newer:true,canInstall:true,asset,notes:P.clip(info.notes,32000),page:'https://github.com/mwar-ru/mwTaskyAndroid/releases/tag/'+asset.tag},file};readyStatus();
+            updateReady={info:{tag:asset.tag,current:app.getVersion(),newer:true,canInstall:true,asset,notes:P.clip(info.notes,32000),page:'https://github.com/mwar-ru/mwTaskyAndroid/releases/tag/'+asset.tag},file,installerStarted:info.installerStarted===true};readyStatus();syncTray();
         }catch{await fsp.unlink(updateRecord).catch(()=>{});}
     }
     async function installReady(){
         if(!updateReady)return false;
         const {info,file}=updateReady;
-        const confirm=await dialog.showMessageBox(win,{title:'mwTaskyAndroid',type:'warning',message:'Установить '+info.tag+'?',detail:'Размер и SHA-256 файла проверены по официальному GitHub Release. Отдельная цифровая подпись настольного пакета пока не используется. Приложение завершит работу для установки.\n\n'+(info.notes||''),buttons:['Установить','Позже'],defaultId:1,cancelId:1,noLink:true});
-        if(confirm.response!==0)return false;
         updateStatus('verifying',{version:info.tag,percent:100});
         // A persisted local digest is not a publisher signature. Re-confirm it
         // against the authenticated GitHub release before running an installer.
         const live=await U.getRelease(app.getVersion(),process.platform,process.env.APPIMAGE);
         if(!live.newer||!live.asset||['tag','name','url','size','digest'].some(key=>live.asset[key]!==info.asset[key])){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});throw Error('Release changed; check updates again');}
         try{await U.verify(file,live.asset);}catch(e){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});throw e;}
+        if(await flushRenderer()===false)throw Error('Local storage not saved; retry update');
+        if(quittingRequested||quitting)throw Error('Update unavailable while closing');
         updateStatus('installing',{version:info.tag});
-        if(process.platform==='win32'){if(await flushRenderer()===false)throw Error('Local storage not saved; retry update');await U.launchWindowsUpdate(file,info.asset);await requestQuit(true);}
-        else{const target=await U.replaceAppImage(process.env.APPIMAGE,file,info.asset);app.relaunch({execPath:target,args:[]});await requestQuit();}
-        return true;
+        // Save the handoff marker before starting the updater; restore it on failure.
+        const previous=updateReady.installerStarted;
+        await persistReady(info,true);updateReady.installerStarted=true;
+        try{
+            if(process.platform==='win32')await U.launchWindowsUpdate(file,info.asset);
+            else{const target=await U.replaceAppImage(process.env.APPIMAGE,file,info.asset);app.relaunch({execPath:target,args:[]});}
+        }catch(e){updateReady.installerStarted=previous;await persistReady(info,previous);throw e;}
+        try{updateNotice?.close();}catch{}await requestQuit(true);return true;
     }
     async function checkUpdates({silent=false,action='check'}={}){
-        if(updateBusy)return {done:false,busy:true};updateBusy=true;let installing=false,failed=false;
+        if(updateBusy||quittingRequested||quitting)return {done:false,busy:true};updateBusy=true;let installing=false,failed=false;
         try{
-            if(!silent&&updateReady){installing=await installReady();return {done:true};}
-            if(action==='install'&&!updateReady)throw Error('Update file unavailable; check releases again');
+            if(updateReady){
+                if(!silent||action==='startup'&&U.installOnStartup(true,updateReady.installerStarted)){installing=await installReady();return {done:true,installing};}
+                if(!updateReady.installerStarted){notifyUpdate(updateReady.info,true);return {done:true};}
+                if(action==='startup')return {done:true};
+            }
+            if(action==='install'||action==='startup')return {done:true};
             updateStatus('checking');
             const info=await U.getRelease(app.getVersion(),process.platform,process.env.APPIMAGE);
             const canInstall=app.isPackaged&&info.canInstall&&!!info.asset&&process.arch==='x64';
             if(!info.newer){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});if(!silent)await dialog.showMessageBox(win,{title:'mwTaskyAndroid',type:'info',message:'Обновлений нет',detail:'Установлена: '+info.current+'\nПоследняя стабильная: '+info.tag+'\n\n'+(info.notes||''),buttons:['OK']});return {done:true};}
-            if(canInstall){const existing=await U.cachedFile(info.asset,updateCache);if(existing){await rememberReady(info,existing);if(silent)notifyUpdate(info,true);else installing=await installReady();return {done:true};}}
-            if(updateReady&&updateReady.info.tag!==info.tag){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});}
-            const getFile=async()=>{updateStatus('downloading',{version:info.tag,percent:0});const file=await U.download(info.asset,updateCache,{onProgress:n=>updateStatus('downloading',{version:info.tag,percent:n}),onVerify:()=>updateStatus('verifying',{version:info.tag,percent:100})});await rememberReady(info,file);notifyUpdate(info,true);};
-            if(silent){if(canInstall&&appPrefs().autoDownloadUpdates)await getFile();else notifyUpdate(info,false);return {done:true};}
+            if(updateReady&&updateReady.info.tag===info.tag)return {done:true};
+            if(updateReady){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});}
+            const getFile=async(existing)=>{if(!existing)updateStatus('downloading',{version:info.tag,percent:0});const file=existing||await U.download(info.asset,updateCache,{onProgress:n=>updateStatus('downloading',{version:info.tag,percent:n}),onVerify:()=>updateStatus('verifying',{version:info.tag,percent:100})});await rememberReady(info,file);};
+            const finishDownload=async(existing)=>{await getFile(existing);if(U.installOnDownload(!silent,appPrefs().autoCheckUpdates&&appPrefs().autoDownloadUpdates&&appPrefs().autoInstallUpdates)){installing=await installReady();}else notifyUpdate(info,true);return {done:true,installing};};
+            const existing=canInstall?await U.cachedFile(info.asset,updateCache):null;
+            if(silent){if(canInstall&&(existing||appPrefs().autoCheckUpdates&&appPrefs().autoDownloadUpdates))return await finishDownload(existing);notifyUpdate(info,false);return {done:true};}
             const detail='Установлена: '+info.current+'\nПоследняя стабильная: '+info.tag+'\n\n'+(info.notes||'Описание релиза недоступно.');
-            const buttons=canInstall?['Скачать','Открыть релиз','Позже']:['Открыть релиз','Позже'];
-            const result=await dialog.showMessageBox(win,{title:'mwTaskyAndroid',type:'info',message:'Доступно обновление',detail:detail+(!canInstall?'\n\nУстановите вручную из официального релиза.':''),buttons,defaultId:0,cancelId:buttons.length-1,noLink:true});
+            const buttons=canInstall?[existing?'Установить':'Скачать и установить','Открыть релиз','Позже']:['Открыть релиз','Позже'];
+            const result=await dialog.showMessageBox(win,{title:'mwTaskyAndroid',type:'info',message:'Доступно обновление',detail:detail+(canInstall?'\n\nПосле проверки пакета приложение сохранит настройки и завершится для установки. Размер и SHA-256 проверяются по GitHub; отдельная подпись пакета ПК пока не используется.':'\n\nУстановите вручную из официального релиза.'),buttons,defaultId:0,cancelId:buttons.length-1,noLink:true});
             if(result.response===buttons.length-1)return {done:true};
             if(!canInstall||result.response===1){await shell.openExternal(info.page);return {done:true};}
-            await getFile();return {done:true};
-        }catch(e){failed=true;if(updateReady)readyStatus();else updateStatus('error',{error:publicError(e)});throw e;}
-        finally{updateBusy=false;if(!installing&&!failed)readyStatus();}
+            return await finishDownload(existing);
+        }catch(e){failed=true;if(updateReady){readyStatus();if(silent)notifyUpdate(updateReady.info,true);}else updateStatus('error',{error:publicError(e)});throw e;}
+        finally{updateBusy=false;if(!installing&&!failed)readyStatus();syncTray();}
     }
     function retryNetwork(){avatarCache.clear();nextPoll=0;lastNetworkError='';void hydrateOwn();void poll();void timerController.refresh(true);signal('networkRestored');}
     async function networkDiagnostics(){const base=options.test?{online:true,proxy:'direct'}:await N.diagnostics();const profile=vault.active();let apiStatus=null;if(profile){try{const r=await transport(A.request('getMe'),profile.token,controller.signal);apiStatus=r.status;}catch(e){lastNetworkError=publicError(e);}}return {...base,apiStatus,lastError:lastNetworkError};}
@@ -208,7 +225,7 @@ function run(options={}){
         case 'linkSettings':await dialog.showMessageBox(win,{message:'Ссылки Tasky',detail:'Вставьте HTTPS-ссылку на задачу в приложении. Автоматическое перенаправление HTTPS из браузера требует настройки владельцем домена. Для интеграций доступна схема mwtaskyandroid.'});return {done:true};
         case 'takeNotificationInbox':{const show=notificationInbox;notificationInbox=false;return {show};}
         case 'updates':if(p.action==='status')return updateState;if(p.action&&!['check','install'].includes(p.action))throw Error('Invalid update action');return checkUpdates({action:p.action||'check'});
-        case 'desktopSettings':{if(p.action==='read')return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning,updateProgress};if(p.action!=='write')throw Error('Invalid settings action');const previous=appPrefs();if(p.autoStart!==undefined&&!!p.autoStart!==previous.autoStart)setAutostart(!!p.autoStart);const result=vault.transaction(()=>{vault.state.appSettings={closeToTray:p.closeToTray===undefined?previous.closeToTray:p.closeToTray!==false,autoStart:p.autoStart===undefined?previous.autoStart:!!p.autoStart,autoCheckUpdates:p.autoCheckUpdates===undefined?previous.autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===undefined?previous.autoDownloadUpdates:p.autoDownloadUpdates===true};return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning};});return result;}
+        case 'desktopSettings':{if(p.action==='read')return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning,updateProgress};if(p.action!=='write')throw Error('Invalid settings action');const previous=appPrefs();if(p.autoStart!==undefined&&!!p.autoStart!==previous.autoStart)setAutostart(!!p.autoStart);const result=vault.transaction(()=>{vault.state.appSettings={closeToTray:p.closeToTray===undefined?previous.closeToTray:p.closeToTray!==false,autoStart:p.autoStart===undefined?previous.autoStart:!!p.autoStart,autoCheckUpdates:p.autoCheckUpdates===undefined?previous.autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===undefined?previous.autoDownloadUpdates:p.autoDownloadUpdates===true,autoInstallUpdates:p.autoInstallUpdates===undefined?previous.autoInstallUpdates:p.autoInstallUpdates===true};return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning};});return result;}
         case 'networkDiagnostics':return networkDiagnostics();
         case 'retryNetwork':retryNetwork();return {done:true};
         case 'deviceNotifications':{if(!profile)throw Error('No connection');if(p.action==='acknowledge'){const through=profile.feed?.sequence||0;acknowledge(id,through);return deviceSnapshot(vault.get(id));}if(p.action==='write'){vault.transaction(()=>{const f=vault.get(id).feed||={},before=P.settings(f.settings),cfg=P.settings(p.settings);f.settings=cfg;f.configVersion=(f.configVersion||0)+1;if(!before.enabled&&cfg.enabled){f.baseline=false;f.watermark='';f.atWatermark=[];}});syncShared(id);nextPoll=0;if(!P.settings(vault.get(id).feed.settings).enabled)closeNotice();else void poll();syncTray();}else if(p.action==='check'){nextPoll=0;await poll();checkScope(id,epoch);}else if(p.action==='test'){if(!Notification.isSupported())throw Error('System notification unavailable');const object=new Notification({title:'mwTaskyAndroid',body:'Проверка системных уведомлений',icon:nativeImage.createFromBuffer(iconPng(64))});testNotice=object;object.on('failed',()=>{if(vault.get(id))try{vault.transaction(()=>{(vault.get(id).feed||={}).error='Системное уведомление не доставлено';});}catch{}});object.show();}else if(p.action!=='read')throw Error('Invalid action');return deviceSnapshot(vault.get(id));}
@@ -230,7 +247,7 @@ function run(options={}){
         try{if(!options.test){tray=new Tray(nativeImage.createFromBuffer(iconPng(64)));tray.on('click',ensureWindow);syncTray();}}catch{tray=null;}
         Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Файл',submenu:[{label:'Выход',accelerator:'CmdOrCtrl+Q',click:requestQuit}]},{label:'Правка',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'Вид',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]}]));
         if(app.isPackaged)app.setAsDefaultProtocolClient(PROTOCOL);
-        await createWindow();hydrateOwn();if(!options.test){await restoreReady();wasOnline=require('electron').net.isOnline();pollTimer=setInterval(()=>{const online=require('electron').net.isOnline();if(online&&!wasOnline)retryNetwork();wasOnline=online;const active=vault.active();if(active?.sharedConfig?.folder&&Date.now()-lastSharedPoll>=15000){lastSharedPoll=Date.now();syncShared(active.id);}void poll();void timerController.refresh();if(timerController.visible&&tray&&!tray.isDestroyed()){const f=vault.active()?.feed,count=(f?.pending?.length||0)+(f?.overflow||0);tray.setToolTip('mwTaskyAndroid'+(count?' · '+count:'')+' · '+T.duration(timerController.elapsed()));}},5000);void poll();void timerController.refresh(true);const automatic=()=>{if(!quitting&&appPrefs().autoCheckUpdates)void checkUpdates({silent:true}).catch(e=>{lastNetworkError=publicError(e);});};updateTimer=setInterval(automatic,6*60*60*1000);setTimeout(automatic,20000).unref();powerMonitor.on('resume',()=>{retryNetwork();void timerController.refresh(true);signal('resume');});}return win;
+        await createWindow();hydrateOwn();if(!options.test){await restoreReady();if(updateReady&&U.installOnStartup(true,updateReady.installerStarted)){try{const result=await checkUpdates({silent:true,action:'startup'});if(result.installing)return win;}catch(e){lastNetworkError=publicError(e);}}wasOnline=require('electron').net.isOnline();pollTimer=setInterval(()=>{const online=require('electron').net.isOnline();if(online&&!wasOnline)retryNetwork();wasOnline=online;const active=vault.active();if(active?.sharedConfig?.folder&&Date.now()-lastSharedPoll>=15000){lastSharedPoll=Date.now();syncShared(active.id);}void poll();void timerController.refresh();if(timerController.visible&&tray&&!tray.isDestroyed()){const f=vault.active()?.feed,count=(f?.pending?.length||0)+(f?.overflow||0);tray.setToolTip('mwTaskyAndroid'+(count?' · '+count:'')+' · '+T.duration(timerController.elapsed()));}},5000);void poll();void timerController.refresh(true);const automatic=()=>{if(!quitting&&appPrefs().autoCheckUpdates)void checkUpdates({silent:true}).catch(e=>{lastNetworkError=publicError(e);});};updateTimer=setInterval(automatic,6*60*60*1000);setTimeout(automatic,20000).unref();powerMonitor.on('resume',()=>{retryNetwork();void timerController.refresh(true);signal('resume');});}return win;
     });
     app.on('second-instance',(_event,args)=>{const incoming=parseIncoming(args);if(incoming)taskUrl=incoming;ensureWindow();if(incoming)signal('link');});
     app.on('activate',()=>{if(!win&&!quitting)void createWindow();else ensureWindow();});

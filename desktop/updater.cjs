@@ -74,6 +74,8 @@ async function replaceAppImage(current,file,asset){
     }
     finally{await fsp.unlink(tmp).catch(()=>{});}
 }
+function installOnDownload(manual,autoInstall){return manual===true||autoInstall===true;}
+function installOnStartup(firstLaunch,installerStarted){return firstLaunch===true&&installerStarted!==true;}
 function windowsUpdateArgs(){return ['--updated','/S','--force-run'];}
 async function launchWindowsUpdate(file,asset,{spawn=require('node:child_process').spawn}={}){await verify(file,asset);if(!file.toLowerCase().endsWith('.exe'))throw Error('Invalid update installer');const child=spawn(file,windowsUpdateArgs(),{detached:true,stdio:'ignore',windowsHide:true,shell:false});await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});child.unref();}
-module.exports={releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate};
+module.exports={releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate,installOnDownload,installOnStartup};

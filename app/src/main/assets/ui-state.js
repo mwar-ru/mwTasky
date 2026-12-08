@@ -12,7 +12,7 @@
     let generation = 0, profileId = null, ready = false, pending = null, tail = Promise.resolve();
     let scheduled = null, lastSaved = '', version = 0, failure = '';
 
-    const defaultAppearance = () => ({mode:'system', first:'#4c85f5', second:'#7da8ff', gradient:false, intensity:0, noise:false, pattern:'none'});
+    const defaultAppearance = () => ({mode:'system', first:'#4c85f5', second:'#7da8ff', gradient:false, intensity:0, noise:false, noiseIntensity:35, pattern:'none', patternElements:false});
     function normalizeAppearance(value) {
         const source = object(value), result = defaultAppearance();
         if (['system','light','dark'].includes(source.mode)) result.mode = source.mode;
@@ -24,6 +24,8 @@
         if(typeof source.gradient==='boolean')result.gradient=source.gradient;
         if(Number.isInteger(source.intensity)&&source.intensity>=0&&source.intensity<=100)result.intensity=source.intensity;
         if(typeof source.noise==='boolean')result.noise=source.noise;
+        if(Number.isInteger(source.noiseIntensity)&&source.noiseIntensity>=0&&source.noiseIntensity<=100)result.noiseIntensity=source.noiseIntensity;
+        if(typeof source.patternElements==='boolean')result.patternElements=source.patternElements;
         if(['none','dots','grid','diagonal','waves','diamonds','illustrations'].includes(source.pattern))result.pattern=source.pattern;
         return result;
     }

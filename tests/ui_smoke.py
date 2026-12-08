@@ -448,6 +448,7 @@ with sync_playwright() as pw:
     button('Выбрать файлы').click()
     page.get_by_text('тест.pdf', exact=True).wait_for()
     page.get_by_text('данные.txt', exact=True).wait_for()
+    assert page.locator('.sheet-actions').get_by_role('button',name='Отправить',exact=True).evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
     button('Отправить').click()
     expect(page.locator('.content .markdown strong').filter(has_text='Проверено')).to_be_visible()
     request = last_req('addComment')
@@ -612,8 +613,21 @@ with sync_playwright() as pw:
     expect(intensity).to_have_value('0')
     noise=page.get_by_label('Эффект шума',exact=True)
     pattern=page.get_by_label('Узор фона',exact=True)
+    noise_strength=page.get_by_label('Интенсивность шума',exact=True)
+    pattern_elements=page.get_by_label('Узор на фонах элементов',exact=True)
+    expect(noise_strength).to_have_value('35')
+    expect(noise_strength).to_be_disabled()
+    expect(pattern_elements).not_to_be_checked()
+    expect(pattern_elements).to_be_disabled()
     expect(noise).not_to_be_checked()
     expect(pattern).to_have_value('none')
+    # The same action buttons remain visible at either end of a long form.
+    footer=page.locator('.sheet-actions')
+    scroll=page.locator('.action-sheet .sheet-scroll')
+    assert scroll.evaluate('el=>el.scrollHeight>el.clientHeight')
+    for pos in [0,100000,0]:
+        scroll.evaluate('(el,pos)=>el.scrollTop=pos',pos)
+        assert footer.get_by_role('button',name='Сохранить',exact=True).evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
     def tint_percent(value):
         intensity.evaluate("(el,v)=>{el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));}",value)
         expect(intensity).to_have_value(str(value))
@@ -653,6 +667,7 @@ with sync_playwright() as pw:
     assert neutral==[['#ffffff','#ffffff','#f5f6f8','#ffffff'],['#171b22','#1c212a','#252c37','#1c212a']]
     tint_percent(75)
     tinted=page.evaluate(surface_values)
+    assert all(all(max(abs(int(bg[i:i+2],16)-int(surface[i:i+2],16)) for i in [1,3,5])<=25 for surface in surfaces) for bg,*surfaces in tinted)
     assert all(all(a!=b for a,b in zip(old,new)) for old,new in zip(neutral,tinted))
     assert page.evaluate(contrast_test)
     tint_percent(100)
@@ -674,12 +689,24 @@ with sync_playwright() as pw:
     noise.check()
     grain=page.evaluate(background_images)
     assert all(v.count('data:image/svg+xml')==1 for v in grain)
+    expect(noise_strength).to_be_enabled()
+    noise_strength.fill('0')
+    assert page.evaluate(background_images)==['none']*3
+    noise_strength.fill('80')
+    assert all(a!=b for a,b in zip(grain,page.evaluate(background_images)))
+    assert page.evaluate(contrast_test)
     for choice in ['dots','grid','diagonal','waves','diamonds','illustrations']:
         pattern.select_option(choice)
         images=page.evaluate(background_images)
         assert all(v.count('data:image/svg+xml')==2 for v in images)
         assert page.evaluate(contrast_test)
     pattern_only=page.evaluate(background_images)
+    element_images="() => [...document.querySelectorAll('.appearance-preview-task')].map(el=>getComputedStyle(el).backgroundImage)"
+    assert all(v.count('data:image/svg+xml')==1 for v in page.evaluate(element_images))
+    pattern_elements.check()
+    assert all(v.count('data:image/svg+xml')==2 for v in page.evaluate(element_images))
+    assert page.evaluate(background_images)==pattern_only
+    assert page.evaluate(contrast_test)
     # The illustrated option is real artwork, not just a simple repeating mark.
     from urllib.parse import unquote
     for image in pattern_only:
@@ -705,7 +732,7 @@ with sync_playwright() as pw:
     mode.select_option('system')
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True,'intensity':75,'noise':True,'pattern':'illustrations'}
+    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True,'intensity':75,'noise':True,'noiseIntensity':80,'pattern':'illustrations','patternElements':True}
     assert page.evaluate('window.__taskyFixture.preferences().appearance')==expected
     page.emulate_media(color_scheme='dark')
     page.wait_for_function("document.documentElement.dataset.theme==='dark'")
@@ -719,6 +746,8 @@ with sync_playwright() as pw:
     expect(gradient).to_be_checked()
     expect(intensity).to_have_value('75')
     expect(noise).to_be_checked()
+    expect(noise_strength).to_have_value('80')
+    expect(pattern_elements).to_be_checked()
     expect(pattern).to_have_value('illustrations')
     button('Вернуть стандартное оформление').click()
     expect(noise).not_to_be_checked()
@@ -731,15 +760,36 @@ with sync_playwright() as pw:
     button('Вернуть стандартное оформление').click()
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False,'intensity':0,'noise':False,'pattern':'none'}
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False,'intensity':0,'noise':False,'noiseIntensity':35,'pattern':'none','patternElements':False}
+
+    # Device-global updater preferences are independent from the appearance/profile.
+    nav('Ещё')
+    page.get_by_text('Настройки обновлений',exact=True).click()
+    download_updates=page.get_by_label('Автоматически скачивать обновления',exact=True)
+    install_updates=page.get_by_label('Автоматически устанавливать обновления',exact=True)
+    expect(download_updates).not_to_be_checked()
+    expect(install_updates).to_be_disabled()
+    download_updates.check()
+    expect(install_updates).to_be_enabled()
+    install_updates.check()
+    button('Сохранить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    page.get_by_text('Настройки обновлений',exact=True).click()
+    expect(page.get_by_label('Автоматически скачивать обновления',exact=True)).to_be_checked()
+    expect(page.get_by_label('Автоматически устанавливать обновления',exact=True)).to_be_checked()
+    page.get_by_label('Автоматически проверять обновления',exact=True).uncheck()
+    expect(page.get_by_label('Автоматически скачивать обновления',exact=True)).to_be_disabled()
+    expect(page.get_by_label('Автоматически устанавливать обновления',exact=True)).not_to_be_checked()
+    button('Сохранить').click()
+    page.locator('.overlay').wait_for(state='detached')
 
     # Progress and ready update button, including the same state on re-entering More.
     nav('Ещё')
-    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.14',percent:42})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.15',percent:42})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
     expect(page.locator('.update-control progress')).to_be_visible()
     assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
-    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.14',percent:100})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.15',percent:100})")
     expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')
     page.locator('.update-control').click()
     page.wait_for_function('window.__updateInstalls===1')
@@ -775,6 +825,8 @@ with sync_playwright() as pw:
     page.get_by_label('Начало рабочего времени', exact=True).fill('08:00')
     page.get_by_label('Конец рабочего времени', exact=True).fill('15:00')
     page.get_by_label('Сб', exact=True).check()
+    page.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
+    assert page.locator('.topbar .page-save').evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
     page.locator('.schedule-editor').evaluate("el => el.dataset.oldEditor='1'")
     button('Сохранить настройки').click()
     expect(page.locator('.schedule-editor[data-old-editor]')).to_have_count(0)
@@ -820,6 +872,9 @@ with sync_playwright() as pw:
     nav('Ещё')
     page.get_by_text('Проверить обновления', exact=True).click()
     page.wait_for_function('window.__updateChecks === 1')
+    page.wait_for_function('window.__updateInstalls === 2')
+    expect(page.locator('.update-control .update-title')).to_have_text('Установка обновления…')
+    page.evaluate("window.__taskyFixture.updateState({phase:'idle'})")
     expect(page.get_by_text('Все методы API', exact=True)).to_have_count(0)
     page.get_by_text('Открыть ссылку на задачу', exact=True).click()
     page.get_by_label('Ссылка Tasky', exact=True).fill('https://d2118.tasky.online/tasks/5513')

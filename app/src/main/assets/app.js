@@ -100,16 +100,16 @@ function themeBackgroundEffects(a,dark,surfaces,text){
     const strength=a.intensity/100,worst=dark?'#ffffff':'#000000';
     // Use the opposite color as a conservative bound for every pixel of the
     // two translucent layers (including overlaps and gradient endpoints).
-    let noise=a.noise ? .024+strength*.010 : 0,pattern=a.pattern==='none'?0:a.pattern==='illustrations' ? .12+strength*.065:.085+strength*.045;
+    let noise=a.noise ? .085*a.noiseIntensity/100 : 0,pattern=a.pattern==='none'?0:a.pattern==='illustrations' ? .12+strength*.065:.085+strength*.045;
     const bounds=()=>surfaces.map(bg=>themeMix(themeMix(bg,worst,pattern),worst,noise));
     while((noise||pattern)&&bounds().some(bg=>themeContrast(bg,text)<4.65)){
         noise=noise<.001?0:noise*.9;pattern=pattern<.001?0:pattern*.9;
     }
-    const layers=[];
-    if(noise)layers.push(themeNoise(dark,noise));
-    if(pattern)layers.push(themePattern(a,dark,pattern));
+    const layers=[],elementLayers=[];
+    if(noise){layers.push(themeNoise(dark,noise));elementLayers.push(themeNoise(dark,noise*.72));}
+    if(pattern){layers.push(themePattern(a,dark,pattern));if(a.patternElements)elementLayers.push(themePattern(a,dark,pattern*.58));}
     return {image:layers.join(', ')||'none',
-        surfaceImage:a.pattern==='illustrations'?(noise?layers[0]:'none'):(layers.join(', ')||'none'),
+        surfaceImage:elementLayers.join(', ')||'none',
         previewSize:a.pattern==='illustrations'?(noise&&pattern?'40px 40px, 100% auto':pattern?'100% auto':'40px 40px'):'auto',
         bounds:layers.length?bounds():[]};
 }
@@ -118,10 +118,17 @@ function themePalette(value,mode){
     const a=P.normalizeAppearance(value), dark=mode==='dark';
     const raw=[a.first,themeMix(a.first,a.second,.5),a.second], strength=a.intensity/100;
     const target=dark?'#ffffff':'#000000';
-    const bg=themeSurface(dark?'#171b22':'#ffffff',raw[0],strength*.34,dark);
-    const surface=themeSurface(dark?'#1c212a':'#ffffff',raw[2],strength*.18,dark);
-    const secondary=themeSurface(dark?'#252c37':'#f5f6f8',raw[1],strength*.28,dark);
-    const nav=themeSurface(dark?'#1c212a':'#ffffff',raw[1],strength*.25,dark);
+    const bg=themeSurface(dark?'#171b22':'#ffffff',raw[1],strength*.30,dark);
+    // All surfaces share the same palette midpoint. Small hue offsets and a
+    // channel-distance cap prevent high-contrast color jumps between cards.
+    const near=(base,offset,weight)=>{
+        const candidate=themeSurface(base,themeMix(raw[1],offset,.16),strength*weight,dark);
+        const delta=Math.max(...themeRGB(candidate).map((v,i)=>Math.abs(v-themeRGB(bg)[i])));
+        return strength&&delta>24?themeMix(bg,candidate,24/delta):candidate;
+    };
+    const surface=near(dark?'#1c212a':'#ffffff',raw[2],.29);
+    const secondary=near(dark?'#252c37':'#f5f6f8',raw[0],.30);
+    const nav=near(dark?'#1c212a':'#ffffff',raw[0],.29);
     const text=dark?'#edf0f5':'#303238';
     const neutralSurfaces=[surface,bg,secondary,nav];
     const effects=themeBackgroundEffects(a,dark,neutralSurfaces,text);
@@ -130,6 +137,7 @@ function themePalette(value,mode){
     const muted=themeReadable(dark?'#a4afbd':'#6b717c',[...surfaces,...tints],target,4.5);
     const lineBase=dark?'#343e4c':'#e6eaf1';
     const line=strength?themeReadable(themeMix(lineBase,raw[1],strength*.24),surfaces,target,1.25):lineBase;
+    const elementLine=themeReadable(themeMix(lineBase,raw[1],strength*.16),surfaces,target,1.65);
     // Keep semantic colors independent of the selected palette. Only adjust
     // their foreground luminance when the tinted background requires it.
     const semantic=(color,ownBg)=>(strength||a.noise||a.pattern!=='none')?themeReadable(color,[...surfaces,ownBg],target,4.5):color;
@@ -154,7 +162,7 @@ function themePalette(value,mode){
     const direction='110deg', gradient='linear-gradient('+direction+', '+stops.join(', ')+')';
     const srgb='linear-gradient('+direction+' in srgb, '+stops.join(', ')+')';
     const primary=a.gradient?(window.CSS?.supports('background',srgb)?srgb:gradient):fill;
-    return {'--background-effects':effects.image,'--surface-effects':effects.surfaceImage,'--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--muted':muted,
+    return {'--background-effects':effects.image,'--surface-effects':effects.surfaceImage,'--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
         '--green':semantic(dark?'#86d4a3':'#2f7b50',dark?'#233d30':'#edf6ef'),
         '--amber':semantic(dark?'#ebc482':'#926019',dark?'#423725':'#fff5e3'),
         '--red':semantic(dark?'#ffa0a8':'#bd3845',dark?'#462b32':'#fff0f1'),
@@ -519,7 +527,7 @@ function tokenConnectionForm(error = '') {
             connect.textContent = 'Подключиться';
             updateProfileButtons();
         }
-    }, 'primary full', {'data-profile-action':'login'});
+    }, 'primary full', {'data-profile-action':'login','data-form-action':'true'});
     return stack(p('Подключение сохранится на устройстве только после успешной проверки ключа.', 'muted'),
         label('API-ключ'), input,
         b('Показать', event => {
@@ -792,7 +800,7 @@ function desktopCompanion(){
     return panel;
 }
 function refreshDesktopCompanion(){if(!desktop||route.name!=='task')return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;if(old)old.replaceWith(next);else app.append(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
-function renderShell(main){const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;const companion=desktopCompanion();if(desktop){app.classList.add('desktop-session');app.classList.toggle('desktop-companion-open',!!companion);}replace(app,header(),main,nav(),companion);syncLayout();syncFilterHeader(main);schedulePageLoad();if(companion)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;}
+function renderShell(main){const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;const companion=desktopCompanion();if(desktop){app.classList.add('desktop-session');app.classList.toggle('desktop-companion-open',!!companion);}replace(app,header(),main,nav(),companion);mountPageAction(main);syncLayout();syncFilterHeader(main);schedulePageLoad();if(companion)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;}
 
 const titles={deviceFeed:'Уведомления устройства',tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Ещё',connections:'Подключения',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
 const filterRoutes=new Set(['tasks','projects','notifications','board','people','reports','reportProject']);
@@ -839,6 +847,7 @@ function mountFilters(host,...controls){
     panel.id='page-filters';const open=filtersOpen();panel.hidden=!open;panel.inert=!open;
     host.prepend(panel);if(host.isConnected)syncFilterHeader(host);return panel;
 }
+function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
 function header(){
     const hasFilters=filterRoutes.has(route.name),open=filtersOpen();
     const toggle=b(ico(open?'up':'down'),()=>setFilters(!filtersOpen()),'filter-toggle',{'aria-label':open?'Свернуть фильтры':'Развернуть фильтры','aria-expanded':String(open),'aria-controls':'page-filters'});
@@ -1024,7 +1033,12 @@ function closeModal(force = false) {
     if(queuedTaskLink&&!profileBusy)Promise.resolve().then(presentTaskLink);
     schedulePageLoad();return true;
 }
-function modal(title,content,cleanup){if(closeModal()===false)return null;const node=div('overlay'),body=div('sheet',div('sheet-handle'),row(H(title),b('×',()=>{if(!busy)closeModal();},'icon-btn',{'aria-label':'Закрыть'})),content);node.append(body);node.addEventListener('click',e=>{if(e.target===node&&!busy)closeModal();});document.body.append(node);document.body.classList.add('modal-open');activeModal={node,cleanup};return body;}
+function modal(title,content,cleanup,actions=[]){if(closeModal()===false)return null;
+    const marked=[...(content?.children||[])].filter(el=>el.matches('button[data-form-action]'));
+    const footer=[...actions,...marked];
+    const head=row(H(title),b('×',()=>{if(!busy)closeModal();},'icon-btn',{'aria-label':'Закрыть'}));
+    const node=div('overlay'),body=div(footer.length?'sheet action-sheet':'sheet',div('sheet-handle'),head,
+        footer.length?div('sheet-scroll',content):content,footer.length?div('sheet-actions',...footer):null);node.append(body);node.addEventListener('click',e=>{if(e.target===node&&!busy)closeModal();});document.body.append(node);document.body.classList.add('modal-open');activeModal={node,cleanup};return body;}
 function confirmAction(title, text, action) {
     const error = div('error hidden');
     modal(title, stack(p(text, 'muted'), error, b('Подтвердить', async event => {
@@ -1561,7 +1575,7 @@ function control(f) {
         return value;
     }};
 }
-function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');add(content,submit,b('Отмена',()=>{if(!busy)closeModal();},'quiet full'));modal(title,content,opts.cleanup);return {controls,content,submit};}
+function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');modal(title,content,opts.cleanup,[b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit]);return {controls,content,submit};}
 function picker({multiple=false,photo=false,accumulate=false}={}){
     let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
@@ -2283,10 +2297,15 @@ function appearanceSettings(){
         row(h('span',{class:'muted',text:'Только акценты'}),h('span',{class:'muted',text:'Насыщенные фоны'})));
     const noise=h('input',{type:'checkbox',checked:original.noise,'aria-label':'Эффект шума'});
     const noiseField=h('label',{class:'row appearance-gradient'},noise,h('span',{text:'Эффект шума'}));
+    const noiseIntensity=h('input',{type:'range',min:0,max:100,step:1,value:original.noiseIntensity,'aria-label':'Интенсивность шума'});
+    const noiseValue=h('output',{class:'appearance-intensity-value',text:original.noiseIntensity+'%'});
+    const noiseStrength=div('field appearance-intensity',row(label('Интенсивность шума'),noiseValue),noiseIntensity);
+    const patternElements=h('input',{type:'checkbox',checked:original.patternElements,'aria-label':'Узор на фонах элементов'});
+    const patternElementsField=h('label',{class:'row appearance-gradient'},patternElements,h('span',{text:'Узор на фонах элементов'}));
     const patternChoices=[['none','Без узора'],['dots','Точки'],['grid','Сетка'],['diagonal','Диагональные линии'],['waves','Волны'],['diamonds','Ромбы'],['illustrations','Иллюстрации']];
     const pattern=h('select',{'aria-label':'Узор фона'},patternChoices.map(([value,text])=>h('option',{value,text,selected:original.pattern===value})));
     pattern.value=original.pattern;
-    const effectsField=div('field appearance-effects',label('Эффекты фона'),noiseField,div('field',label('Узор фона'),pattern),p('Шум и узор независимы. Узоры используют оба цвета палитры с небольшим сдвигом оттенка; при включённых градиентах плавно переходят между ними. «Иллюстрации» — оригинальный бесшовный фон с детальными контурными рисунками.','muted'));
+    const effectsField=div('field appearance-effects',label('Эффекты фона'),noiseField,noiseStrength,div('field',label('Узор фона'),pattern),patternElementsField,p('Шум и узор независимы. Узоры используют оба цвета палитры с небольшим сдвигом оттенка; при включённых градиентах плавно переходят между ними. «Иллюстрации» — оригинальный бесшовный фон с детальными контурными рисунками.','muted'));
     const palette=div('appearance-palette');palette.setAttribute('aria-label','Промежуточные оттенки');
     const swatches=Array.from({length:9},()=>div('appearance-palette-swatch'));add(palette,swatches);
     function sample(mode,title){
@@ -2304,10 +2323,10 @@ function appearanceSettings(){
     }
     const samples=[sample('light','Светлая тема'),sample('dark','Тёмная тема')];
     const previews=div('appearance-preview-grid',samples);
-    const current=()=>({mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),noise:noise.checked,pattern:pattern.value});
+    const current=()=>({mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),noise:noise.checked,noiseIntensity:Number(noiseIntensity.value),pattern:pattern.value,patternElements:patternElements.checked});
     const validColor=v=>/^#[a-f0-9]{6}$/i.test(v);
     const preview=()=>{
-        const value=current();intensityValue.textContent=value.intensity+'%';intensity.setAttribute('aria-valuetext',value.intensity+'%');for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
+        const value=current();noiseValue.textContent=value.noiseIntensity+'%';noiseIntensity.setAttribute('aria-valuetext',value.noiseIntensity+'%');noiseIntensity.disabled=!value.noise;patternElements.disabled=value.pattern==='none';intensityValue.textContent=value.intensity+'%';intensity.setAttribute('aria-valuetext',value.intensity+'%');for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
         if(!validColor(value.first)||!validColor(value.second))return;
         appearancePreview=P.normalizeAppearance(value);applyAppearance();
         for(const node of samples){paintPalette(node,appearancePreview,node.dataset.theme);node.querySelector('.appearance-wallpaper-sample').hidden=appearancePreview.pattern!=='illustrations';}
@@ -2319,8 +2338,8 @@ function appearanceSettings(){
         return div('field',label(title),div('appearance-color-row',swatch,hex));
     }
     const first=colorField('first','Цвет №1'),second=colorField('second','Цвет №2');
-    gradient.addEventListener('change',preview);intensity.addEventListener('input',preview);intensity.addEventListener('change',preview);noise.addEventListener('change',preview);pattern.addEventListener('change',preview);
-    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;noise.checked=appearanceDefaults.noise;pattern.value=appearanceDefaults.pattern;preview();},'quiet full');
+    gradient.addEventListener('change',preview);intensity.addEventListener('input',preview);intensity.addEventListener('change',preview);noise.addEventListener('change',preview);noiseIntensity.addEventListener('input',preview);noiseIntensity.addEventListener('change',preview);pattern.addEventListener('change',preview);patternElements.addEventListener('change',preview);
+    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;noise.checked=appearanceDefaults.noise;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
     const editor=form('Оформление',[selectField('mode','Тема',modes,original.mode,{required:true})],async values=>{
         const value={...current(),mode:values.mode};if(!validColor(value.first)||!validColor(value.second))throw Error('Введите оба цвета в формате #RRGGBB.');
         if(epoch!==session)return false;const previous=preferences.appearance;preferences.appearance=P.normalizeAppearance(value);
@@ -3146,9 +3165,10 @@ async function deviceFeedScreen(host,alive){
     const interval=h('select',{'aria-label':'Интервал проверки'},[30,60,120,300,900,1800,3600].map(seconds=>h('option',{value:String(seconds)},seconds<60?seconds+' сек.':seconds/60+' мин.')));interval.value=String(cfg.seconds||900);if(!interval.value)interval.value='900';
     const checks=Object.entries(noticeTypeNames).map(([id,title])=>({id,check:h('input',{type:'checkbox',checked:(cfg.types||Object.keys(noticeTypeNames)).includes(id)}),title}));
     const schedule=notificationScheduleEditor(cfg.schedule);
+    host._pageAction=b('Сохранить настройки',async event=>{const save=event.currentTarget;if(save.disabled||!alive())return;save.disabled=true;try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()}});if(alive())draw();}catch(e){toast(errText(e));}finally{save.disabled=false;}},'primary page-save');mountPageAction(host);
     const result=div('stack');replace(host,card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),desktop?null:h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
         info(desktop?'Проверка от 30 секунд, пока приложение работает, в том числе в системном трее. После полного выхода и во время сна компьютера проверки не выполняются.':'В быстром режиме — от 30 секунд. В обычном режиме Android запускает фоновую проверку не чаще 15 минут; после остановки быстрой службы используется обычный режим.'),
-        checks.map(x=>h('label',{class:'choice'},x.check,x.title)),schedule.node,b('Сохранить настройки',async()=>{try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()}});if(alive())draw();}catch(e){toast(errText(e));}},'primary full'),
+        checks.map(x=>h('label',{class:'choice'},x.check,x.title)),schedule.node,
         p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),info('Уведомление активного таймера отдельное: не зависит от этой настройки и расписания. После паузы его можно закрыть или возобновить таймер. '+(desktop?'Кнопки также доступны в трее.':'Фоновое обновление зависит от Android и разрешений уведомлений.')),state.permission===false?info(desktop?'Системные уведомления недоступны. Проверьте настройки ОС.':'Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
         div('stack',h('p',{class:'muted','data-poll-status':'true'}),div('error hidden')),desktop?row(b('Проверить сейчас',async()=>{try{renderInbox(await native('deviceNotifications',{action:'check'}));}catch(e){toast(errText(e));}},'secondary'),b('Тест уведомления',async()=>{try{renderInbox(await native('deviceNotifications',{action:'test'}));}catch(e){toast(errText(e));}},'secondary')):null),result);
     const inboxHead=div('stack'),inboxRows=div('stack'),inboxTail=div('stack');add(result,inboxHead,inboxRows,inboxTail);
@@ -3174,17 +3194,24 @@ window.taskyNotificationAvailable=receiveNotificationInbox;
 async function notificationFilterForm(){await directory();const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
 async function reloadSharedPreferences(){if(!sharedReload||!desktop||!me||profileBusy||activeModal||busy||timerBusy||route.name==='deviceFeed'||document.activeElement?.matches('input,textarea,select'))return;const epoch=session,id=activeProfileId;sharedReload=false;try{if(!await P.flush()){sharedReload=true;return;}if(epoch!==session)return;preferences=await P.activate(id);if(epoch===session){applyPreferences();history=[];for(const view of viewSnapshots.values())view.valid=false;viewSnapshots.clear();draw();}}catch(e){if(epoch===session){sharedReload=true;toast(errText(e));}}}
 async function profileConfigSettings(){try{const state=await native('profileConfig',{action:'read'});const content=div('stack');const paint=s=>replace(content,H('Внешний конфиг',3),p('Общие настройки текущего подключения: фильтры, отчёты, изображения и расписание уведомлений. Токен, черновики, история таймера и полученные события остаются на устройстве.','muted'),s.enabled?info(s.folder+' · '+s.file):info('Внешняя папка не выбрана'),s.error?div('error',s.error):null,b(s.enabled?'Изменить папку':'Выбрать папку',async()=>{try{if(!await P.flush())throw Error('Сначала сохраните локальные настройки');const next=await native('profileConfig',{action:'choose'});paint(next);sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'),s.enabled?b('Синхронизировать сейчас',async()=>{try{paint(await native('profileConfig',{action:'sync'}));sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'):null,s.enabled?b('Отключить внешний конфиг',async()=>{try{paint(await native('profileConfig',{action:'disconnect'}));toast('Локальные настройки сохранены');}catch(e){toast(errText(e));}},'danger-outline full'):null,p('Если в папке уже есть конфиг этого профиля, его настройки будут загружены. При одновременных изменениях одной группы настроек действует последнее сохранение.','muted'));paint(state);modal('Настройки профиля',content);}catch(e){toast(errText(e));}}
+function updateSettingsFields(state){
+    const updates=h('input',{type:'checkbox',checked:state.autoCheckUpdates!==false}),download=h('input',{type:'checkbox',checked:state.autoDownloadUpdates===true}),install=h('input',{type:'checkbox',checked:state.autoInstallUpdates===true});
+    const sync=()=>{download.disabled=!updates.checked;install.disabled=!updates.checked||!download.checked;if(download.disabled)download.checked=false;if(install.disabled)install.checked=false;};updates.addEventListener('change',sync);download.addEventListener('change',sync);sync();
+    const fields=stack(h('label',{class:'choice'},updates,'Автоматически проверять обновления'),h('label',{class:'choice'},download,'Автоматически скачивать обновления'),h('label',{class:'choice'},install,'Автоматически устанавливать обновления'),p('Ручное скачивание сразу переходит к установке. Скачанное обновление, установщик которого ещё не запускался, устанавливается при следующем запуске. '+(desktop?'Перед установкой приложение сохраняет настройки и завершает работу. Для DEB используется пакетный менеджер. Пакеты ПК проверяются по SHA-256 из GitHub, отдельной подписи пока нет.':'Android всегда требует системного подтверждения установки APK; для уведомлений нужно разрешение системы.'),'muted'));
+    return {updates,download,install,fields};
+}
+async function androidUpdateSettings(){try{const state=await native('updates',{action:'settings'}),{updates,download,install,fields}=updateSettingsFields(state);modal('Настройки обновлений',stack(fields,b('Сохранить',async()=>{try{await native('updates',{action:'configure',autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked,autoInstallUpdates:install.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full',{'data-form-action':'true'})));}catch(e){toast(errText(e));}}
 async function desktopSettings(){
     try{
         const state=await native('desktopSettings',{action:'read'});
         const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable}),auto=h('input',{type:'checkbox',checked:state.autoStart});
-        const updates=h('input',{type:'checkbox',checked:state.autoCheckUpdates!==false}),download=h('input',{type:'checkbox',checked:state.autoDownloadUpdates===true});
+        const {updates,download,install,fields}=updateSettingsFields(state);
         const status=div('stack');
         const diagnose=b('Проверить сеть',async()=>{diagnose.disabled=true;replace(status,busyBox());try{const d=await native('networkDiagnostics');replace(status,info('Подключение: '+(d.online?'доступно':'нет сети')+' · '+(d.proxy==='system'?'системный прокси':'прямое соединение')),d.apiStatus!=null?p('Tasky API: HTTP '+d.apiStatus,'muted'):null,d.lastError?div('error',d.lastError):null);}catch(e){replace(status,div('error',errText(e)));}finally{diagnose.disabled=false;}},'secondary full');
         modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,
-            H('Обновления',3),h('label',{class:'choice'},updates,'Автоматически проверять обновления'),h('label',{class:'choice'},download,'Автоматически скачивать обновления'),p('Установка — после подтверждения. Windows обновляется в тихом режиме с автоматическим запуском; для DEB используется пакетный менеджер.','muted'),state.updateProgress!=null?info('Загрузка обновления: '+state.updateProgress+'%'):null,
+            H('Обновления',3),fields,state.updateProgress!=null?info('Загрузка обновления: '+state.updateProgress+'%'):null,
             H('Сеть',3),p('Используются системные настройки сети.','muted'),diagnose,b('Повторить загрузку изображений',async()=>{try{await native('retryNetwork');toast('Повторяем загрузку');}catch(e){toast(errText(e));}},'secondary full'),status,
-            b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked,autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full')));
+            b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked,autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked,autoInstallUpdates:install.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full',{'data-form-action':'true'})));
     }catch(e){toast(errText(e));}
 }
 function retryMediaAfterNetwork(){V.reset();V.refresh();refreshBackoffUntil=0;if(preferences.autoImagePreviews!==false)for(const button of document.querySelectorAll('[data-preview-failed]'))button.click();void refreshCurrent();}
@@ -3207,7 +3234,7 @@ function moreScreen(host) {
         !can('tasks:read') && can('tasks:write') ? menu('Создать задачу', 'Ключ разрешает создание без чтения', () => taskForm(), 'plus') : null,
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
-        desktop?menu('Настройки ПК','Трей, автозапуск, сеть и обновления',desktopSettings):null,
+        desktop?menu('Настройки ПК','Трей, автозапуск, сеть и обновления',desktopSettings):menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',androidUpdateSettings,'refresh'),
         desktop?menu('Внешний конфиг профиля','Общие настройки в выбранной папке',profileConfigSettings):null,
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
         menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
@@ -3218,7 +3245,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.13 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.14 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

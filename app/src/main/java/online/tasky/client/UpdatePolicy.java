@@ -27,6 +27,9 @@ final class UpdatePolicy {
         return "Установлена версия: " + installed + "\nПоследний стабильный релиз: " + latest
             + "\n\nЧто нового\n\n" + releaseNotes(notes);
     }
+    // A cold start retries only packages whose installer has not yet been opened.
+    static boolean installOnDownload(boolean manual, boolean autoInstall) { return manual || autoInstall; }
+    static boolean installOnStartup(boolean firstLaunch, boolean installerStarted) { return firstLaunch && !installerStarted; }
     static boolean newer(long installed, long candidate) { return candidate > installed; }
     static boolean validArchive(String expectedId, String actualId, long expectedCode, long actualCode, long installed, String installedCert, String archiveCert) {
         return expectedId.equals(actualId) && expectedCode == actualCode && newer(installed,actualCode) && sameDigest(installedCert,archiveCert);
