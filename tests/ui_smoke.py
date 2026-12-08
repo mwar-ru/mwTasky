@@ -323,7 +323,7 @@ with sync_playwright() as pw:
     expect(page.locator('.markdown strong').filter(has_text='юристами')).to_be_visible()
     expect(page.locator('.markdown li').filter(has_text='Проверить сроки')).to_be_visible()
     expect(page.locator('.markdown [data-attachment-id="9033"]')).to_have_count(1)
-    expect(page.locator('.inline-file-registry')).not_to_have_attribute('open','')
+    expect(page.locator('.attachment-registry').get_by_role('button',name='Скачать скриншот.png',exact=True)).to_be_visible()
     inline_description = button('Просмотр Макет в описании')
     inline_description.scroll_into_view_if_needed()
     expect(inline_description.locator('img')).to_be_visible()
@@ -500,31 +500,44 @@ with sync_playwright() as pw:
     page.locator('.inline-editor-text').last.press('Control+Enter')
     page.locator('.overlay').wait_for(state='detached')
     comment_request=last_req('addComment')
-    assert comment_request['body']['type']=='application/json'
-    comment_text=json.loads(comment_request['body']['text'])['text']
-    assert comment_text.index('Текст перед первой картинкой') < comment_text.index('![capture.png](') < comment_text.index('Текст между картинками') < comment_text.index('![second.webp](') < comment_text.index('Текст после второй картинки')
-    assert 'mw-pending:' not in comment_text and 'remove.png' not in comment_text
+    assert comment_request['body']['type']=='multipart/form-data'
+    fields=comment_request['body']['fields']
+    assert sum(f['name']=='files[]' for f in fields)==1
+    comment_text=next(f['value'] for f in fields if f['name']=='text')
+    assert comment_text.index('Текст перед первой картинкой') < comment_text.index('Текст между картинками') < comment_text.index('![second.webp](') < comment_text.index('Текст после второй картинки')
+    assert 'mw-pending:' not in comment_text and 'remove.png' not in comment_text and 'capture.png' not in comment_text
     assert 'https://cdn.example.test/files/' in comment_text
-    assert '![capture.png](https://api.tasky.online' not in comment_text
+    page.wait_for_function("Object.values(window.__taskyFixture.task(5513).files).filter(f=>f.name==='capture.png').length===1")
     expect(button('Просмотр capture.png')).to_have_count(1)
     expect(button('Просмотр second.webp')).to_have_count(1)
     expect(button('Скачать second.webp')).to_have_count(0)
     expect(button('Скачать capture.png')).to_have_count(0)
 
-    # With no direct CDN URL from Tasky, exact placement requires explicit consent.
+    # Even when the separate upload endpoint omits the CDN URL, native PNG upload works.
     button('+ Комментарий').click()
     editor = page.get_by_label('Комментарий (Markdown)', exact=True)
     editor.fill('НачалоКонец')
     editor.evaluate("el=>{el.setSelectionRange(6,6);const d=new DataTransfer();d.items.add(new File(['fixture image'],'protected.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     page.evaluate('window.__taskyFixture.omitImageUrl(true)')
-    prior=page.evaluate("window.__requests.filter(r=>r.operation==='addComment').length")
-    button('Отправить').click()
-    expect(page.locator('.overlay .error')).to_be_visible()
-    assert page.evaluate("window.__requests.filter(r=>r.operation==='addComment').length")==prior
-    page.get_by_label(re.compile('Сохранить точное расположение')).check()
+    prior_uploads=page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")
     button('Отправить').click()
     page.locator('.overlay').wait_for(state='detached')
+    assert last_req('addComment')['body']['type']=='multipart/form-data'
+    assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads
+    expect(button('Просмотр protected.png')).to_have_count(1)
+    # Non-native image formats still use the separate endpoint. A protected link is
+    # allowed without blocking submission; the registered file remains accessible.
+    button('+ Комментарий').click()
+    editor=page.get_by_label('Комментарий (Markdown)',exact=True)
+    editor.fill('Другой формат')
+    editor.evaluate("el=>{el.setSelectionRange(el.value.length,el.value.length);const d=new DataTransfer();d.items.add(new File(['fixture image'],'fallback.webp',{type:'image/webp'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
+    expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
+    button('Отправить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    fallback=json.loads(last_req('addComment')['body']['text'])['text']
+    assert '![fallback.webp](https://api.tasky.online/v2/tasks/' in fallback and 'mw-pending:' not in fallback
+    expect(button('Просмотр fallback.webp')).to_have_count(1)
     page.evaluate('window.__taskyFixture.omitImageUrl(false)')
     # Native tail upload uses the server's Markdown instead of constructing a protected link.
     button('+ Комментарий').click()
@@ -583,15 +596,63 @@ with sync_playwright() as pw:
     expect(page.locator('.markdown').get_by_role('button',name='Скачать inline.JPG',exact=True)).to_have_count(0)
     expect(page.locator('.markdown').get_by_role('button',name='Скачать description-paperclip.jpg',exact=True)).to_have_count(1)
     expect(page.locator('.markdown').get_by_role('button',name='Просмотр description-paperclip.jpg',exact=True)).to_have_count(0)
-    expect(page.locator('.inline-file-registry button[aria-label="Скачать inline.JPG"]')).not_to_be_visible()
+    for filename in ['inline.JPG','capture.png','second.webp','protected.png','fallback.webp','tail.png']:
+        expect(page.locator('.attachment-registry').get_by_role('button',name='Скачать '+filename,exact=True)).to_have_count(1)
+        expect(page.locator('.attachment-registry').get_by_role('button',name='Скачать '+filename,exact=True)).to_be_visible()
+
+    # Appearance: two independent accents, fixed/adaptive modes, preview/cancel,
+    # contrast on extreme colors, persistence, and restoring the stock palette.
+    nav('Ещё')
+    page.get_by_text('Оформление',exact=True).click()
+    mode=page.get_by_label('Тема',exact=True)
+    light_color=page.get_by_label('Акцент светлой темы — HEX',exact=True)
+    dark_color=page.get_by_label('Акцент тёмной темы — HEX',exact=True)
+    mode.select_option('light')
+    light_color.fill('#ffffff')
+    page.wait_for_function("document.documentElement.dataset.theme==='light'")
+    contrast_test='''() => {
+      const s=getComputedStyle(document.documentElement);
+      const color=k=>s.getPropertyValue(k).trim();
+      const lum=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+      const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+      return ratio(color('--action-text'),color('--accent2'))>=4.5 && ['--surface','--surface2','--tint'].every(k=>ratio(color('--accent-ink'),color(k))>=4.5);
+    }'''
+    assert page.evaluate(contrast_test)
+    mode.select_option('dark')
+    dark_color.fill('#000000')
+    page.wait_for_function("document.documentElement.dataset.theme==='dark'")
+    assert page.evaluate(contrast_test)
+    light_color.fill('#9d174d')
+    dark_color.fill('#84cc16')
+    snapshot('appearance-dark-custom')
+    mode.select_option('system')
+    button('Сохранить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','light':'#9d174d','dark':'#84cc16'}
+    page.emulate_media(color_scheme='dark')
+    page.wait_for_function("document.documentElement.dataset.theme==='dark'&&getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()==='#84cc16'")
+    page.emulate_media(color_scheme='light')
+    page.wait_for_function("document.documentElement.dataset.theme==='light'&&getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()==='#9d174d'")
+    page.get_by_text('Оформление',exact=True).click()
+    expect(light_color).to_have_value('#9d174d')
+    expect(dark_color).to_have_value('#84cc16')
+    button('Вернуть стандартное оформление').click()
+    button('Отмена').click()
+    page.locator('.overlay').wait_for(state='detached')
+    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")=='#9d174d'
+    page.get_by_text('Оформление',exact=True).click()
+    button('Вернуть стандартное оформление').click()
+    button('Сохранить').click()
+    page.locator('.overlay').wait_for(state='detached')
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','light':'#4c85f5','dark':'#7da8ff'}
 
     # Progress and ready update button, including the same state on re-entering More.
     nav('Ещё')
-    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.12',percent:42})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.13',percent:42})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
     expect(page.locator('.update-control progress')).to_be_visible()
     assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
-    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.12',percent:100})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.13',percent:100})")
     expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')
     page.locator('.update-control').click()
     page.wait_for_function('window.__updateInstalls===1')

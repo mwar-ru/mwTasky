@@ -19,6 +19,30 @@ const V = window.TaskyAvatars;
 V.configure({native, getUser:id => users.get(String(id))});
 const P = window.TaskyPreferences;
 let preferences = P.defaults(), savedProfiles = [], activeProfileId = null, profileBusy = false, legacyPending = false;
+const themeMedia=window.matchMedia('(prefers-color-scheme: dark)');
+let appearancePreview=null;
+const appearanceDefaults=P.defaults().appearance;
+function themeRGB(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
+function themeHex(rgb){return '#'+rgb.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');}
+function themeMix(a,b,weight){const x=themeRGB(a),y=themeRGB(b);return themeHex(x.map((v,i)=>v+(y[i]-v)*weight));}
+function themeLuminance(color){return themeRGB(color).map(x=>{x/=255;return x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4;}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);}
+function themeContrast(a,b){const x=themeLuminance(a),y=themeLuminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
+function themeReadable(color,surfaces,target,minimum){for(let i=0;i<=100;i++){const candidate=themeMix(color,target,i/100);if(surfaces.every(bg=>themeContrast(candidate,bg)>=minimum))return candidate;}return target;}
+function applyAppearance(value=appearancePreview||preferences.appearance){
+    const a=P.normalizeAppearance(value), mode=a.mode==='system'?(themeMedia.matches?'dark':'light'):a.mode, dark=mode==='dark';
+    const root=document.documentElement;root.dataset.theme=mode;
+    const keys=['--accent','--accent2','--accent-ink','--action-text','--tint'];
+    for(const key of keys)root.style.removeProperty(key);
+    const selected=a[mode];if(selected===appearanceDefaults[mode])return;
+    const surface=dark?'#1c212a':'#ffffff', secondary=dark?'#252c37':'#f5f6f8', bg=dark?'#171b22':'#ffffff', target=dark?'#ffffff':'#000000';
+    const tint=themeMix(surface,selected,dark ? .20 : .12);
+    const accent=themeReadable(selected,[surface,bg,secondary],target,3);
+    const ink=themeReadable(selected,[surface,bg,secondary,tint],target,4.5);
+    const foreground=themeContrast(accent,'#ffffff')>=themeContrast(accent,'#000000')?'#ffffff':'#000000';
+    [accent,accent,ink,foreground,tint].forEach((color,i)=>root.style.setProperty(keys[i],color));
+}
+applyAppearance();
+if(themeMedia.addEventListener)themeMedia.addEventListener('change',()=>applyAppearance());else themeMedia.addListener(()=>applyAppearance());
 let preferenceNotice = '', preferenceLoadError = '', activeDraftSaver = null, profileMetadataVersion = 0, profileTransitionId = 0;
 const viewSnapshots = new Map();
 const expandedFilters=new Map();
@@ -62,7 +86,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function paintUpdateControls(){
@@ -140,6 +164,7 @@ function clearSession() {
     activeDraftSaver = null;
     activeProfileId = null;
     preferences = P.defaults();
+    appearancePreview=null;applyAppearance();
     preferenceLoadError = '';
     preferenceNotice = '';
     me = null;
@@ -485,6 +510,7 @@ window.taskySessionInvalidated = async message => {
 };
 function applyPreferences() {
     const state = preferences;
+    applyAppearance(state.appearance);
     Object.assign(taskFilters, state.tasks, {filters:{...(state.tasks.filters || {}), limit:30}});
     Object.assign(projectFilters, state.projects, {filters:{...(state.projects.filters || {}), limit:30}});
     for (const key of Object.keys(notificationFilters)) delete notificationFilters[key];
@@ -953,8 +979,6 @@ function pendingIds(text){return Array.from(String(text||'').matchAll(pendingIma
 function replacePendingImages(text,files,resolve){const byId=new Map(files.map(f=>[String(f.id),f]));return String(text||'').replace(pendingImagePattern(),(_,id)=>{const f=byId.get(id);return f?resolve(f):'';});}
 function attachmentBody(text,files,resolve,appendDocuments=true){const known=new Set(files.map(f=>String(f.id)));if(pendingIds(text).some(id=>!known.has(id)))throw Error('Изображение больше не прикреплено. Удалите его маркер или вставьте файл заново.');const rewritten=replacePendingImages(text,files,resolve);if(/mw-pending:/i.test(rewritten))throw Error('Удалите неполный маркер изображения из текста');const tail=appendDocuments?files.filter(f=>f.presentation==='document').map(resolve).filter(Boolean):[];return [rewritten,...tail].filter(Boolean).join('\n\n');}
 function estimatedAttachmentLink(taskId,f){return f.uploadedLink||attachmentLink(taskId,{id:Number.MAX_SAFE_INTEGER,name:'x'.repeat(Math.max(200,String(f.name||'').length))},{...f});}
-// Without task-write permission, native comment attachments can only appear after all text.
-function tailInlineImages(text,files){const ids=pendingIds(text),images=files.filter(f=>f.presentation==='image');const first=String(text||'').search(pendingImagePattern());if(first<0)return images.length===0;return ids.length===images.length&&new Set(ids).size===ids.length&&!String(text).slice(first).replace(pendingImagePattern(),'').trim();}
 function publicAttachmentUrl(uploaded){
     for(const raw of [uploaded?.url,uploaded?.download_url,uploaded?.file_url,uploaded?.remote_url,uploaded?.remote_id]){
         if(typeof raw!=='string'||raw.length>2048)continue;
@@ -2118,6 +2142,33 @@ async function loadTaskFilterDirectory(){
     return data;
 }
 function recentDoneLabel(hours){return hours===0?'скрывать сразу':hours===24?'24 часа':hours%24===0?hours/24+' дн.':hours+' ч.';}
+function appearanceSettings(){
+    const original=P.normalizeAppearance(preferences.appearance), epoch=session;
+    const modes=[['system','Адаптивная (как в системе)'],['light','Светлая'],['dark','Тёмная']];
+    const colorFields={};let modeControl=null;
+    const sample=card(row(h('span',{class:'appearance-swatch'}),h('strong',{text:'Предпросмотр оформления'})),
+        h('div',{class:'notice'},'Акцентный текст и выделенные элементы'),h('div',{class:'primary appearance-sample-action'},'Основное действие'));
+    sample.classList.add('appearance-sample');
+    const current=()=>({mode:modeControl?.value||original.mode,light:colorFields.light?.hex.value.trim()??original.light,dark:colorFields.dark?.hex.value.trim()??original.dark});
+    const validColor=v=>/^#[a-f0-9]{6}$/i.test(v);
+    const preview=()=>{const value=current();for(const key of ['light','dark'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));if(!validColor(value.light)||!validColor(value.dark))return;appearancePreview=P.normalizeAppearance(value);applyAppearance();};
+    function colorField(key,title){
+        const swatch=h('input',{type:'color',value:original[key],'aria-label':title+' — палитра'}),hex=h('input',{type:'text',value:original[key],maxlength:7,spellcheck:'false',autocapitalize:'off','aria-label':title+' — HEX'});
+        colorFields[key]={swatch,hex};swatch.addEventListener('input',()=>{hex.value=swatch.value;preview();});hex.addEventListener('input',()=>{if(validColor(hex.value.trim()))swatch.value=hex.value.trim().toLowerCase();preview();});
+        return div('field',label(title),div('appearance-color-row',swatch,hex));
+    }
+    const light=colorField('light','Акцент светлой темы'),dark=colorField('dark','Акцент тёмной темы');
+    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;modeControl.value=appearanceDefaults.mode;for(const key of ['light','dark'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];preview();},'quiet full');
+    const editor=form('Оформление',[selectField('mode','Тема',modes,original.mode,{required:true})],async values=>{
+        const value={...current(),mode:values.mode};if(!validColor(value.light)||!validColor(value.dark))throw Error('Введите оба цвета в формате #RRGGBB.');
+        if(epoch!==session)return false;const previous=preferences.appearance;preferences.appearance=P.normalizeAppearance(value);
+        const saved=persistPreferences(true)&&await P.flush();
+        if(epoch!==session)return false;
+        if(!saved){preferences.appearance=previous;persistPreferences(true);throw Error('Не удалось сохранить оформление. Повторите попытку.');}
+        appearancePreview=null;applyAppearance();draw();toast('Оформление сохранено');
+    },{extra:stack(light,dark,sample,p('Цвет текста и оттенки подсветки автоматически подбираются для контрастности. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
+    modeControl=editor.controls[0][1].node.querySelector('select');modeControl.addEventListener('change',preview);
+}
 function imagePreviewSettings(){
     form('Изображения',[selectField('auto','Автоматически загружать превью',[['yes','Да'],['no','Нет, по нажатию']],preferences.autoImagePreviews===false?'no':'yes',{required:true})],async values=>{
         preferences.autoImagePreviews=values.auto==='yes';const saved=persistPreferences(true)&&await P.flush();
@@ -2557,14 +2608,13 @@ async function taskScreen(host, alive, currentRoute) {
                     () => timerAction(task.id, 'clear')), 'quiet')) : null));
     }
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
-    const describedIds=new Set([...description.querySelectorAll('[data-attachment-id]')].map(el=>el.dataset.attachmentId));
-    const described=files.filter(f=>describedIds.has(String(f.id))||fileIsImage(f)), standalone=files.filter(f=>!describedIds.has(String(f.id))&&!fileIsImage(f));
-    // This is the server's file registry, not a second gallery. Keep downloads/deletion available.
+    // Show the complete server registry, including images already present in text.
+    // A visible second representation is intentional; the file itself is not uploaded twice.
     const registryRow=file=>div('linked-row',div('grow',fileTile(task,file)),
         fileIsImage(file)?b(ico('image'),()=>imageViewer(task,file,null,file.name),'icon-btn',{'aria-label':'Открыть изображение '+file.name,title:'Открыть изображение'}):null,
         can('tasks:delete')?b('×',()=>confirmAction('Удалить файл?','Файл «'+(file.name||file.id)+'» будет удалён безвозвратно.',()=>mutate('deleteTaskFile',{path:{task_id:task.id,file_id:file.id}})),'danger-text',{'aria-label':'Удалить файл '+file.name}):null);
-    add(side,card(section('Вложения',writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),
-        standalone.map(registryRow),described.length?h('details',{class:'inline-file-registry'},h('summary',{text:'Изображения и файлы из текста · '+described.length}),described.map(registryRow)):null,
+    add(side,div('card attachment-registry',section('Вложения',writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),
+        files.map(registryRow),
         files.length?null:p('Нет файлов','muted')));
     if (task.cfields_named?.length || Object.keys(task.cfields || {}).length) {
         add(side, card(H('Кастомные поля'), (task.cfields_named || []).length ? task.cfields_named.map(field =>
@@ -2727,7 +2777,6 @@ function commentForm(taskId, reply) {
     const pick = picker({multiple:true,accumulate:true});
     const draftState = p('', 'comment-draft-state');
     let textarea = null, sent = false;
-    const apiOnlyConsent=h('input',{type:'checkbox'}),apiOnlyRow=h('label',{class:'choice hidden'},apiOnlyConsent,'Сохранить точное расположение с защищёнными ссылками API (в веб-версии изображения могут быть недоступны)');
     const saveDraft = () => {
         if (epoch !== session || sent || !textarea) return true;
         const value = pick.draftText(textarea.value);
@@ -2760,15 +2809,14 @@ function commentForm(taskId, reply) {
         if (replyId) values.reply_id = replyId;
         const queued=pick.get();
         if(!values.text?.trim()&&!queued.length)throw Error('Введите текст или добавьте файлы');
-        // Native multipart adds files at the end of text. Upload inline images separately
-        // to retain the editor's exact placement. Document images require the same path.
-        const nativeInline=f=>/^(?:image\/(?:jpeg|png|gif))$/i.test(f.mime||'')||/\.(?:jpe?g|jfif|png|gif)$/i.test(f.name||'');
-        const initial=values.text||'';const canUpload=can('tasks:write');
+        // Use Tasky's own comment attachment handling for JPEG/PNG/GIF. It creates
+        // the Markdown and the task's file record together, without guessed URLs.
+        const nativeInline=f=>/^(?:image\/(?:jpeg|png|gif))$/i.test(f.mime||'');
+        const initial=values.text||'', canUpload=can('tasks:write');
         const images=queued.filter(f=>f.presentation==='image');
         const docImages=queued.filter(f=>f.presentation==='document'&&(fileIsImage(f)||/^image\//i.test(f.mime||'')));
-        if(!canUpload&&(docImages.length||images.some(f=>!nativeInline(f))||!tailInlineImages(initial,queued)))throw Error('Для изображения в произвольном месте текста или изображения как документа нужен доступ на изменение задачи (tasks:write). С этим ключом JPEG/PNG/GIF можно добавлять только в конец комментария.');
-        const nativeTail=tailInlineImages(initial,queued)&&images.every(nativeInline)&&!images.some(f=>f.uploadedLink||f.uploadUncertain);
-        const special=queued.filter(f=>f.uploadedLink||f.uploadUncertain||canUpload&&((f.presentation==='image'&&!nativeTail)||docImages.includes(f)));
+        if(!canUpload&&(docImages.some(nativeInline)||images.some(f=>!nativeInline(f))))throw Error('Для нестандартного формата изображения или отправки PNG/JPEG/GIF как документа нужен доступ на изменение задачи (tasks:write).');
+        const special=queued.filter(f=>f.uploadedLink||f.uploadUncertain||canUpload&&((f.presentation==='image'&&!nativeInline(f))||docImages.includes(f)));
         if(special.some(f=>f.uploadUncertain))throw Error('Проверьте уже отправленные файлы во вложениях задачи и удалите неопределённое вложение из очереди перед повтором.');
         const estimate=attachmentBody(initial,queued,f=>special.includes(f)?estimatedAttachmentLink(taskId,f):'');
         if(estimate.length>8000)throw Error('Недостаточно места в тексте комментария для ссылок на файлы');
@@ -2778,7 +2826,7 @@ function commentForm(taskId, reply) {
             pick.refresh();saveDraft();
         }
         if(epoch!==session)return;
-        if((special.some(f=>f.apiOnlyImage)||/!\[[^\]\r\n]*\]\(https:\/\/api\.tasky\.online\/v2\/tasks\/\d+\/files\/\d+\)/i.test(initial))&&!apiOnlyConsent.checked){apiOnlyRow.classList.remove('hidden');throw Error('Tasky не вернул прямой адрес картинки. Файлы уже загружены и не будут загружаться повторно. Чтобы сохранить точное расположение, разрешите защищённые ссылки ниже; официальная веб-версия может не отображать их.');}
+        const protectedFallback=special.some(f=>f.apiOnlyImage);
         const commentText=attachmentBody(initial,queued,f=>f.uploadedLink||'');
         if(commentText.length>8000)throw Error('Лимит комментария. Уже загруженные файлы будут использованы при повторной отправке.');
         if(commentText.trim())values.text=commentText;else delete values.text;
@@ -2791,9 +2839,9 @@ function commentForm(taskId, reply) {
         const saved = await P.flush();
         if (epoch !== session) return;
         draw();
-        toast(saved ? 'Комментарий отправлен' : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
+        toast(saved ? (protectedFallback?'Комментарий отправлен. У некоторых изображений защищённые ссылки; файлы доступны во вложениях.':'Комментарий отправлен') : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
     }, {
-        extra:stack(pick.node, apiOnlyRow, draftState, clearDraft),
+        extra:stack(pick.node, draftState, clearDraft),
         cleanup:() => {
             if (!sent) saveDraft();
             if (activeDraftSaver === saveDraft) activeDraftSaver = null;
@@ -2802,7 +2850,7 @@ function commentForm(taskId, reply) {
         submit:'Отправить',
         intro:reply?.owner_id ? div('row muted', h('span', {text:'Ответ для'}), userBadge(reply.owner_id)) :
             replyId ? 'Ответ на сохранённый комментарий. Текст черновика доступен только в этом подключении.' :
-            'Ctrl+Enter — отправить. До 10 файлов. После сбоя проверьте ленту перед повторной отправкой.'
+            'Ctrl+Enter — отправить. JPEG/PNG/GIF Tasky добавляет в конец комментария и во вложения задачи. До 10 файлов. После сбоя проверьте ленту перед повторной отправкой.'
     });
     textarea = editor.content.querySelector('textarea');
     bindEditorAttachments(textarea,pick);
@@ -2999,6 +3047,7 @@ function moreScreen(host) {
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
         desktop?menu('Настройки ПК','Трей, автозапуск, сеть и обновления',desktopSettings):null,
         desktop?menu('Внешний конфиг профиля','Общие настройки в выбранной папке',profileConfigSettings):null,
+        menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
         menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
@@ -3007,7 +3056,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.11 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.12 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

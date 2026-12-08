@@ -12,9 +12,16 @@
     let generation = 0, profileId = null, ready = false, pending = null, tail = Promise.resolve();
     let scheduled = null, lastSaved = '', version = 0, failure = '';
 
+    const defaultAppearance = () => ({mode:'system', light:'#4c85f5', dark:'#7da8ff'});
+    function normalizeAppearance(value) {
+        const source = object(value), result = defaultAppearance();
+        if (['system','light','dark'].includes(source.mode)) result.mode = source.mode;
+        for (const key of ['light','dark']) if (typeof source[key] === 'string' && /^#[a-f0-9]{6}$/i.test(source[key])) result[key] = source[key].toLowerCase();
+        return result;
+    }
     function defaults() {
         return {
-            version:1, recentDoneHours:24, autoImagePreviews:true,
+            version:1, recentDoneHours:24, autoImagePreviews:true, appearance:defaultAppearance(),
             tasks:{mine:true, preset:'mine_active', query:'', filters:{'state[]':['open']}},
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
@@ -62,6 +69,7 @@
     function normalize(value) {
         const source = object(value), result = defaults();
         if (own(source, 'version') && source.version !== 1) throw Error('Эта версия настроек пока не поддерживается');
+        result.appearance=normalizeAppearance(source.appearance);
         if(typeof source.autoImagePreviews==='boolean')result.autoImagePreviews=source.autoImagePreviews;
         if(Number.isInteger(source.recentDoneHours)&&source.recentDoneHours>=0&&source.recentDoneHours<=168)result.recentDoneHours=source.recentDoneHours;
         if (source.tasks) {
@@ -187,7 +195,7 @@
     }
     window.TaskyPreferences = {
         configure(options) { bridge = options.native; onError = options.onError || onError; onStatus = options.onStatus || onStatus; },
-        defaults, normalize, activate, save, flush, reset,
+        defaults, normalize, normalizeAppearance, activate, save, flush, reset,
         status:() => ({ready, profileId, error:failure, pending:!!pending})
     };
 })();

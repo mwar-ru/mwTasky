@@ -96,4 +96,11 @@ public class ProfilePolicyTest {
         assertEquals(true, UiStatePolicy.sanitize(map("autoImagePreviews",true)).get("autoImagePreviews"));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("autoImagePreviews","false")));
     }
+    @Test public void appearanceAllowsOnlyModesAndHexColors() {
+        assertEquals(map("mode","dark","light","#abcdef","dark","#123456"),
+            UiStatePolicy.sanitize(map("appearance",map("mode","dark","light","#ABCDEF","dark","#123456","unknown","ignore"))).get("appearance"));
+        for (String invalid : new String[]{"red", "#123", "#1234567", "url(x)"})
+            assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("light",invalid))));
+        assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("mode","other"))));
+    }
 }

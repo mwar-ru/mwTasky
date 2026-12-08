@@ -24,5 +24,5 @@ function sync(p){const cfg=p.sharedConfig;if(!cfg?.folder)return {changed:false,
  const changed=!same(local,next);if(changed)apply(p,next);cfg.base=structuredClone(next);cfg.error='';return {changed,enabled:true};
 }
 function status(p){const c=p.sharedConfig;return {enabled:!!c?.folder,folder:c?.folder||'',file:c?.folder?fileName(p):'',error:c?.error||''};}
-function mergeUI(current,base,input){const old=cleanUI(current),previous=cleanUI(base),next=cleanUI(input);for(const k of KEYS)if(!same(previous[k],next[k]))old[k]=next[k];old.drafts=next.drafts;old.recentTaskIds=next.recentTaskIds;return old;}
+function mergeUI(current,base,input){const old=cleanUI(current),previous=cleanUI(base),next=cleanUI(input);for(const k of KEYS)if(!same(previous[k],next[k]))old[k]=next[k];if(!same(previous.appearance,next.appearance))old.appearance=next.appearance;old.drafts=next.drafts;old.recentTaskIds=next.recentTaskIds;return old;}
 module.exports={KEYS,cleanUI,collect,identity,fileName,sync,status,mergeUI};

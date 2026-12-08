@@ -1,6 +1,6 @@
 /* mwTaskyAndroid: familiar Tasky surfaces, adapted for touch. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #ffffff;
   --surface: #ffffff;
   --surface2: #f5f6f8;
@@ -28,8 +28,31 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171b22;
+  --surface: #1c212a;
+  --surface2: #252c37;
+  --text: #edf0f5;
+  --muted: #a4afbd;
+  --line: #343e4c;
+  --accent: #7da8ff;
+  --accent2: #7da8ff;
+  --accent-ink: #a2c2ff;
+  --action-text: #14213b;
+  --tint: #263650;
+  --green: #86d4a3;
+  --greenbg: #233d30;
+  --amber: #ebc482;
+  --amberbg: #423725;
+  --red: #ffa0a8;
+  --redbg: #462b32;
+  --nav: #1c212a;
+}
+:root[data-theme="light"] { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
+    color-scheme: dark;
     --bg: #171b22;
     --surface: #1c212a;
     --surface2: #252c37;
@@ -753,3 +776,12 @@ html { overscroll-behavior-y: contain; }
 @media (max-width:359px) { .dock-toggle,.dock-close { width:32px;min-width:32px; } .filter-panel { padding-inline:8px; } }
 @media (prefers-reduced-motion:reduce) { .pull-indicator.refreshing .icon-svg { animation:none; } }
 #app.side-layout .top-account { display:none; }
+
+/* Accent controls use the shared palette in all responsive modes. */
+.appearance-color-row { display:flex; align-items:center; gap:10px; }
+.appearance-color-row input[type=color] { flex:0 0 56px; width:56px; min-height:46px; padding:4px; cursor:pointer; }
+.appearance-color-row input[type=text] { flex:1; font-variant-numeric:tabular-nums; min-width:0; }
+.appearance-color-row input[aria-invalid=true] { border-color:var(--red); }
+.appearance-sample { background:var(--surface2); border:1px solid var(--line); }
+.appearance-sample .appearance-swatch { display:block; width:18px; height:18px; flex:none; border-radius:4px; background:var(--accent); }
+.appearance-sample-action { padding:12px; border-radius:6px; text-align:center; font-weight:550; }

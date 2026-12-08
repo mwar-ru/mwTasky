@@ -157,3 +157,17 @@ test('recent completed period defaults to 24h and belongs to each connection', a
 test('automatic image previews default to on, are strictly boolean, and stay isolated per connection', async()=>{
     const h=harness();try{const a=await h.prefs.activate('profile-a');assert.equal(a.autoImagePreviews,true);a.autoImagePreviews=false;h.prefs.save(a);assert.equal(await h.prefs.flush(),true);h.setActive('profile-b');assert.equal((await h.prefs.activate('profile-b')).autoImagePreviews,true);h.setActive('profile-a');assert.equal((await h.prefs.activate('profile-a')).autoImagePreviews,false);assert.equal(h.prefs.normalize({autoImagePreviews:'false'}).autoImagePreviews,true);}finally{h.prefs.reset();}
 });
+
+
+test('appearance is normalized and saved independently for each profile', async () => {
+    const h=harness();try {
+        const a=await h.prefs.activate('profile-a');
+        assert.deepEqual(clone(a.appearance),{mode:'system',light:'#4c85f5',dark:'#7da8ff'});
+        a.appearance={mode:'dark',light:'#AABBCC',dark:'#12AB34'};
+        assert.equal(h.prefs.save(a),true);assert.equal(await h.prefs.flush(),true);
+        h.setActive('profile-b');const b=await h.prefs.activate('profile-b');
+        assert.deepEqual(clone(b.appearance),{mode:'system',light:'#4c85f5',dark:'#7da8ff'});
+        h.setActive('profile-a');assert.deepEqual(clone((await h.prefs.activate('profile-a')).appearance),{mode:'dark',light:'#aabbcc',dark:'#12ab34'});
+        assert.deepEqual(clone(h.prefs.normalize({appearance:{mode:'invalid',light:'red',dark:'#123'}}).appearance),{mode:'system',light:'#4c85f5',dark:'#7da8ff'});
+    } finally {h.prefs.reset();}
+});
