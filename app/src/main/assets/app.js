@@ -897,9 +897,19 @@ function mountFilters(host,...controls){
 function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
 function header(){
     const hasFilters=filterRoutes.has(route.name),open=filtersOpen();
-    const toggle=b(ico(open?'up':'down'),()=>setFilters(!filtersOpen()),'filter-toggle',{'aria-label':open?'Свернуть фильтры':'Развернуть фильтры','aria-expanded':String(open),'aria-controls':'page-filters'});
+    const toggle=b(ico(open?'up':'down'),event=>{event.stopPropagation();setFilters(!filtersOpen());},'filter-toggle',{'aria-label':open?'Свернуть фильтры':'Развернуть фильтры','aria-expanded':String(open),'aria-controls':'page-filters'});
     toggle.hidden=!hasFilters;
-    return div(hasFilters?'topbar has-filters':'topbar',div('topbar-main',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark',ico('tasks')),div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'}),hasFilters?h('p',{class:'current-filter',text:currentFilterSummary()}):null),toggle));
+    const head=div(hasFilters?'topbar has-filters':'topbar',div('topbar-main',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark',ico('tasks')),div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'}),hasFilters?h('p',{class:'current-filter',text:currentFilterSummary()}):null)),toggle);
+    // The entire header is the touch/mouse disclosure area. Keep the native
+    // button for keyboard and assistive technology; independent actions such
+    // as Back or Save must never also toggle the filters. Use the event path
+    // since clicking an action can synchronously replace part of the header.
+    if(hasFilters)head.addEventListener('click',event=>{
+        if(event.defaultPrevented||event.button!==0||!head.isConnected)return;
+        if(event.composedPath().some(node=>node instanceof Element&&node!==head&&node.matches('button,a,input,select,textarea,[contenteditable=true],[role=button],.pull-indicator')))return;
+        setFilters(!filtersOpen());
+    });
+    return head;
 }
 function pageRefreshIndicator(){
     let node=app.querySelector('.pull-indicator');if(!node){node=div('pull-indicator',ico('refresh'));node.setAttribute('role','status');node.setAttribute('aria-label','Потяните для обновления');app.querySelector('.topbar')?.append(node);}return node;
@@ -3187,7 +3197,7 @@ async function boardScreen(host, alive, currentRoute) {
     }, 'tasks', renderTask, {empty:mode === 'board' ? 'Колонка пуста' : 'По выбранным условиям задач нет', listClass:'tasks-list'});
 }
 
-function notificationsScreen(host,alive){const f=notificationFilters;add(host,b('На устройстве',()=>go('deviceFeed'),'secondary'));mountFilters(host,b('Фильтры',notificationFilterForm,'secondary'),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('Лента доступна только для чтения: API не отмечает события прочитанными.'));listPage(host,alive,'listNotifications',{query:f},'events',e=>b([div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title||eventNames[e.type]||e.type}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,e.data&&Object.keys(e.data).length?markdown(Object.values(e.data).filter(x=>typeof x==='string').slice(0,2).join(' · '),false):null),e.task_id&&can('tasks:read')?ico('chevron'):null],()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||e.type),h('pre',{class:'mono',text:JSON.stringify(e,null,2)})));},'notification-card'),{empty:'Уведомлений нет'});}
+function notificationsScreen(host,alive){const f=notificationFilters;mountFilters(host,b('Фильтры',notificationFilterForm,'secondary'),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('Лента доступна только для чтения: API не отмечает события прочитанными.'));listPage(host,alive,'listNotifications',{query:f},'events',e=>b([div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title||eventNames[e.type]||e.type}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,e.data&&Object.keys(e.data).length?markdown(Object.values(e.data).filter(x=>typeof x==='string').slice(0,2).join(' · '),false):null),e.task_id&&can('tasks:read')?ico('chevron'):null],()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||e.type),h('pre',{class:'mono',text:JSON.stringify(e,null,2)})));},'notification-card'),{empty:'Уведомлений нет'});}
 const noticeTypeNames={comments:'Комментарии',mentions:'Упоминания',tasks:'Действия с задачами',other:'Другие события'};
 function notificationScheduleEditor(raw={}){
     const cfg=raw||{},mode=h('select',{'aria-label':'График уведомлений'},[['always','Всегда'],['week','Рабочие дни недели'],['cycle','Циклический график']].map(([value,text])=>h('option',{value,text})));mode.value=cfg.mode||'always';
@@ -3290,7 +3300,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.18 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.19 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

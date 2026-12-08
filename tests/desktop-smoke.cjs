@@ -135,8 +135,13 @@ const deadline=Date.now()+60000;
     }
  }
  await narrowWidths('Task list');
- assert.ok(await js(`(()=>{const h=document.querySelector('.topbar.has-filters'),t=h?.querySelector('.filter-toggle');return !!t&&t.parentElement.classList.contains('topbar-main')&&h.getBoundingClientRect().height<=72;})()`),'Filter header is not compact');
+ assert.ok(await js(`(()=>{const h=document.querySelector('.topbar.has-filters'),t=h?.querySelector('.filter-toggle svg');if(!t)return false;const a=h.getBoundingClientRect(),b=t.getBoundingClientRect();return a.height<=76&&a.height>=44&&Math.abs(a.left+a.width/2-b.left-b.width/2)<=1;})()`),'Filter header is not compact and centred');
  const navigate=async label=>{const selector='.bottom-nav .nav-btn[title='+JSON.stringify(label)+']';assert.ok(await js(`!!document.querySelector(${JSON.stringify(selector)})`),'Missing desktop navigation button: '+label);await js(`document.querySelector(${JSON.stringify(selector)}).click()`);};
+ // Clicking the title, summary and centred toggle must all open/close it.
+ await js('document.querySelector(".topbar h1").click()');
+ await wait('!document.querySelector(".filter-panel").hidden');
+ await js('document.querySelector(".current-filter").click()');
+ await wait('document.querySelector(".filter-panel").hidden');
  // Reset must be accessible without scrolling and update the real filter.
  await js('document.querySelector(".filter-toggle").click()');
  await wait('!document.querySelector(".filter-panel").hidden');
@@ -147,6 +152,13 @@ const deadline=Date.now()+60000;
  await js('document.querySelector(".filter-toggle").click()');
  console.log('Filter reset passed');
  console.log('Compact filter header passed; opening desktop settings');
+ await navigate('Лента');
+ await wait('!!document.querySelector(".filter-panel")');
+ assert.ok(await js(`![...document.querySelectorAll('.content button')].some(b=>b.textContent.trim()==='На устройстве')`),'Device settings shortcut must not appear in the feed');
+ await js('document.querySelector(".topbar h1").click()');
+ await wait('!document.querySelector(".filter-panel").hidden');
+ await js('document.querySelector(".current-filter").click()');
+ await wait('document.querySelector(".filter-panel").hidden');
  await navigate('Настройки');
  await wait(`!![...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))`);
  const menuSurface=await js(`(()=>{const n=document.querySelector('.content .menu-item:not(:hover)');if(!n)return null;const root=document.documentElement,old=root.style.getPropertyValue('--element-surface'),transition=n.style.transition;n.style.transition='none';getComputedStyle(n).backgroundColor;root.style.setProperty('--element-surface','rgba(23,45,67,.72)');const style=getComputedStyle(n),color=style.backgroundColor,image=style.backgroundImage;root.style.setProperty('--element-surface',old);getComputedStyle(n).backgroundColor;n.style.transition=transition;return {color,image};})()`);

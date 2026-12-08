@@ -53,9 +53,8 @@ with sync_playwright() as pw:
     expect(toggle).to_have_attribute('aria-expanded','false')
     expect(panel).to_be_hidden()
     expect(page.locator('.current-filter')).to_contain_text('Мои активные')
-    assert toggle.evaluate("el=>el.parentElement.classList.contains('topbar-main')")
-    assert page.locator('.topbar').evaluate('el=>el.getBoundingClientRect().height<=72')
-    assert toggle.evaluate('el=>el.getBoundingClientRect().height>=44')
+    assert toggle.evaluate("el=>{const h=el.closest('.topbar').getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect();return Math.abs(h.left+h.width/2-r.left-r.width/2)<=1}")
+    assert page.locator('.topbar').evaluate('el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.height<=76}')
     expect(page.locator('.topbar').get_by_role('button',name='Обновить',exact=True)).to_have_count(0)
     row(5516).wait_for()
     assert any(q.get('cursor')==['page2'] for q in requests('listTasks'))
@@ -72,8 +71,16 @@ with sync_playwright() as pw:
     swipe(panel.locator('.filter-handle'),-85)
     expect(panel).to_be_hidden()
     page.wait_for_timeout(400)
-    toggle.click();expect(panel).to_be_visible()
-    toggle.click();expect(panel).to_be_hidden()
+    # Real taps on the title and summary toggle exactly once, in addition
+    # to the centred keyboard-accessible button and existing swipe gestures.
+    page.locator('.topbar h1').tap();expect(panel).to_be_visible()
+    expect(toggle).to_have_attribute('aria-expanded','true')
+    page.locator('.current-filter').tap();expect(panel).to_be_hidden()
+    expect(toggle).to_have_attribute('aria-expanded','false')
+    toggle.locator('svg').click();expect(panel).to_be_visible()
+    toggle.locator('svg').click();expect(panel).to_be_hidden()
+    toggle.focus();page.keyboard.press('Space');expect(panel).to_be_visible()
+    page.keyboard.press('Enter');expect(panel).to_be_hidden()
     # Changes are animated without losing an unchanged row; both touch refresh
     # and F5 use the same path. Do not count animations from the initial load.
     page.evaluate('window.scrollTo(0,0)')
@@ -128,7 +135,14 @@ with sync_playwright() as pw:
         expect(panel).to_be_visible()
     def reset_panel():
         open_filters();panel.locator('.filter-panel-head .filter-reset').click()
-    open_filters();panel.get_by_role('button',name='Избранные',exact=True).click()
+    def check_header():
+        # Exercise the shared header for each route, including those with Back.
+        if toggle.get_attribute('aria-expanded')=='true':toggle.click()
+        expect(panel).to_be_hidden()
+        page.locator('.topbar h1').tap();expect(panel).to_be_visible()
+        page.locator('.current-filter').tap();expect(panel).to_be_hidden()
+        assert toggle.evaluate("el=>{const h=el.closest('.topbar').getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect();return Math.abs(h.left+h.width/2-r.left-r.width/2)<=1}")
+    check_header();open_filters();panel.get_by_role('button',name='Избранные',exact=True).click()
     expect(page.locator('.current-filter')).to_have_text('Избранные')
     reset_panel();expect(page.locator('.current-filter')).to_have_text('Все проекты')
     page.wait_for_function("()=>{const p=window.__taskyFixture.preferences().projects;return p?.query===''&&Object.keys(p.filters||{}).length===0}")
@@ -142,15 +156,23 @@ with sync_playwright() as pw:
     reset.click();expect(page.locator('.overlay')).to_have_count(0)
     expect(page.locator('.current-filter')).to_have_text('Мои активные')
     page.wait_for_function("()=>{const t=window.__taskyFixture.preferences().tasks;return t?.mine===true&&t.preset==='mine_active'&&t.query===''&&Object.keys(t.filters||{}).length===1&&t.filters['state[]']?.join()==='open'}")
-    nav('Лента');open_filters();panel.get_by_role('button',name='Архив',exact=True).click()
+    nav('Лента');expect(button('На устройстве')).to_have_count(0)
+    check_header();open_filters();panel.get_by_role('button',name='Архив',exact=True).click()
     expect(page.locator('.current-filter')).to_contain_text('Архив')
     panel.get_by_role('button',name='Непрочитанные',exact=True).click()
     reset_panel();expect(page.locator('.current-filter')).to_have_text('Активные · Все')
     page.wait_for_function("()=>{const n=window.__taskyFixture.preferences().notifications;return n?.category==='active'&&Object.keys(n).length===1}")
     nav('Проекты');page.get_by_role('button',name=re.compile('Редизайн сайта')).click()
-    open_filters();panel.get_by_role('button',name='Список',exact=True).click()
+    check_header();open_filters();panel.get_by_role('button',name='Список',exact=True).click()
     expect(page.locator('.current-filter')).to_contain_text('Список')
     reset_panel();expect(page.locator('.current-filter')).to_have_text('Доска · План · Все статусы')
+    # Back is a separate action and must return to the project list.
+    page.locator('.topbar').get_by_role('button',name='Назад',exact=True).click()
+    expect(page.locator('.topbar h1')).to_have_text('Проекты')
+    for menu,title in [('Сотрудники','Сотрудники'),('Отчёты','Отчёты')]:
+        nav('Ещё');page.locator('.content .menu-item').filter(has_text=menu).click()
+        expect(page.locator('.topbar h1')).to_have_text(title)
+        panel.wait_for(state='attached');check_header()
     assert not errors,errors
     browser.close()
     print('Adaptive navigation, touch refresh, auto paging and timer dock smoke passed.')

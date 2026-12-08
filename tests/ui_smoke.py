@@ -833,12 +833,21 @@ with sync_playwright() as pw:
     page.get_by_text('12:00:00', exact=True).wait_for()
     snapshot('report')
     wait_req('getProjectReport')
+    # The shared header also expands project report filters from the title.
+    if page.locator('.filter-toggle').get_attribute('aria-expanded')=='true':
+        page.locator('.filter-toggle').click()
+    page.locator('.topbar h1').tap()
+    expect(page.locator('.filter-panel')).to_be_visible()
+    page.locator('.current-filter').tap()
+    expect(page.locator('.filter-panel')).to_be_hidden()
 
     nav('Лента')
     page.get_by_text('Вас упомянули в комментарии', exact=True).wait_for()
     avatar_loaded(page.locator('.notification-card'), 17)
     snapshot('notifications')
-    button('На устройстве').click()
+    expect(button('На устройстве')).to_have_count(0)
+    nav('Ещё')
+    page.locator('.content .menu-item').filter(has_text='Уведомления устройства').click()
     page.get_by_label('График уведомлений', exact=True).select_option('week')
     page.get_by_label('Начало рабочего времени', exact=True).fill('08:00')
     page.get_by_label('Конец рабочего времени', exact=True).fill('15:00')
