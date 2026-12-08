@@ -716,7 +716,22 @@ with sync_playwright() as pw:
     surface_values="() => [...document.querySelectorAll('.appearance-preview')].map(el=>['--bg','--surface','--surface2','--nav'].map(key=>getComputedStyle(el).getPropertyValue(key).trim()))"
     neutral=page.evaluate(surface_values)
     assert neutral==[['#ffffff','#ffffff','#f5f6f8','#ffffff'],['#171b22','#1c212a','#252c37','#1c212a']]
+    def check_card_fills():
+        for sample,dark in [(light_sample,False),(dark_sample,True)]:
+            colors=sample.evaluate("""el=>{
+                const s=getComputedStyle(el);
+                return ['--bg',...Array.from({length:5},(_,i)=>'--card-tone-'+i)].map(k=>s.getPropertyValue(k).trim());
+            }""")
+            def luminance(color):
+                rgb=[int(color[i:i+2],16)/255 for i in (1,3,5)]
+                return sum(w*(x/12.92 if x<=.04045 else ((x+.055)/1.055)**2.4) for w,x in zip((.2126,.7152,.0722),rgb))
+            bg,*cards=map(luminance,colors)
+            assert len(set(colors[1:]))==5
+            for card in cards:
+                assert ((card+.05)/(bg+.05) if dark else (bg+.05)/(card+.05))>1.12
+    check_card_fills()
     tint_percent(75)
+    check_card_fills()
     tinted=page.evaluate(surface_values)
     assert all(all(max(abs(int(bg[i:i+2],16)-int(surface[i:i+2],16)) for i in [1,3,5])<=25 for surface in surfaces) for bg,*surfaces in tinted)
     assert all(all(a!=b for a,b in zip(old,new)) for old,new in zip(neutral,tinted))

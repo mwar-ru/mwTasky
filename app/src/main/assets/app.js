@@ -35,6 +35,29 @@ function themeSurface(base,color,weight,dark,soft=false){
     for(let i=100;i>=0;i--){const candidate=themeMix(base,color,weight*i/100),l=themeLuminance(candidate);if(dark?l<=limit:l>=limit)return candidate;}
     return base;
 }
+// Keep the accent mixture while setting the lightness independently of its hue.
+function cardPalette(appearance,bg,dark){
+    const strength=appearance.intensity/100,background=themeLuminance(bg);
+    return [0,.25,.5,.75,1].map(position=>{
+        const accent=themeMix(appearance.first,appearance.second,position);
+        const seed=themeMix(bg,accent,.17+.21*strength);
+        const contrast=(dark?1.35:1.16)+.08*strength+.06*position;
+        const luminance=dark?Math.min(.145,(background+.05)*contrast-.05):(background+.05)/contrast-.05;
+        const brighten=themeLuminance(seed)<luminance,end=brighten?'#ffffff':'#000000';
+        let low=0,high=1;
+        for(let step=0;step<9;step++){
+            const mid=(low+high)/2;
+            if((themeLuminance(themeMix(seed,end,mid))<luminance)===brighten)low=mid;
+            else high=mid;
+        }
+        return themeMix(seed,end,(low+high)/2);
+    });
+}
+function cardTone(id){
+    let hash=0;
+    for(const c of String(id))hash=(Math.imul(hash,31)+c.charCodeAt(0))>>>0;
+    return String(hash%5);
+}
 // Decoration colors stay close to the user's palette, but rotate hue a little
 // in opposite directions. Achromatic colors remain achromatic.
 function themeHueShift(color,degrees){
@@ -142,12 +165,13 @@ function themePalette(value,mode){
     const secondary=near(dark?'#252c37':'#f5f6f8',raw[0],.30);
     const nav=near(dark?'#1c212a':'#ffffff',raw[0],.29);
     const text=dark?'#edf0f5':'#303238';
-    const neutralSurfaces=[surface,bg,secondary,nav];
+    const cards=cardPalette(a,bg,dark);
+    const neutralSurfaces=[surface,bg,secondary,nav,...cards];
     const effects=themeBackgroundEffects(a,dark,neutralSurfaces,text);
     const surfaces=[...neutralSurfaces,...effects.bounds];
     const tints=raw.map(c=>themeSurface(surface,c,dark ? .20 : .12,dark,true));
     const hoverSeed=themeReadable(raw[1],surfaces,target,3);
-    const hoverSurface=themeSurface(surface,hoverSeed,.15,dark,true);
+    const hoverSurface=themeSurface(cards[2],hoverSeed,.19,dark,true);
     const hoverBounds=[hoverSurface,...effects.bounds.map(bg=>a.patternElements?themeMix(bg,hoverSurface,.72):hoverSurface)];
     const muted=themeReadable(dark?'#a4afbd':'#6b717c',[...surfaces,...tints,...hoverBounds],target,4.5);
     const lineBase=dark?'#3b3b3b':'#e0e0e0';
@@ -155,7 +179,7 @@ function themePalette(value,mode){
     const elementLine=themeReadable(dark?'#555555':'#cccccc',surfaces,target,1.70);
     // Keep semantic colors independent of the selected palette. Only adjust
     // their foreground luminance when the tinted background requires it.
-    const semantic=(color,ownBg)=>(strength||a.noise||a.pattern!=='none')?themeReadable(color,[...surfaces,...hoverBounds,ownBg],target,4.5):color;
+    const semantic=(color,ownBg)=>themeReadable(color,[...surfaces,...hoverBounds,ownBg],target,4.5);
     const accents=raw.map(c=>themeReadable(c,surfaces,target,3));
     const inks=raw.map(c=>themeReadable(c,[...surfaces,...tints,...hoverBounds],target,4.5));
     // One foreground must be readable across the entire gradient. Move both stops
@@ -180,7 +204,7 @@ function themePalette(value,mode){
     // Only the page draws the wallpaper. Cards reveal that same continuous
     // background through their fill, without reducing foreground opacity.
     const translucent=color=>a.patternElements?'rgba('+themeRGB(color).join(',')+',0.72)':color;
-    return {'--background-effects':effects.image,'--element-surface':translucent(surface),'--element-hover':translucent(hoverSurface),'--element-secondary':translucent(secondary),'--task-panel':'rgba('+themeRGB(surface).join(',')+',0.82)','--task-description-surface':'rgba('+themeRGB(surface).join(',')+',0.92)','--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
+    return {...Object.fromEntries(cards.map((color,i)=>['--card-tone-'+i,translucent(color)])),'--background-effects':effects.image,'--element-surface':translucent(cards[2]),'--element-hover':translucent(hoverSurface),'--element-secondary':translucent(cards[1]),'--task-panel':'rgba('+themeRGB(cards[2]).join(',')+',0.82)','--task-description-surface':'rgba('+themeRGB(cards[2]).join(',')+',0.92)','--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
         '--green':semantic(dark?'#86d4a3':'#2f7b50',dark?'#233d30':'#edf6ef'),
         '--amber':semantic(dark?'#ebc482':'#926019',dark?'#423725':'#fff5e3'),
         '--red':semantic(dark?'#ffa0a8':'#bd3845',dark?'#462b32':'#fff0f1'),
@@ -841,7 +865,7 @@ function desktopCompanion(){
     const signature=JSON.stringify(selected.map(id=>[id,timerTasks.get(String(id))?.title,timerTasks.get(String(id))?.state,taskTimerModel(id).known,taskTimerModel(id).running,taskTimerModel(id).work_time,route.id]));
     panel.dataset.signature=signature;
     for(const id of selected){const task=timerTasks.get(String(id)),model=taskTimerModel(id),active=Number(route.id)===id;
-        add(list,b([h('span',{class:'desktop-task-name',text:task.title||'Задача #'+id}),row(status(task.state),timerCounter(model,'desktop-task-time timer-digits')),activityLine(id)],()=>{if(!active)go('task',{id},true);},'desktop-task-link '+(active?'active':''),{'aria-current':active?'page':undefined,'data-desktop-task-id':String(id)}));}
+        add(list,b([h('span',{class:'desktop-task-name',text:task.title||'Задача #'+id}),row(status(task.state),timerCounter(model,'desktop-task-time timer-digits')),activityLine(id)],()=>{if(!active)go('task',{id},true);},'desktop-task-link '+(active?'active':''),{'aria-current':active?'page':undefined,'data-desktop-task-id':String(id),'data-card-tone':cardTone(id)}));}
     if(!selected.length)add(list,empty('Откройте список задач, чтобы переключаться между ними здесь.'));
     return panel;
 }
@@ -2251,7 +2275,7 @@ function taskRow(task) {
     const action=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
     const marker=h('span',{class:'status-dot state-'+task.state,'aria-hidden':'true'},task.state==='done'?'✓':'');
     const stateButton=b(marker,()=>canChange?quickState(task.id,task.state==='done'?'open':'done'):go('task',{id:task.id}),'task-state-button',{title:stateNames[task.state]||task.state,'aria-label':(stateNames[task.state]||task.state)+'. '+(canChange?action:'Открыть')+' задачу #'+task.id});
-    return h('div',{class:'task-row','data-task-row-id':String(task.id),'data-task-state':task.state},stateButton,taskCard(task),
+    return h('div',{class:'task-row','data-card-tone':cardTone(task.id),'data-task-row-id':String(task.id),'data-task-state':task.state},stateButton,taskCard(task),
         div('task-row-actions',b('⋯',()=>taskActions(task),'task-row-menu',{'aria-label':'Действия с задачей #'+task.id}),taskTimerPart(task,'row')),
         div('task-row-meta',div('task-subline', (task.projects||[]).map(projectBadge),
             task.resp_id?h('span',{class:'task-assignee'},userBadge(task.resp_id)):null,
@@ -2721,7 +2745,7 @@ function appearanceSettings(){
     const intensity=h('input',{type:'range',min:0,max:100,step:1,value:original.intensity,'aria-label':'Интенсивность акцентных цветов','aria-valuetext':original.intensity+'%'});
     const intensityValue=h('output',{class:'appearance-intensity-value',text:original.intensity+'%'});
     const intensityField=div('field appearance-intensity',row(label('Интенсивность акцентных цветов'),intensityValue),intensity,
-        row(h('span',{class:'muted',text:'Только акценты'}),h('span',{class:'muted',text:'Насыщенные фоны'})));
+        row(h('span',{class:'muted',text:'Мягкие оттенки'}),h('span',{class:'muted',text:'Насыщенные фоны'})));
     const noiseIntensity=h('input',{type:'range',min:0,max:100,step:1,value:original.noiseIntensity,'aria-label':'Интенсивность шума'});
     const noiseValue=h('output',{class:'appearance-intensity-value',text:original.noiseIntensity+'%'});
     const noiseStrength=div('field appearance-intensity',row(label('Интенсивность шума'),noiseValue),noiseIntensity);
@@ -3758,7 +3782,7 @@ function feedPanel(host,alive,task){
         h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify({type:event.type,data:event.data||{}},null,2)}))
     ),{empty:'История пуста'});
 }
-function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card');}
+function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card',{'data-card-tone':cardTone(pr.id)});}
 function projectsScreen(host, alive) {
     const filters = projectFilters;
     add(host,quickAccess(can('projects:write')?b([ico('plus'),'Новый проект'],createProject,'primary header-create'):null));
@@ -3833,7 +3857,7 @@ async function boardScreen(host, alive, currentRoute) {
     const renderTask = task => {
         const link = (task.projects || []).find(item => Number(item.project_id) === Number(project.id)) ||
             {project_id:project.id, stage_id:selected?.id};
-        return div('board-task', taskRow(task), can('tasks:write') ? row(
+        return h('div',{class:'board-task','data-card-tone':cardTone(task.id)}, taskRow(task), can('tasks:write') ? row(
             b('Переместить', () => moveStageForm(task, link, columns), 'quiet'),
             mode === 'board' ? b('↑ Наверх', () => confirmAction('Поднять задачу?', 'Задача будет помещена наверх текущей колонки.',
                 () => mutate('moveTaskStage', {path:{task_id:task.id}, body:{project_id:project.id, stage_id:selected.id, position:'top'}})), 'quiet') : null,
@@ -3902,7 +3926,7 @@ function notificationsScreen(host,alive){
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
         const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||eventLabel(e.type)),text?markdown(text,true):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
-        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
+        const node=h('div',{class:'notification-card','data-card-tone':cardTone(e.id),'role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
     },{empty:'Уведомлений нет'});
@@ -4010,7 +4034,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTasky 0.7.4 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTasky 0.7.5 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}
@@ -4018,7 +4042,7 @@ async function peopleScreen(host,alive){
     add(host,busyBox());const first=await call('listUsers');if(!alive())return;
     const owner=currentView,search=h('input',{type:'search',placeholder:'Имя, e-mail, должность или отдел','aria-label':'Поиск сотрудников'}),group=h('select',{'aria-label':'Отдел'}),counter=p('','muted');
     let data=first;replace(host,counter);mountFilters(host,search,group);
-    const listing=localPagedList(host,'people',u=>b([userAvatar(u.id,{name:u.name}),div('grow',h('strong',{text:u.name}),p([u.position,groupName(u.group_id),u.role==='dismissed'?'Уволен':u.role==='admin'?'Администратор':null].filter(Boolean).join(' · '),'muted')),ico('chevron')],()=>personDetail(u),'person-card'),'Сотрудники не найдены');
+    const listing=localPagedList(host,'people',u=>b([userAvatar(u.id,{name:u.name}),div('grow',h('strong',{text:u.name}),p([u.position,groupName(u.group_id),u.role==='dismissed'?'Уволен':u.role==='admin'?'Администратор':null].filter(Boolean).join(' · '),'muted')),ico('chevron')],()=>personDetail(u),'person-card',{'data-card-tone':cardTone(u.id)}),'Сотрудники не найдены');
     function choices(){const selected=group.value;replace(group,h('option',{value:''},'Все отделы'),groupOpts().map(([id,name])=>h('option',{value:id},name)));group.value=selected;if(group.selectedIndex<0)group.value='';}
     function redraw(reset=false){const q=search.value.toLowerCase(),selected=group.value;filterSummary(host,[selected?groupName(selected):'Все сотрудники',q?'Поиск: '+search.value:null].filter(Boolean).join(' · '));const filtered=(data.users||[]).filter(u=>(!selected||String(u.group_id)===selected)&&(!q||[u.name,u.position,groupName(u.group_id),userEmail(u)].filter(Boolean).join(' ').toLowerCase().includes(q)));counter.textContent=filtered.length+' сотрудников';
         const entries=sortedPeople(filtered).map(u=>({key:'item:'+u.id,fingerprint:JSON.stringify([u,groupName(u.group_id)]),item:u}));

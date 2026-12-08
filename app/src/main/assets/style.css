@@ -1154,3 +1154,9 @@ textarea.markdown-storage[hidden] { display:none!important; }
 
 .filter-panel.filter-moving { overflow:hidden; flex:none; min-height:0; justify-content:flex-end; overflow-anchor:none; }
 .filter-panel.filter-moving > * { flex-shrink:0; }
+
+[data-card-tone="0"] { --element-surface:var(--card-tone-0); }
+[data-card-tone="1"] { --element-surface:var(--card-tone-1); }
+[data-card-tone="2"] { --element-surface:var(--card-tone-2); }
+[data-card-tone="3"] { --element-surface:var(--card-tone-3); }
+[data-card-tone="4"] { --element-surface:var(--card-tone-4); }
