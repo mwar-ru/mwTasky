@@ -959,7 +959,7 @@ with sync_playwright() as pw:
     avatar_loaded(person, 17)
     old_photo = person.locator('img').get_attribute('src')
     person.click()
-    page.get_by_text('anna@example.test', exact=True).wait_for()
+    page.locator('.overlay').get_by_text('anna@example.test', exact=True).wait_for()
     avatar_loaded(page.locator('.overlay'), 17)
     button('Установить фото').click()
     button('Выбрать JPEG или PNG').click()

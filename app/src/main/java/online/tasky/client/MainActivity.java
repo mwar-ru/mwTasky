@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent); setIntent(intent); captureTaskLink(intent); if("online.tasky.client.SHOW_DEVICE_NOTIFICATIONS".equals(intent.getAction()))notificationInboxRequested=true;
         if (web != null && !destroyed) web.evaluateJavascript("if(typeof window.taskyLinkAvailable==='function'){window.taskyLinkAvailable();}if(typeof window.taskyNotificationAvailable==='function'){window.taskyNotificationAvailable();}", null);
     }
-    @Override protected void onResume(){super.onResume();foreground=true;DeviceNotifications.resume(this);TimerNotifications.resume(this);if(updater!=null)updater.onResume();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyResume==='function'){window.taskyResume();}",null);}
+    @Override protected void onResume(){super.onResume();foreground=true;UpdateInstalledReceiver.markOpened(this);DeviceNotifications.resume(this);TimerNotifications.resume(this);if(updater!=null)updater.onResume();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyResume==='function'){window.taskyResume();}",null);}
     @Override protected void onPause(){foreground=false;if(revealDialog!=null)revealDialog.dismiss();if(web!=null&&!destroyed)web.evaluateJavascript("if(typeof window.taskyPause==='function'){window.taskyPause();}if(typeof window.taskyPersist==='function'){window.taskyPersist();}",null);if(updater!=null)updater.onPause();super.onPause();}
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.taskyBack && window.taskyBack()",v->{if(!"true".equals(v))super.onBackPressed();});else super.onBackPressed();}
     private void resetSession(){

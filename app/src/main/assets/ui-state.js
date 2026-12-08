@@ -41,7 +41,7 @@
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
-            boards:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact'
+            boards:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', userPresets:[]
         };
     }
     function sort(value, project) {
@@ -81,6 +81,15 @@
         if (Object.keys(ordering).length) result.sort = ordering;
         return result;
     }
+    function normalizeUserPresets(value){
+        const result=[],seen=new Set();
+        for(const entry of Array.isArray(value)?value:[]){
+            const name=text(entry?.name,80).trim(),key=name.toLowerCase(),userIds=ids(entry?.userIds,100);
+            if(!name||key==='мой отдел'||seen.has(key)||!userIds.length)continue;
+            seen.add(key);result.push({name,userIds});if(result.length>=30)break;
+        }
+        return result;
+    }
     function normalize(value) {
         const source = object(value), result = defaults();
         if (own(source, 'version') && source.version !== 1) throw Error('Эта версия настроек пока не поддерживается');
@@ -102,6 +111,7 @@
         if(Array.isArray(rq['state[]']))result.reports.query['state[]']=[...new Set(rq['state[]'].filter(v=>states.includes(v)))];
         for(const key of ['created_from','created_to','closed_from','closed_to'])if(typeof rq[key]==='string'&&rq[key])result.reports.query[key]=text(rq[key],25);
         result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
+        result.userPresets=normalizeUserPresets(source.userPresets);
         const notifications = object(source.notifications);
         result.notifications.category = notifications.category === 'archive' ? 'archive' : 'active';
         if (notifications.readed === 0 || notifications.readed === 1) result.notifications.readed = notifications.readed;

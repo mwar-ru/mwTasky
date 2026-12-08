@@ -50,6 +50,22 @@ final class AppUpdater {
         this.activity=activity;
         prefs=activity.getSharedPreferences("release_updates",Activity.MODE_PRIVATE);
         folder=new File(activity.getFilesDir(),"updates");
+        discardInstalledUpdate(activity);
+    }
+    // A replaced APK is no longer an available update. Preserve any newer record.
+    static void discardInstalledUpdate(android.content.Context context){
+        SharedPreferences state=context.getSharedPreferences("release_updates",android.content.Context.MODE_PRIVATE);
+        String record=state.getString("ready",null);
+        if(record==null)return;
+        try{
+            long code=new JSONObject(record).getJSONObject("meta").getLong("versionCode");
+            if(code<=0||code>BuildConfig.VERSION_CODE)return;
+            if(!state.edit().remove("ready").remove("installerStarted").commit())return;
+            File dir=new File(context.getFilesDir(),"updates");
+            new File(dir,APK).delete();new File(dir,"pending.part").delete();
+            new File(new File(context.getCacheDir(),"updates"),APK).delete();
+            context.getSystemService(NotificationManager.class).cancel(NOTICE);
+        }catch(Exception ignored){ /* The existing verified restore path handles malformed records. */ }
     }
     JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);if("downloading".equals(phase))result.put("receivedBytes",receivedBytes).put("totalBytes",totalBytes).put("bytesPerSecond",bytesPerSecond).put("lastDataAt",lastDataAt);}catch(JSONException ignored){}return result;}
     private void state(String value,String version,int progress,String error){phase=value;statusVersion=version==null?"":version;percent=progress;statusError=error==null?"":error;}

@@ -55,6 +55,7 @@ jobs:
           python tests/ui_connections.py
           python tests/ui_recent.py
           python tests/ui_navigation.py
+          python tests/ui_people.py
       - name: Upload UI screenshots
         if: always()
         uses: actions/upload-artifact@v6

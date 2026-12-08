@@ -1120,3 +1120,23 @@ textarea.markdown-storage[hidden] { display:none!important; }
 .task-conflict-value .muted { margin-bottom:3px; }
 .conflict-value { white-space:pre-wrap; overflow-wrap:anywhere; }
 .conflict-description { max-height:220px; overflow:auto; overflow-wrap:anywhere; }
+
+
+/* v0.7.2: semantic task deadlines and grouped employee selectors. */
+.deadline-soon { color:var(--deadline-soon,var(--amber)); font-weight:600; }
+.deadline-overdue { color:var(--deadline-overdue,var(--red)); font-weight:600; }
+.task-due.deadline-soon { color:var(--deadline-soon,var(--amber)); }
+.task-due.deadline-overdue { color:var(--deadline-overdue,var(--red)); }
+.user-choice-group { min-width:0; }
+.user-choice-group + .user-choice-group { border-top:1px solid var(--element-line,var(--line)); }
+.user-choice-group > .row { align-items:center; justify-content:space-between; gap:6px; }
+.user-group-title { flex:1; margin:7px 2px 3px; font-size:11px; font-weight:700; color:var(--muted); overflow-wrap:anywhere; }
+.user-choice-group.pinned-user { padding-bottom:3px; }
+.user-options .user-option-label { flex:1; display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; }
+.user-option-label .person-inline { max-width:100%; }
+.user-option-email { margin:0; color:var(--muted); font-size:11px; line-height:1.25; overflow-wrap:anywhere; }
+.department-add { font-size:11px; padding:3px 6px; min-height:32px; flex:none; }
+.coworker-presets { gap:6px; margin-bottom:8px; }
+.preset-buttons { display:flex; flex-wrap:wrap; gap:5px; }
+.preset-buttons > button { max-width:100%; min-height:32px; padding:5px 10px; white-space:normal; overflow-wrap:anywhere; font-size:12px; }
+.user-options .choice { min-width:0; }

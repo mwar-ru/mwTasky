@@ -73,6 +73,7 @@ final class UiStatePolicy {
         if (source.containsKey("boards")) out.put("boards", boards(object(source.get("boards"))));
         if (source.containsKey("recentTaskIds")) out.put("recentTaskIds", ids(source.get("recentTaskIds"), 12));
         if (source.containsKey("drafts")) out.put("drafts", drafts(object(source.get("drafts"))));
+        if (source.containsKey("userPresets")) out.put("userPresets", userPresets(source.get("userPresets")));
         if (source.containsKey("feedDisplay")) out.put("feedDisplay", choice(source.get("feedDisplay"), "compact", "full"));
         if (source.containsKey("descriptionDrafts")) out.put("descriptionDrafts", descriptionDrafts(object(source.get("descriptionDrafts"))));
         return out;
@@ -99,6 +100,20 @@ final class UiStatePolicy {
     private static List<Object> ids(Object value, int limit) {
         List<Object> out = new ArrayList<>();
         for (Object item : list(value, limit)) out.add(ProfilePolicy.integer(item, true));
+        return out;
+    }
+    private static List<Object> userPresets(Object value) {
+        List<Object> out = new ArrayList<>();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (Object item : list(value, 30)) {
+            Map<String,Object> preset = object(item), clean = new LinkedHashMap<>();
+            String name = text(preset.get("name"), 80).trim();
+            String key = name.toLowerCase(java.util.Locale.ROOT);
+            if (name.isEmpty() || "мой отдел".equals(key) || !names.add(key)) throw invalid();
+            List<Object> userIds = new ArrayList<>(new java.util.LinkedHashSet<>(ids(preset.get("userIds"), 100)));
+            if (userIds.isEmpty()) throw invalid();
+            clean.put("name",name);clean.put("userIds",userIds);out.add(clean);
+        }
         return out;
     }
     private static List<Object> states(Object value) {

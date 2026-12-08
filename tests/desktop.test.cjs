@@ -137,7 +137,7 @@ test('legacy shared config receives the already saved appearance before reading 
  // Simulate the precise old schema and old saved merge base. The previous
  // release exported all other UI settings but never exported appearance.
  C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));
- legacy.schema=1;delete legacy.settings.ui.appearance;delete legacy.settings.ui.feedDisplay;delete a.sharedConfig.base.ui.appearance;delete a.sharedConfig.base.ui.feedDisplay;
+ legacy.schema=1;delete legacy.settings.ui.appearance;delete legacy.settings.ui.feedDisplay;delete legacy.settings.ui.userPresets;delete a.sharedConfig.base.ui.appearance;delete a.sharedConfig.base.ui.feedDisplay;delete a.sharedConfig.base.ui.userPresets;
  legacy.settings.ui.recentDoneHours=48;fs.writeFileSync(file,JSON.stringify(legacy));
  // A previously linked PC with an unsynchronized local theme and a stale
  // legacy base. Even changed legacy sections must not overwrite the file on
@@ -146,7 +146,7 @@ test('legacy shared config receives the already saved appearance before reading 
  a.uiState.recentDoneHours=72; // local legacy edit: existing remote section wins
 
  C.sync(a);const migrated=JSON.parse(fs.readFileSync(file,'utf8'));
- assert.equal(migrated.schema,3);assert.deepEqual(migrated.settings.ui.appearance,appearance);assert.deepEqual(a.uiState.appearance,appearance);assert.equal(a.uiState.recentDoneHours,48);assert.equal(a.uiState.drafts['99'].text,'private draft');
+ assert.equal(migrated.schema,4);assert.deepEqual(migrated.settings.ui.appearance,appearance);assert.deepEqual(a.uiState.appearance,appearance);assert.equal(a.uiState.recentDoneHours,48);assert.equal(a.uiState.drafts['99'].text,'private draft');
  assert.deepEqual(a.sharedConfig.base.ui.appearance,appearance);const bytes=fs.readFileSync(file,'utf8');C.sync(a);assert.equal(fs.readFileSync(file,'utf8'),bytes);
  C.sync(late);assert.deepEqual(late.uiState.appearance,appearance);assert.equal(late.uiState.recentDoneHours,48);assert.equal(late.feed.settings.enabled,true);assert.equal(late.uiState.drafts['77'].text,'other draft');assert.equal(fs.readFileSync(file,'utf8'),bytes);
  // The later device can now make real changes and both devices converge.
@@ -192,8 +192,22 @@ test('timer notice: verified active run, pause/resume, dismissal and profile iso
 test('schema 2 feed-mode migration preserves existing settings and keeps description drafts private',()=>{
  const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-feed-migration-'));try{
  const a={accountId:7,userId:18,keyId:'feed-fixture',token:'tasky_feed_fixture_long_token',uiState:{feedDisplay:'full',descriptionDrafts:{99:{text:'private-description',base:'1:123:456',updatedAt:1}}},sharedConfig:{folder:dir}};
- C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));legacy.schema=2;delete legacy.settings.ui.feedDisplay;delete a.sharedConfig.base.ui.feedDisplay;fs.writeFileSync(file,JSON.stringify(legacy));
- C.sync(a);const migrated=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(migrated.schema,3);assert.equal(migrated.settings.ui.feedDisplay,'full');assert.ok(!JSON.stringify(migrated).includes('private-description'));
+ C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));legacy.schema=2;delete legacy.settings.ui.feedDisplay;delete legacy.settings.ui.userPresets;delete a.sharedConfig.base.ui.feedDisplay;delete a.sharedConfig.base.ui.userPresets;fs.writeFileSync(file,JSON.stringify(legacy));
+ C.sync(a);const migrated=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(migrated.schema,4);assert.equal(migrated.settings.ui.feedDisplay,'full');assert.ok(!JSON.stringify(migrated).includes('private-description'));
  const b={...structuredClone(a),uiState:{feedDisplay:'compact'},sharedConfig:{folder:dir}};C.sync(b);assert.equal(b.uiState.feedDisplay,'full');b.uiState.feedDisplay='compact';C.sync(b);C.sync(a);assert.equal(a.uiState.feedDisplay,'compact');assert.equal(a.uiState.descriptionDrafts['99'].text,'private-description');
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+
+test('schema 3 migration synchronizes custom user presets without private directory data',()=>{
+ const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-user-presets-'));try{
+ const presets=[{name:'Релиз',userIds:[17,22]}];
+ const a={accountId:7,userId:18,keyId:'preset-fixture',token:'tasky_preset_fixture_long_token',uiState:{feedDisplay:'full',userPresets:presets},sharedConfig:{folder:dir}};
+ C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));legacy.schema=3;delete legacy.settings.ui.userPresets;delete a.sharedConfig.base.ui.userPresets;fs.writeFileSync(file,JSON.stringify(legacy));
+ C.sync(a);const migrated=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(migrated.schema,4);assert.deepEqual(migrated.settings.ui.userPresets,presets);assert.equal(migrated.settings.ui.feedDisplay,'full');
+ const b={...structuredClone(a),uiState:{userPresets:[{name:'Stale',userIds:[7]}]},sharedConfig:{folder:dir}};C.sync(b);assert.deepEqual(b.uiState.userPresets,presets);
+ const before=structuredClone(a.uiState);b.uiState.userPresets=[{name:'Поддержка',userIds:[19],email:'private@example.test'},{name:'Мой отдел',userIds:[18]}];C.sync(b);C.sync(a);
+ assert.deepEqual(a.uiState.userPresets,[{name:'Поддержка',userIds:[19]}]);assert.ok(!fs.readFileSync(file,'utf8').includes('private@example.test'));
+ a.uiState=C.mergeUI(a.uiState,before,{...before,recentDoneHours:60});C.sync(a);assert.equal(a.uiState.userPresets[0].name,'Поддержка');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

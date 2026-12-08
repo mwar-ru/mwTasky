@@ -183,3 +183,15 @@ test('appearance is normalized and saved independently for each profile', async 
         assert.deepEqual(clone(h.prefs.normalize({appearance:{mode:'invalid',first:'red',second:'#123',gradient:'true'}}).appearance),{mode:'system',first:'#4c85f5',second:'#7da8ff',gradient:false,intensity:0,noise:false,noiseIntensity:0,pattern:'none',patternElements:false});
     } finally {h.prefs.reset();}
 });
+
+
+test('user presets are profile-local, deduplicated and never persist the builtin or directory contacts',async()=>{
+ const h=harness();try{
+ const state=await h.prefs.activate('profile-a');assert.deepEqual(clone(state.userPresets),[]);
+ state.userPresets=[{name:' Релиз ',userIds:[17,22,17],email:'private@example.test'},{name:'Мой отдел',userIds:[10]},{name:'релиз',userIds:[10]},{name:'Пустой',userIds:[]}];
+ assert.equal(h.prefs.save(state,true),true);assert.equal(await h.prefs.flush(),true);
+ assert.deepEqual(h.stored.get('profile-a').userPresets,[{name:'Релиз',userIds:[17,22]}]);
+ h.setActive('profile-b');const other=await h.prefs.activate('profile-b');assert.deepEqual(clone(other.userPresets),[]);
+ h.setActive('profile-a');assert.deepEqual(clone((await h.prefs.activate('profile-a')).userPresets),[{name:'Релиз',userIds:[17,22]}]);
+ }finally{h.prefs.reset();}
+});

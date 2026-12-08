@@ -103,6 +103,13 @@ public class ProfilePolicyTest {
         assertEquals(map("5513", draft), UiStatePolicy.sanitize(map("descriptionDrafts", map("5513", draft))).get("descriptionDrafts"));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("descriptionDrafts", map("5513", map("text", "draft", "base", "invalid")))));
     }
+    @Test public void userPresetsStoreOnlyNamesAndActiveSelectionIds() {
+        Map<String,Object> preset=map("name","Релиз","userIds",list(17,22,17),"login","private@example.test");
+        assertEquals(list(map("name","Релиз","userIds",list(17L,22L))),UiStatePolicy.sanitize(map("userPresets",list(preset))).get("userPresets"));
+        assertThrows(IllegalArgumentException.class,()->UiStatePolicy.sanitize(map("userPresets",list(map("name","Мой отдел","userIds",list(10))))));
+        assertThrows(IllegalArgumentException.class,()->UiStatePolicy.sanitize(map("userPresets",list(map("name","Пустой","userIds",list())))));
+        assertThrows(IllegalArgumentException.class,()->UiStatePolicy.sanitize(map("userPresets",list(map("name","Релиз","userIds",list("17"))))));
+    }
     @Test public void appearanceIntensityAcceptsOnlyIntegerPercent() {
         for (int valid : new int[]{0, 1, 50, 100})
             assertEquals(map("intensity",valid), UiStatePolicy.sanitize(map("appearance",map("intensity",valid))).get("appearance"));
