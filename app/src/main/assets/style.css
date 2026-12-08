@@ -718,16 +718,36 @@ html { overscroll-behavior-y: contain; }
 .topbar-main { display:flex; align-items:center; gap:10px; min-width:0; }
 .topbar-main .grow { min-width:0; }
 .current-filter { font-size:12px; color:var(--muted); line-height:1.35; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.filter-toggle,.filter-handle { display:flex; justify-content:center; align-items:center; background:transparent; color:var(--muted); width:100%; min-height:30px; height:30px; padding:0; touch-action:pan-x; border-radius:5px; }
-.filter-toggle .icon-svg,.filter-handle .icon-svg { width:22px; height:22px; }
-.topbar:has(.filter-toggle:not([hidden])) { padding-bottom:1px; touch-action:pan-x; }
-.filter-panel { display:flex; flex-direction:column; gap:4px; min-width:0; padding:10px 12px 0; background:var(--surface2); border:1px solid var(--line); border-radius:var(--radius); }
-.filter-controls { display:flex; flex-direction:column; gap:10px; min-width:0; }
+/* One compact header row: title and current filter on the left, toggle on
+   the right. Keep a separate lower handle on the expanded filter panel. */
+.topbar.has-filters { min-height:0; padding-block:max(4px, env(safe-area-inset-top)) 4px; touch-action:pan-x; }
+.topbar.has-filters .topbar-main { gap:6px; }
+.topbar.has-filters h1 { font-size:16px; line-height:1.2; }
+.topbar.has-filters .top-account { font-size:10px; line-height:1.2; margin-bottom:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.topbar.has-filters .current-filter { font-size:11px; line-height:1.25; margin-top:1px; }
+.topbar.has-filters .brand-mark { width:30px; height:30px; margin:0; }
+.filter-toggle,.filter-handle { display:flex; justify-content:center; align-items:center; background:transparent; color:var(--muted); padding:0; touch-action:pan-x; border-radius:5px; }
+.filter-toggle { flex:0 0 44px; width:44px; height:44px; min-height:44px; }
+.filter-handle { width:100%; min-height:24px; height:24px; }
+.filter-toggle .icon-svg,.filter-handle .icon-svg { width:18px; height:18px; }
+.filter-panel { display:flex; flex-direction:column; gap:2px; min-width:0; padding:7px 8px 0; background:var(--surface2); border:1px solid var(--line); border-radius:var(--radius); }
+.filter-controls { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .filter-controls > * { min-width:0; max-width:100%; }
-.filter-controls .task-toolbar { grid-template-columns:minmax(0,1fr) auto; }
-.filter-controls .task-toolbar .task-presets { grid-column:auto; }
-.filter-controls .chips,.filter-controls .stage-tabs { flex-wrap:wrap; margin-inline:0; }
-.filter-controls .filter-chip,.filter-controls .stage-tab { white-space:normal; overflow-wrap:anywhere; }
+.filter-controls .task-toolbar { display:flex; flex-wrap:wrap; gap:5px; }
+.filter-controls .task-toolbar > .task-presets { flex:1 1 138px; min-width:0; }
+.filter-controls .chips,.filter-controls .stage-tabs,.filter-controls .segmented { flex-wrap:wrap; gap:4px; margin:0; padding:1px; overflow-x:visible; }
+.filter-controls .row { gap:5px 7px; }
+.filter-controls button,.filter-controls select,.filter-controls input:not([type=checkbox]):not([type=radio]) { min-height:34px; padding:5px 9px; font-size:12px; line-height:1.3; }
+.filter-controls .filter-chip,.filter-controls .stage-tab,.filter-controls .segment,.filter-controls .view-option { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.filter-controls .search-bar { gap:5px; padding:1px 3px 1px 8px; }
+.filter-controls .search-bar input { padding:5px 2px; }
+.filter-controls .search-bar .icon-svg { width:16px; height:16px; }
+.filter-controls > button { align-self:flex-start; }
+.filter-controls .card { padding:8px; gap:6px; }
+.filter-controls h2 { font-size:14px; line-height:1.25; }
+@media (pointer:coarse) {
+  .filter-controls button,.filter-controls select,.filter-controls input:not([type=checkbox]):not([type=radio]) { min-height:38px; }
+}
 .content > .row > .quick-access { flex:1 1 240px; }
 .pull-indicator { --pull-distance:0px; --pull-opacity:0; position:absolute; z-index:12; left:50%; top:100%; transform:translate(-50%,calc(var(--pull-distance) - 42px)); opacity:var(--pull-opacity); width:40px;height:40px;display:grid;place-items:center; color:var(--accent-ink); background:var(--surface);border:1px solid var(--line);border-radius:50%;box-shadow:0 3px 12px #00000024;pointer-events:none; }
 .pull-indicator .icon-svg { width:23px; height:23px; }
@@ -817,13 +837,17 @@ body, .appearance-preview, .appearance-wallpaper-sample {
   background-image:var(--background-effects, none);
   background-repeat:repeat;
 }
-.topbar, #app .bottom-nav, .card, .task-row, .task-card:not(.task-row-main),
-.project-card, .person-card, .notification-card, .menu-item, .method-card,
-.sheet:not(.image-sheet), .filter-panel, .timer-dock, #app .sidebar-dock-popover,
-.appearance-preview-header, .appearance-preview-nav, .appearance-preview-task {
-  background-image:var(--surface-effects, none);
-  background-repeat:repeat;
+/* One wallpaper on the page, not another tile on every element. Restrict
+   translucency to content cards; interactive controls and overlay sheets keep
+   their own opaque surfaces. Nested board rows must not compound the alpha. */
+.content .card, .content .task-row, .content .task-card:not(.task-row-main),
+.content .project-card, .content .person-card, .content .notification-card,
+.content .board-task, .appearance-preview-task {
+  background-color:var(--element-surface,var(--surface));
 }
+.content .board-task .task-row, .content .board-task .task-card,
+.content .task-row-main.task-card { background-color:transparent; }
+.content .filter-panel { background-color:var(--element-secondary,var(--surface2)); }
 .appearance-effects { gap:8px; }
 .appearance-effects .muted { font-size:12px; }
 
@@ -850,4 +874,35 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 .appearance-intensity input[type=range]:disabled { opacity:.45; }
 @media (min-width:700px) { .sheet-actions > .primary { flex:0 1 auto; min-width:150px; } }
 
-.appearance-preview-task { background-color:var(--surface); }
+.appearance-preview-task { background-color:var(--element-surface,var(--surface)); }
+
+/* Appearance reflows against the available sheet width, including desktop
+   windows, safe-area padding and vertical scrollbars. Never make a dialog wider
+   than its viewport. Keep both previews, stacking only in very tight space. */
+.sheet.appearance-editor { width:100%; min-width:0; max-width:640px; }
+.appearance-editor .sheet-scroll { width:100%; min-width:0; max-width:100%; padding-inline:3px; overflow-x:hidden; }
+.appearance-editor .sheet-scroll > .stack { container-type:inline-size; width:100%; }
+.appearance-editor .stack,.appearance-editor .field,.appearance-editor .row,
+.appearance-editor .appearance-preview,.appearance-editor .appearance-preview-grid,
+.appearance-editor .appearance-fields,.appearance-editor .appearance-color-row,
+.appearance-editor .appearance-palette,.appearance-editor .appearance-wallpaper-sample,
+.appearance-editor .appearance-preview-nav,.appearance-editor .appearance-sample-action { min-width:0; max-width:100%; }
+.appearance-editor input,.appearance-editor select { max-width:100%; }
+.appearance-editor .appearance-color-row { gap:5px; }
+.appearance-editor .appearance-color-row input[type=color] { flex:0 0 38px; width:38px; }
+.appearance-editor .appearance-color-row input[type=text] { flex:1 1 0; width:0; min-width:0; }
+.appearance-editor .appearance-intensity .row { gap:4px 8px; flex-wrap:wrap; }
+.appearance-editor .appearance-intensity .row > .label { flex:1 1 0; min-width:0; }
+.appearance-editor .appearance-intensity-value { flex:0 0 auto; }
+.appearance-editor .appearance-intensity .row > .muted { flex:1 1 0; min-width:0; overflow-wrap:anywhere; }
+.appearance-editor .appearance-intensity .row > .muted:last-child { text-align:right; }
+.appearance-editor .appearance-intensity input[type=range] { margin-inline:0; }
+.appearance-editor .appearance-gradient > span { flex:1 1 0; min-width:0; overflow-wrap:anywhere; }
+.appearance-editor .appearance-preview { padding:7px; gap:6px; }
+.appearance-editor .appearance-preview-nav .nav-btn { flex:1 1 0; min-width:0; max-width:100%; flex-direction:column; padding:3px 0; gap:2px; }
+.appearance-editor .appearance-preview-nav .nav-btn span,.appearance-editor .appearance-sample-action span { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.appearance-editor .appearance-preview .timer-dock-time { white-space:normal; overflow-wrap:anywhere; }
+.appearance-editor .appearance-wallpaper-sample { width:100%; flex:0 0 auto; }
+@media (max-width:380px) { .appearance-editor .appearance-fields { grid-template-columns:minmax(0,1fr); } }
+@container (max-width:360px) { .appearance-editor .appearance-fields { grid-template-columns:minmax(0,1fr); } }
+@container (max-width:245px) { .appearance-editor .appearance-preview-grid { grid-template-columns:minmax(0,1fr); } }

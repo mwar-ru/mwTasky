@@ -48,9 +48,17 @@ const wrap=data=>({status:200,text:JSON.stringify(data),ms:1,retryAfter:''});
 const transport=async request=>{switch(request.operation){case 'getMe':return wrap(me);case 'listTasks':return wrap({total:request.url.includes('done')?0:1,tasks:request.url.includes('done')?[]:[task],linked:{projects:[],stages:{}}});case 'getTask':return wrap({task,linked:{projects:[],stages:{},subtasks:[]}});case 'listUsers':return wrap({users:[me.user],groups:[{id:3,name:'CI Dept'}]});case 'listProjects':return wrap({projects:[],total:0});case 'listCustomFields':return wrap({custom_fields:[]});case 'getActiveTimer':return wrap({timer:null});case 'listNotifications':return wrap({events:[],linked:{}});case 'getTaskFeed':return wrap({events:[{id:'66f1c0a2b3e4d5f6a7b8c9d1',type:'resp_changed',owner_id:10,created_at:'2026-12-01 09:00:00'}]});case 'listComments':return wrap({comments:[{id:'66f1c0a2b3e4d5f6a7b8c9d2',owner_id:10,created_at:'2026-12-02 09:00:00',text:'Latest CI comment'}]});default:return wrap({});}};
 // The injected encryption adapter is test-only and cannot be selected in a packaged app.
 const key=crypto.randomBytes(32),safeStorage={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'gnome_libsecret',encryptString(text){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv),bytes=Buffer.concat([cipher.update(text),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),bytes]);},decryptString(bytes){const d=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));d.setAuthTag(bytes.subarray(12,28));return Buffer.concat([d.update(bytes.subarray(28)),d.final()]).toString();}};
+// An inactive, already configured connection from an older installed build.
+// A real startup must migrate its external JSON without opening its settings.
+const C=require('../desktop/profile-config.cjs'),{Vault}=require('../desktop/vault.cjs');
+const sharedDir=path.join(dir,'shared');fs.mkdirSync(sharedDir);
+const savedAppearance={mode:'dark',first:'#274c77',second:'#b56576',gradient:true,intensity:65,noise:true,noiseIntensity:43,pattern:'diamonds',patternElements:true};
+const oldProfile={id:'legacy-inactive',accountId:999,userId:987,keyId:'old-key',accountName:'Old Workspace',userName:'Old User',token:'fixture-legacy-key-token',lastUsedAt:0,uiState:{appearance:savedAppearance},feed:{},sharedConfig:{folder:sharedDir}};
+C.sync(oldProfile);const legacyFile=path.join(sharedDir,C.fileName(oldProfile));const legacyConfig=JSON.parse(fs.readFileSync(legacyFile,'utf8'));legacyConfig.schema=1;delete legacyConfig.settings.ui.appearance;delete oldProfile.sharedConfig.base.ui.appearance;fs.writeFileSync(legacyFile,JSON.stringify(legacyConfig));
+const seedVault=new Vault(path.join(dir,'connections.enc'),safeStorage);seedVault.transaction(()=>{seedVault.state.profiles=[oldProfile];});
 const runtime=require('../desktop/main.cjs').run({test:true,transport,safeStorage});
-const deadline=Date.now()+45000;
-(async()=>{const win=await runtime.ready;win.setSize(1380,900);if(process.platform==='linux')win.setPosition(20,20);win.show();console.log('Electron window loaded');const fileMenu=Menu.getApplicationMenu().items.find(item=>item.label==='Файл');assert.ok(fileMenu?.submenu,'File menu is missing');assert.deepEqual(fileMenu.submenu.items.map(item=>item.label),['Выход']);assert.equal(fileMenu.submenu.items[0].accelerator,'CmdOrCtrl+Q');console.log('File menu contains only Exit');const js=code=>win.webContents.executeJavaScript(code);async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
+const deadline=Date.now()+60000;
+(async()=>{const win=await runtime.ready;assert.deepEqual(JSON.parse(fs.readFileSync(legacyFile,'utf8')).settings.ui.appearance,savedAppearance,'Startup must export the saved theme for inactive connections');win.setSize(1380,900);if(process.platform==='linux')win.setPosition(20,20);win.show();console.log('Electron window loaded');const fileMenu=Menu.getApplicationMenu().items.find(item=>item.label==='Файл');assert.ok(fileMenu?.submenu,'File menu is missing');assert.deepEqual(fileMenu.submenu.items.map(item=>item.label),['Выход']);assert.equal(fileMenu.submenu.items[0].accelerator,'CmdOrCtrl+Q');console.log('File menu contains only Exit');const js=code=>win.webContents.executeJavaScript(code);async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
  await wait('!!document.querySelector(".login-wrap")');console.log('Login screen visible');assert.equal(await js('typeof require'), 'undefined');assert.equal(await js('typeof window.process'), 'undefined');assert.equal(await js('typeof window.TaskyDesktop.request'),'function');
  // The UI's actual login form must go through the preload/main bridge.
  await js(`(()=>{const i=document.querySelector('input[type="password"]');if(!i)throw Error('missing token field');i.value='fixture-desktop-token';i.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('[data-profile-action=login]');if(!b)throw Error('missing login button');b.click();})()`);
@@ -96,6 +104,20 @@ const deadline=Date.now()+45000;
     }
  }
  await narrowWidths('Task list');
+ assert.ok(await js(`(()=>{const h=document.querySelector('.topbar.has-filters'),t=h?.querySelector('.filter-toggle');return !!t&&t.parentElement.classList.contains('topbar-main')&&h.getBoundingClientRect().height<=72;})()`),'Filter header is not compact');
+ const navigate=label=>js(`(()=>{const b=[...document.querySelectorAll('.bottom-nav .nav-btn')].find(el=>el.textContent.trim()===${JSON.stringify(label)});if(!b)throw Error('Missing navigation button');b.click();})()`);
+ await navigate('Ещё');
+ await wait(`!![...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))`);
+ await js(`([...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))).click()`);
+ await wait('!!document.querySelector(".appearance-editor .appearance-preview-grid")');
+ for(const width of [320,400,580,980,1380]){
+    win.setContentSize(width,760);await delay(200);
+    const overflow=await js(`([...document.querySelectorAll('.appearance-editor, .appearance-editor .sheet-scroll, .appearance-editor .appearance-preview, .appearance-editor .appearance-preview-nav, .appearance-editor .appearance-color-row, .appearance-editor .field')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>({class:el.className,client:el.clientWidth,scroll:el.scrollWidth})))`);
+    assert.deepEqual(overflow,[],'Appearance horizontal overflow at '+width);
+    assert.ok(await js(`(()=>{const r=document.querySelector('.appearance-editor .sheet-actions .primary').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1;})()`),'Save action is outside the viewport');
+ }
+ await js(`document.querySelector('.appearance-editor .sheet-actions .quiet').click()`);
+ await wait('!document.querySelector(".appearance-editor")');await navigate('Задачи');await wait('!!document.querySelector(".task-row-main")');
  await js('document.querySelector(".task-row-main").click()');await wait('!!document.querySelector(".task-detail-grid")');await wait('!!document.querySelector(".desktop-companion [data-desktop-task-id]")');assert.equal(await js('window.innerWidth<1100||document.querySelector(".desktop-companion").getBoundingClientRect().width>0'),true);
  await narrowWidths('Task details');
  win.setContentSize(1380,840);await delay(400);

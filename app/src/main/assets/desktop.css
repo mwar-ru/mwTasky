@@ -99,10 +99,9 @@
 .tasky-desktop .appearance-preview-nav .nav-btn { flex:1; flex-direction:column; justify-content:center; min-height:36px; font-size:10px; padding:4px 1px; gap:2px; }
 .tasky-desktop .appearance-preview-nav .nav-btn .icon-svg { width:16px; height:16px; }
 
-/* Desktop uses a later stylesheet and background shorthands for these surfaces. */
-.tasky-desktop #app .bottom-nav, .tasky-desktop .desktop-companion {
-  background-image:var(--surface-effects, none);
-  background-repeat:repeat;
-}
 
 .tasky-desktop .sheet.action-sheet { padding-bottom:0; }
+
+/* Match the compact mobile header; the desktop base stylesheet is loaded last. */
+.tasky-desktop .topbar.has-filters { min-height:0; padding-block:4px; gap:0; }
+.tasky-desktop .appearance-editor .appearance-preview-nav .nav-btn { flex:1 1 0; min-width:0; padding:3px 0; }

@@ -95,8 +95,38 @@ test('external profile config merges settings only and leaves device data and ke
  const b={...structuredClone(a),uiState:{},feed:{settings:{enabled:false},pending:[]},sharedConfig:{folder:dir}};assert.equal(C.sync(b).changed,true);assert.equal(b.uiState.recentDoneHours,36);assert.equal(b.feed.settings.enabled,true);
  a.uiState.autoImagePreviews=false;C.sync(a);b.feed.settings.seconds=120;C.sync(b);C.sync(a);assert.equal(a.feed.settings.seconds,120);assert.equal(b.uiState.autoImagePreviews,false);assert.equal(a.uiState.drafts['99'].text,'private draft');assert.equal(a.feed.pending[0].id,'secret event');
  const changed=C.mergeUI(a.uiState,{recentDoneHours:36},{recentDoneHours:72});assert.equal(changed.recentDoneHours,72);assert.equal(changed.autoImagePreviews,false);
- const appearance={mode:'dark',first:'#9d174d',second:'#84cc16',gradient:true,intensity:73,noise:true,noiseIntensity:80,pattern:'grid',patternElements:true};a.uiState=C.mergeUI(a.uiState,a.uiState,{...a.uiState,appearance});assert.deepEqual(a.uiState.appearance,appearance);C.sync(a);C.sync(b);assert.equal(b.uiState.appearance.mode,'system');assert.deepEqual(a.uiState.appearance,appearance);assert.ok(!fs.readFileSync(file,'utf8').includes('#9d174d'));
+ const appearance={mode:'dark',first:'#9d174d',second:'#84cc16',gradient:true,intensity:73,noise:true,noiseIntensity:80,pattern:'grid',patternElements:true};a.uiState=C.mergeUI(a.uiState,a.uiState,{...a.uiState,appearance});assert.deepEqual(a.uiState.appearance,appearance);C.sync(a);C.sync(b);assert.deepEqual(b.uiState.appearance,appearance);assert.deepEqual(a.uiState.appearance,appearance);assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).settings.ui.appearance,appearance);
  fs.writeFileSync(file,'bad');assert.throws(()=>C.sync(a));assert.equal(fs.readFileSync(file,'utf8'),'bad');
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('legacy shared config receives the already saved appearance before reading it back',()=>{
+ const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-shared-migration-'));try{
+ const appearance={mode:'dark',first:'#173c75',second:'#bf5c91',gradient:true,intensity:67,noise:true,noiseIntensity:43,pattern:'illustrations',patternElements:true};
+ const a={accountId:7,userId:18,keyId:'migration-fixture',accountName:'Workspace',userName:'User',token:'migration-secret-long-token',uiState:{recentDoneHours:36,appearance,drafts:{99:{text:'private draft'}}},feed:{settings:{enabled:true,seconds:60}},sharedConfig:{folder:dir}};
+ // Simulate the precise old schema and old saved merge base. The previous
+ // release exported all other UI settings but never exported appearance.
+ C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));
+ legacy.schema=1;delete legacy.settings.ui.appearance;delete a.sharedConfig.base.ui.appearance;
+ legacy.settings.ui.recentDoneHours=48;fs.writeFileSync(file,JSON.stringify(legacy));
+ // A previously linked PC with an unsynchronized local theme and a stale
+ // legacy base. Even changed legacy sections must not overwrite the file on
+ // the first migration sync. Its unsynchronized private drafts stay local.
+ const late={...structuredClone(a),uiState:{recentDoneHours:99,appearance:{...appearance,first:'#ff0000',pattern:'dots'},drafts:{77:{text:'other draft'}}},feed:{settings:{enabled:false,seconds:120}}};
+ a.uiState.recentDoneHours=72; // local legacy edit: existing remote section wins
+
+ C.sync(a);const migrated=JSON.parse(fs.readFileSync(file,'utf8'));
+ assert.equal(migrated.schema,2);assert.deepEqual(migrated.settings.ui.appearance,appearance);assert.deepEqual(a.uiState.appearance,appearance);assert.equal(a.uiState.recentDoneHours,48);assert.equal(a.uiState.drafts['99'].text,'private draft');
+ assert.deepEqual(a.sharedConfig.base.ui.appearance,appearance);const bytes=fs.readFileSync(file,'utf8');C.sync(a);assert.equal(fs.readFileSync(file,'utf8'),bytes);
+ C.sync(late);assert.deepEqual(late.uiState.appearance,appearance);assert.equal(late.uiState.recentDoneHours,48);assert.equal(late.feed.settings.enabled,true);assert.equal(late.uiState.drafts['77'].text,'other draft');assert.equal(fs.readFileSync(file,'utf8'),bytes);
+ // The later device can now make real changes and both devices converge.
+ late.uiState.appearance={...appearance,second:'#223344'};C.sync(late);C.sync(a);assert.equal(a.uiState.appearance.second,'#223344');
+ // Changes must be exported on the very next save, and imported on another PC.
+ a.uiState.appearance={...appearance,noiseIntensity:0,noise:false,patternElements:false};C.sync(a);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).settings.ui.appearance,a.uiState.appearance);
+ const b={...structuredClone(a),uiState:{},sharedConfig:{folder:dir}};C.sync(b);assert.deepEqual(b.uiState.appearance,a.uiState.appearance);
+ // Stale renderers saving a different section cannot undo a remote palette.
+ const readBase=structuredClone(b.uiState);a.uiState.appearance={...appearance,first:'#123abc'};C.sync(a);C.sync(b);
+ b.uiState=C.mergeUI(b.uiState,readBase,{...readBase,recentDoneHours:60});C.sync(b);assert.equal(b.uiState.appearance.first,'#123abc');assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).settings.ui.recentDoneHours,60);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('Windows installer receives silent upgrade and restart arguments',async()=>{

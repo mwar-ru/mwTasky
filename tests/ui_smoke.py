@@ -611,15 +611,14 @@ with sync_playwright() as pw:
     gradient=page.get_by_label('Использовать градиенты',exact=True)
     intensity=page.get_by_label('Интенсивность акцентных цветов',exact=True)
     expect(intensity).to_have_value('0')
-    noise=page.get_by_label('Эффект шума',exact=True)
     pattern=page.get_by_label('Узор фона',exact=True)
     noise_strength=page.get_by_label('Интенсивность шума',exact=True)
-    pattern_elements=page.get_by_label('Узор на фонах элементов',exact=True)
-    expect(noise_strength).to_have_value('35')
-    expect(noise_strength).to_be_disabled()
+    pattern_elements=page.get_by_label('Прозрачные фоны элементов',exact=True)
+    expect(noise_strength).to_have_value('0')
+    expect(noise_strength).to_be_enabled()
     expect(pattern_elements).not_to_be_checked()
-    expect(pattern_elements).to_be_disabled()
-    expect(noise).not_to_be_checked()
+    expect(pattern_elements).to_be_enabled()
+    expect(page.get_by_label('Эффект шума',exact=True)).to_have_count(0)
     expect(pattern).to_have_value('none')
     # The same action buttons remain visible at either end of a long form.
     footer=page.locator('.sheet-actions')
@@ -635,6 +634,17 @@ with sync_playwright() as pw:
     dark_sample=page.locator('.appearance-preview[data-theme="dark"]')
     expect(light_sample).to_be_visible()
     expect(dark_sample).to_be_visible()
+    def assert_appearance_widths(label):
+        previous=page.viewport_size
+        for width in [280,320,393,600,1000]:
+            page.set_viewport_size({'width':width,'height':852})
+            assert_no_horizontal_overflow()
+            overflowing=page.evaluate('''() => [...document.querySelectorAll('.appearance-editor, .appearance-editor .sheet-scroll, .appearance-editor .stack, .appearance-editor .field, .appearance-editor .row, .appearance-editor .appearance-preview, .appearance-editor .appearance-preview-nav, .appearance-editor .appearance-preview-grid, .appearance-editor .appearance-color-row')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>({class:el.className,client:el.clientWidth,scroll:el.scrollWidth}))''')
+            assert not overflowing,(label,width,overflowing)
+            assert footer.get_by_role('button',name='Сохранить',exact=True).evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.left>=0&&r.bottom<=innerHeight+1&&r.right<=innerWidth+1}')
+            assert light_sample.count()==dark_sample.count()==1
+        page.set_viewport_size(previous)
+    assert_appearance_widths('default')
     contrast_test='''() => {
       const lum=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
       const ratio=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
@@ -686,7 +696,7 @@ with sync_playwright() as pw:
     # Real backgrounds and the two previews use the same static image layers.
     background_images="() => [document.body,...document.querySelectorAll('.appearance-preview')].map(el=>getComputedStyle(el).backgroundImage)"
     assert page.evaluate(background_images)==['none']*3
-    noise.check()
+    noise_strength.fill('35')
     grain=page.evaluate(background_images)
     assert all(v.count('data:image/svg+xml')==1 for v in grain)
     expect(noise_strength).to_be_enabled()
@@ -702,9 +712,17 @@ with sync_playwright() as pw:
         assert page.evaluate(contrast_test)
     pattern_only=page.evaluate(background_images)
     element_images="() => [...document.querySelectorAll('.appearance-preview-task')].map(el=>getComputedStyle(el).backgroundImage)"
-    assert all(v.count('data:image/svg+xml')==1 for v in page.evaluate(element_images))
+    element_fills="() => [...document.querySelectorAll('.appearance-preview-task')].map(el=>getComputedStyle(el).backgroundColor)"
+    opaque=page.evaluate(element_fills)
+    assert all(v.startswith('rgb(') for v in opaque)
+    assert page.evaluate(element_images)==['none']*2
     pattern_elements.check()
-    assert all(v.count('data:image/svg+xml')==2 for v in page.evaluate(element_images))
+    assert page.evaluate(element_images)==['none']*2
+    assert all(v.startswith('rgba(') and v.endswith(', 0.72)') for v in page.evaluate(element_fills))
+    assert page.locator('.appearance-editor').evaluate("el=>getComputedStyle(el).backgroundImage==='none'&&getComputedStyle(el).backgroundColor.startsWith('rgb(')")
+    pattern_elements.uncheck()
+    assert page.evaluate(element_fills)==opaque
+    pattern_elements.check()
     assert page.evaluate(background_images)==pattern_only
     assert page.evaluate(contrast_test)
     # The illustrated option is real artwork, not just a simple repeating mark.
@@ -716,14 +734,15 @@ with sync_playwright() as pw:
         assert '<linearGradient' in decoded
     for sample in [light_sample,dark_sample]:
         expect(sample.locator('.appearance-wallpaper-sample')).to_be_visible()
+    assert_appearance_widths('illustrations and noise')
     snapshot('appearance-illustrations')
-    noise.uncheck()
+    noise_strength.fill('0')
     assert all(v.count('data:image/svg+xml')==1 for v in page.evaluate(background_images))
     gradient.uncheck()
     flat=page.evaluate(background_images)
     gradient.check()
     assert all(a!=b for a,b in zip(flat,page.evaluate(background_images)))
-    noise.check()
+    noise_strength.fill('80')
     assert page.evaluate(background_images)==pattern_only
     tint_percent(100)
     assert page.evaluate(contrast_test)
@@ -745,12 +764,11 @@ with sync_playwright() as pw:
     expect(second).to_have_value('#84cc16')
     expect(gradient).to_be_checked()
     expect(intensity).to_have_value('75')
-    expect(noise).to_be_checked()
     expect(noise_strength).to_have_value('80')
     expect(pattern_elements).to_be_checked()
     expect(pattern).to_have_value('illustrations')
     button('Вернуть стандартное оформление').click()
-    expect(noise).not_to_be_checked()
+    expect(noise_strength).to_have_value('0')
     expect(pattern).to_have_value('none')
     expect(intensity).to_have_value('0')
     button('Отмена').click()
@@ -760,7 +778,7 @@ with sync_playwright() as pw:
     button('Вернуть стандартное оформление').click()
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False,'intensity':0,'noise':False,'noiseIntensity':35,'pattern':'none','patternElements':False}
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False,'intensity':0,'noise':False,'noiseIntensity':0,'pattern':'none','patternElements':False}
 
     # Device-global updater preferences are independent from the appearance/profile.
     nav('Ещё')
