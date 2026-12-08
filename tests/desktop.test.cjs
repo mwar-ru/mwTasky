@@ -90,13 +90,21 @@ test('notification validation fallback preserves cursor and returns task title',
 });
 test('external profile config merges settings only and leaves device data and key local',()=>{
  const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-shared-'));try{
- const token='fixture-secret-long-1234567890',a={accountId:7,userId:8,keyId:'key-9',accountName:'Workspace',userName:'User',token,uiState:{recentDoneHours:36,drafts:{99:{text:'private draft'}}},feed:{settings:{enabled:true,seconds:60},pending:[{id:'secret event'}]},extras:{collapsed:{hidden:true}},sharedConfig:{folder:dir}};
- C.sync(a);const file=path.join(dir,C.fileName(a)),raw=fs.readFileSync(file,'utf8');assert.ok(!raw.includes(token)&&!raw.includes('private draft')&&!raw.includes('secret event'));assert.ok(raw.includes('fixt'));
+ const token='tasky_ab12cd_fixture_secret_1234567890',a={accountId:7,userId:8,keyId:'key-9',accountName:'Workspace',userName:'User',token,uiState:{recentDoneHours:36,drafts:{99:{text:'private draft'}}},feed:{settings:{enabled:true,seconds:60},pending:[{id:'secret event'}]},extras:{collapsed:{hidden:true}},sharedConfig:{folder:dir}};
+ C.sync(a);const file=path.join(dir,C.fileName(a)),raw=fs.readFileSync(file,'utf8');assert.ok(!raw.includes(token)&&!raw.includes('private draft')&&!raw.includes('secret event'));assert.equal(JSON.parse(raw).profile.keyPrefix,'ab12cd…');
  const b={...structuredClone(a),uiState:{},feed:{settings:{enabled:false},pending:[]},sharedConfig:{folder:dir}};assert.equal(C.sync(b).changed,true);assert.equal(b.uiState.recentDoneHours,36);assert.equal(b.feed.settings.enabled,true);
  a.uiState.autoImagePreviews=false;C.sync(a);b.feed.settings.seconds=120;C.sync(b);C.sync(a);assert.equal(a.feed.settings.seconds,120);assert.equal(b.uiState.autoImagePreviews,false);assert.equal(a.uiState.drafts['99'].text,'private draft');assert.equal(a.feed.pending[0].id,'secret event');
  const changed=C.mergeUI(a.uiState,{recentDoneHours:36},{recentDoneHours:72});assert.equal(changed.recentDoneHours,72);assert.equal(changed.autoImagePreviews,false);
  const appearance={mode:'dark',first:'#9d174d',second:'#84cc16',gradient:true,intensity:73,noise:true,noiseIntensity:80,pattern:'grid',patternElements:true};a.uiState=C.mergeUI(a.uiState,a.uiState,{...a.uiState,appearance});assert.deepEqual(a.uiState.appearance,appearance);C.sync(a);C.sync(b);assert.deepEqual(b.uiState.appearance,appearance);assert.deepEqual(a.uiState.appearance,appearance);assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).settings.ui.appearance,appearance);
  fs.writeFileSync(file,'bad');assert.throws(()=>C.sync(a));assert.equal(fs.readFileSync(file,'utf8'),'bad');
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('shared config key hint migrates without changing identity or settings',()=>{
+ const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-key-hint-'));try{
+ const p={accountId:7,userId:18,keyId:'hint-fixture',accountName:'Workspace',userName:'User',token:'tasky_x7y8z9_more_fixture_secret',uiState:{recentDoneHours:36},feed:{},sharedConfig:{folder:dir}};
+ C.sync(p);const file=path.join(dir,C.fileName(p)),old=JSON.parse(fs.readFileSync(file,'utf8'));old.profile.keyPrefix='task…';fs.writeFileSync(file,JSON.stringify(old));
+ assert.equal(C.sync(p).changed,false);const next=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(next.profile.keyPrefix,'x7y8z9…');assert.deepEqual(next.identity,old.identity);assert.deepEqual(next.settings,old.settings);assert.equal(C.fileName(p),path.basename(file));assert.ok(!fs.readFileSync(file,'utf8').includes(p.token));
+ const short={...p,keyId:'short-key',token:'tasky_x7',sharedConfig:{folder:dir}};C.sync(short);assert.equal(JSON.parse(fs.readFileSync(path.join(dir,C.fileName(short)),'utf8')).profile.keyPrefix,'(hidden)');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('legacy shared config receives the already saved appearance before reading it back',()=>{

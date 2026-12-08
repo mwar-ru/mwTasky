@@ -21,8 +21,10 @@ function normalize(raw,allowLegacy=false){
  const ui=cleanUI({...raw.ui,drafts:{},recentTaskIds:[]});
  return {ui:Object.fromEntries((hasAppearance?KEYS:LEGACY_KEYS).map(k=>[k,ui[k]])),notifications:P.settings(raw.notifications)};
 }
-function read(file,p){const st=fs.lstatSync(file);if(!st.isFile()||st.size>1024*1024)throw Error('Invalid profile config file');const bytes=fs.readFileSync(file);const obj=JSON.parse(bytes.toString('utf8'));const id=identity(p);if(![1,SCHEMA].includes(obj.schema)||!Object.keys(id).every(k=>obj.identity?.[k]===id[k]))throw Error('Invalid profile config identity');return {schema:obj.schema,value:normalize(obj.settings,obj.schema===1),hash:hash(bytes)};}
-function write(file,p,value,expected){const data={schema:SCHEMA,identity:identity(p),profile:{workspace:P.clip(p.accountName,200),user:P.clip(p.userName,200),keyPrefix:p.token?.length>=16?p.token.slice(0,4)+'…':'(hidden)'},settings:normalize(value)};const text=JSON.stringify(data,null,2)+'\n';if(p.token&&p.token.length>=8&&text.includes(p.token))throw Error('Profile config contains API key');const temp=file+'.'+crypto.randomUUID()+'.tmp';try{fs.writeFileSync(temp,text,{flag:'wx',mode:0o600});let actual=null;try{actual=read(file,p).hash;}catch(e){if(e.code!=='ENOENT')throw e;}if(actual!==expected)throw Error('Profile config changed; retry sync');fs.renameSync(temp,file);}finally{try{fs.unlinkSync(temp);}catch{}}}
+// A short, non-authenticating hint only; never use it for identity or expose a short token.
+function keyPrefix(p){const token=p.token;return typeof token==='string'&&token.startsWith('tasky_')&&token.length>=16?token.slice(6,12)+'…':'(hidden)';}
+function read(file,p){const st=fs.lstatSync(file);if(!st.isFile()||st.size>1024*1024)throw Error('Invalid profile config file');const bytes=fs.readFileSync(file);const obj=JSON.parse(bytes.toString('utf8'));const id=identity(p);if(![1,SCHEMA].includes(obj.schema)||!Object.keys(id).every(k=>obj.identity?.[k]===id[k]))throw Error('Invalid profile config identity');return {schema:obj.schema,value:normalize(obj.settings,obj.schema===1),hash:hash(bytes),keyPrefix:obj.profile?.keyPrefix};}
+function write(file,p,value,expected){const data={schema:SCHEMA,identity:identity(p),profile:{workspace:P.clip(p.accountName,200),user:P.clip(p.userName,200),keyPrefix:keyPrefix(p)},settings:normalize(value)};const text=JSON.stringify(data,null,2)+'\n';if(p.token&&p.token.length>=8&&text.includes(p.token))throw Error('Profile config contains API key');const temp=file+'.'+crypto.randomUUID()+'.tmp';try{fs.writeFileSync(temp,text,{flag:'wx',mode:0o600});let actual=null;try{actual=read(file,p).hash;}catch(e){if(e.code!=='ENOENT')throw e;}if(actual!==expected)throw Error('Profile config changed; retry sync');fs.renameSync(temp,file);}finally{try{fs.unlinkSync(temp);}catch{}}}
 function apply(p,value){const ui=cleanUI(p.uiState);for(const k of KEYS)ui[k]=value.ui[k];p.uiState=ui;const f=p.feed||={},before=P.settings(f.settings);if(!same(before,value.notifications)){f.settings=value.notifications;f.configVersion=(f.configVersion||0)+1;if(!before.enabled&&value.notifications.enabled){f.baseline=false;f.watermark='';f.atWatermark=[];}}}
 // Section-level merge: local changed sections win, untouched sections are imported.
 // A missing previously synced file is not recreated silently.
@@ -41,7 +43,7 @@ function sync(p){const cfg=p.sharedConfig;if(!cfg?.folder)return {changed:false,
    }
    if(!firstSync&&!same(local.notifications,cfg.base.notifications))next.notifications=local.notifications;
  }
- if(!remote||remote.schema!==SCHEMA||!same(remote.value,next))write(file,p,next,remote?.hash||null);
+ if(!remote||remote.schema!==SCHEMA||remote.keyPrefix!==keyPrefix(p)||!same(remote.value,next))write(file,p,next,remote?.hash||null);
  const changed=!same(local,next);if(changed)apply(p,next);cfg.base=structuredClone(next);cfg.error='';return {changed,enabled:true};
 }
 function status(p){const c=p.sharedConfig;return {enabled:!!c?.folder,folder:c?.folder||'',file:c?.folder?fileName(p):'',error:c?.error||''};}

@@ -53,13 +53,25 @@ const key=crypto.randomBytes(32),safeStorage={isEncryptionAvailable:()=>true,get
 const C=require('../desktop/profile-config.cjs'),{Vault}=require('../desktop/vault.cjs');
 const sharedDir=path.join(dir,'shared');fs.mkdirSync(sharedDir);
 const savedAppearance={mode:'dark',first:'#274c77',second:'#b56576',gradient:true,intensity:65,noise:true,noiseIntensity:43,pattern:'diamonds',patternElements:true};
-const oldProfile={id:'legacy-inactive',accountId:999,userId:987,keyId:'old-key',accountName:'Old Workspace',userName:'Old User',token:'fixture-legacy-key-token',lastUsedAt:0,uiState:{appearance:savedAppearance},feed:{},sharedConfig:{folder:sharedDir}};
-C.sync(oldProfile);const legacyFile=path.join(sharedDir,C.fileName(oldProfile));const legacyConfig=JSON.parse(fs.readFileSync(legacyFile,'utf8'));legacyConfig.schema=1;delete legacyConfig.settings.ui.appearance;delete oldProfile.sharedConfig.base.ui.appearance;fs.writeFileSync(legacyFile,JSON.stringify(legacyConfig));
+const oldProfile={id:'legacy-inactive',accountId:999,userId:987,keyId:'old-key',accountName:'Old Workspace',userName:'Old User',token:'tasky_abc123_legacy_fixture_secret',lastUsedAt:0,uiState:{appearance:savedAppearance},feed:{},sharedConfig:{folder:sharedDir}};
+C.sync(oldProfile);const legacyFile=path.join(sharedDir,C.fileName(oldProfile));const legacyConfig=JSON.parse(fs.readFileSync(legacyFile,'utf8'));legacyConfig.schema=1;legacyConfig.profile.keyPrefix='task…';delete legacyConfig.settings.ui.appearance;delete oldProfile.sharedConfig.base.ui.appearance;fs.writeFileSync(legacyFile,JSON.stringify(legacyConfig));
 const seedVault=new Vault(path.join(dir,'connections.enc'),safeStorage);seedVault.transaction(()=>{seedVault.state.profiles=[oldProfile];});
 const runtime=require('../desktop/main.cjs').run({test:true,transport,safeStorage});
 const deadline=Date.now()+60000;
-(async()=>{const win=await runtime.ready;assert.deepEqual(JSON.parse(fs.readFileSync(legacyFile,'utf8')).settings.ui.appearance,savedAppearance,'Startup must export the saved theme for inactive connections');win.setSize(1380,900);if(process.platform==='linux')win.setPosition(20,20);win.show();console.log('Electron window loaded');const fileMenu=Menu.getApplicationMenu().items.find(item=>item.label==='Файл');assert.ok(fileMenu?.submenu,'File menu is missing');assert.deepEqual(fileMenu.submenu.items.map(item=>item.label),['Выход']);assert.equal(fileMenu.submenu.items[0].accelerator,'CmdOrCtrl+Q');console.log('File menu contains only Exit');const js=async code=>{try{return await win.webContents.executeJavaScript(code);}catch(error){throw new Error(`Renderer script failed: ${code}`,{cause:error});}};async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
+(async()=>{const win=await runtime.ready;assert.deepEqual(JSON.parse(fs.readFileSync(legacyFile,'utf8')).settings.ui.appearance,savedAppearance,'Startup must export the saved theme for inactive connections');assert.equal(JSON.parse(fs.readFileSync(legacyFile,'utf8')).profile.keyPrefix,'abc123…');win.setSize(1380,900);if(process.platform==='linux')win.setPosition(20,20);win.show();console.log('Electron window loaded');const fileMenu=Menu.getApplicationMenu().items.find(item=>item.label==='Файл');assert.ok(fileMenu?.submenu,'File menu is missing');assert.deepEqual(fileMenu.submenu.items.map(item=>item.label),['Выход']);assert.equal(fileMenu.submenu.items[0].accelerator,'CmdOrCtrl+Q');console.log('File menu contains only Exit');const js=async code=>{try{return await win.webContents.executeJavaScript(code);}catch(error){throw new Error(`Renderer script failed: ${code}`,{cause:error});}};async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
  await wait('!!document.querySelector(".login-wrap")');console.log('Login screen visible');assert.equal(await js('typeof require'), 'undefined');assert.equal(await js('typeof window.process'), 'undefined');assert.equal(await js('typeof window.TaskyDesktop.request'),'function');
+ // Renderer chrome is opaque and retains the native application menu for shortcuts.
+ await wait('document.documentElement.classList.contains("desktop-chrome") && !!document.querySelector(".desktop-menubar")');
+ await wait('!!document.querySelector(".desktop-menubar .desktop-menu-trigger")');
+ assert.deepEqual(await js('[...document.querySelectorAll(".desktop-menu-trigger")].map(n=>n.textContent)'),['Файл','Правка','Вид']);
+ await js('document.querySelector(".desktop-menu-trigger").click()');
+ await wait('!document.querySelector(".desktop-menu-popup").hidden');
+ assert.equal(await js('document.querySelector(".desktop-menu-entry").textContent.includes("Выход")'),true);
+ assert.equal(await js('getComputedStyle(document.querySelector(".desktop-menu-popup")).backgroundImage'),'none');
+ await js('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
+ await wait('document.querySelector(".desktop-menu-popup").hidden');
+ assert.equal((await js('window.TaskyDesktop.request("desktopMenuAction",{action:"unknown"})')).ok,false);
+ console.log('Themed desktop menu passed');
  // The UI's actual login form must go through the preload/main bridge.
  await js(`(()=>{const i=document.querySelector('input[type="password"]');if(!i)throw Error('missing token field');i.value='fixture-desktop-token';i.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('[data-profile-action=login]');if(!b)throw Error('missing login button');b.click();})()`);
  await wait('!!document.querySelector(".desktop-session .task-row")');console.log('Login and task list loaded');await wait('document.querySelector(".task-row .task-last-activity")?.textContent.includes("Latest CI comment")');assert.match(await js('document.querySelector(".task-row .task-last-activity").textContent'),/CI User/);assert.equal(await js('document.documentElement.classList.contains("tasky-desktop")'),true);assert.equal(await js('document.querySelector(".bottom-nav").getBoundingClientRect().left'),0);
@@ -118,6 +130,8 @@ const deadline=Date.now()+60000;
  console.log('Compact filter header passed; opening desktop settings');
  await navigate('Настройки');
  await wait(`!![...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))`);
+ const menuSurface=await js(`(()=>{const n=document.querySelector('.content .menu-item');if(!n)return null;const root=document.documentElement,old=root.style.getPropertyValue('--element-surface');root.style.setProperty('--element-surface','rgba(23,45,67,.72)');const style=getComputedStyle(n),color=style.backgroundColor,image=style.backgroundImage;root.style.setProperty('--element-surface',old);return {color,image};})()`);
+ assert.ok(menuSurface&&/rgba\(23, 45, 67, 0\.72\)/.test(menuSurface.color)&&menuSurface.image==='none','Settings menu must reveal the continuous background');
  await js(`([...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))).click()`);
  await wait('!!document.querySelector(".appearance-editor .appearance-preview-grid")');
  console.log('Appearance editor opened');

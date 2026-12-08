@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,Tray,Menu,Notification,dialog,clipboard,shell,safeStorage,ipcMain,protocol,session,nativeImage,powerMonitor}=require('electron');
+const {app,BrowserWindow,Tray,Menu,Notification,dialog,clipboard,shell,safeStorage,ipcMain,protocol,session,nativeImage,powerMonitor,nativeTheme}=require('electron');
 const fs=require('node:fs');
 const fsp=require('node:fs/promises');
 const path=require('node:path');
@@ -15,7 +15,7 @@ const T=require('./timer-notice.cjs');
 const {iconPng}=require('./icon.cjs');
 const A=N.API, HOME='tasky://app/index.html';
 const ASSETS=path.join(__dirname,'../app/src/main/assets');
-const FILES=new Set(['index.html','style.css','desktop.css','spec.js','project-icons.js','api.js','avatars.js','reports.js','ui-state.js','app.js']);
+const FILES=new Set(['index.html','style.css','desktop.css','spec.js','project-icons.js','api.js','avatars.js','reports.js','ui-state.js','app.js','desktop-menu.js']);
 const SCOPED=new Set(['send','avatar','timerHistory','uiState','pick','importFile','clipboardFiles','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig']);
 const PROTOCOL='mwtaskyandroid';
 function parseIncoming(args){for(const arg of args||[]){try{if(arg.startsWith(PROTOCOL+':')){const u=new URL(arg);if(u.host==='task'&&u.searchParams.get('url')){const link=P.taskLink(u.searchParams.get('url'));if(link)return link;}}const link=P.taskLink(arg);if(link)return link;}catch{}}return null;}
@@ -203,6 +203,30 @@ function run(options={}){
     }
     async function dispatch(command,p={}){if(!p||typeof p!=='object'||Array.isArray(p)||Buffer.byteLength(JSON.stringify(p))>2*1024*1024)throw Error('Invalid bridge request');const profile=SCOPED.has(command)?scoped(p,command):vault.active(),id=profile?.id,epoch=generation;
         switch(command){
+        case 'desktopMenuPalette':{
+            if(!['light','dark','system'].includes(p.mode)||!['light','dark'].every(k=>p[k]&&['background','foreground'].every(c=>typeof p[k][c]==='string'&&/^#[0-9a-f]{6}$/i.test(p[k][c]))))throw Error('Invalid menu palette');
+            if(nativeTheme.themeSource!==p.mode)nativeTheme.themeSource=p.mode;
+            if(process.platform==='win32'&&typeof Menu.setHighlightColors==='function'){
+                try{Menu.setHighlightColors({light:{background:p.light.background,foreground:p.light.foreground},dark:{background:p.dark.background,foreground:p.dark.foreground}});}catch{/* OS-managed menu stays available */}
+            }
+            return {saved:true};}
+        case 'desktopMenuReady':{
+            // Preserve the application menu and its native accelerators; hide
+            // only the native bar once the renderer's own menu is available.
+            if(!win||win.isDestroyed())throw Error('Window unavailable');
+            win.setAutoHideMenuBar(false);win.setMenuBarVisibility(false);return {ready:true};}
+        case 'desktopMenuAction':{
+            if(!win||win.isDestroyed())throw Error('Window unavailable');const wc=win.webContents;
+            switch(p.action){
+                case 'quit':void requestQuit();break;
+                case 'undo':wc.undo();break;case 'redo':wc.redo();break;
+                case 'cut':wc.cut();break;case 'copy':wc.copy();break;case 'paste':wc.paste();break;case 'selectAll':wc.selectAll();break;
+                case 'resetZoom':wc.setZoomFactor(1);break;
+                case 'zoomIn':wc.setZoomLevel(Math.min(5,wc.getZoomLevel()+1));break;
+                case 'zoomOut':wc.setZoomLevel(Math.max(-4,wc.getZoomLevel()-1));break;
+                case 'togglefullscreen':win.setFullScreen(!win.isFullScreen());break;
+                default:throw Error('Invalid desktop menu action');
+            }return {done:true};}
         case 'boot':return snapshot();
         case 'login':return authenticate(String(p.token||'').trim(),null);
         case 'profiles':{

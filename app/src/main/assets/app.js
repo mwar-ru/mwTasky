@@ -112,6 +112,19 @@ function themeBackgroundEffects(a,dark,surfaces,text){
         previewSize:a.pattern==='illustrations'?(noise&&pattern?'40px 40px, 100% auto':pattern?'100% auto':'40px 40px'):'auto',
         bounds:layers.length?bounds():[]};
 }
+// Chrome always uses opaque, effect-free colors derived from both endpoints.
+function themeMenuPalette(value,mode){
+    const a=P.normalizeAppearance(value),dark=mode==='dark',target=dark?'#ffffff':'#000000';
+    const mid=themeMix(a.first,a.second,.5);
+    const bar=themeSurface(dark?'#1c212a':'#ffffff',a.first,dark?.18:.12,dark);
+    const background=themeSurface(dark?'#252c37':'#ffffff',mid,dark?.15:.07,dark);
+    const hover=themeSurface(background,a.second,dark?.32:.23,dark,true);
+    const text=themeReadable(dark?'#edf0f5':'#303238',[bar,background,hover],target,4.5);
+    const muted=themeReadable(dark?'#a4afbd':'#6b717c',[bar,background,hover],target,4.5);
+    const line=themeReadable(themeMix(background,mid,.26),[bar,background],target,1.65);
+    return {bar,background,hover,text,muted,line};
+}
+let lastDesktopMenuPalette='';
 // Two palette endpoints are shared by both modes; contrast corrections vary.
 function themePalette(value,mode){
     const a=P.normalizeAppearance(value), dark=mode==='dark';
@@ -182,6 +195,14 @@ function paintPalette(node,value,mode){
 function applyAppearance(value=appearancePreview||preferences.appearance){
     const a=P.normalizeAppearance(value), mode=a.mode==='system'?(themeMedia.matches?'dark':'light'):a.mode;
     const root=document.documentElement;root.dataset.theme=mode;paintPalette(root,a,mode);
+    const menu=themeMenuPalette(a,mode);
+    for(const [key,color] of Object.entries(menu))root.style.setProperty('--menu-'+key,color);
+    if(desktopBridge){
+        const light=themeMenuPalette(a,'light'),dark=themeMenuPalette(a,'dark');
+        const colors={mode:a.mode,light:{background:light.hover,foreground:light.text},dark:{background:dark.hover,foreground:dark.text}};
+        const signature=JSON.stringify(colors);
+        if(signature!==lastDesktopMenuPalette){lastDesktopMenuPalette=signature;void native('desktopMenuPalette',colors).catch(()=>{if(lastDesktopMenuPalette===signature)lastDesktopMenuPalette='';});}
+    }
 }
 applyAppearance();
 if(themeMedia.addEventListener)themeMedia.addEventListener('change',()=>applyAppearance());else themeMedia.addListener(()=>applyAppearance());
@@ -1907,7 +1928,7 @@ function taskActions(task) {
             b('Изменить название', () => editTaskField(task.id, 'title'), 'secondary full'),
             b('Изменить статус', () => taskStateForm(task), 'secondary full'));
     }
-    modal('Задача #' + task.id, stack(p(task.title, 'muted'), actions));
+    modal('Задача #' + task.id, stack(p(task.title, 'muted'), actions))?.classList.add('task-actions-menu');
 }
 function taskStateForm(task) {
     form('Статус задачи', [
@@ -3269,7 +3290,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.17 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.18 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

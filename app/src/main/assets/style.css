@@ -842,7 +842,9 @@ body, .appearance-preview, .appearance-wallpaper-sample {
    their own opaque surfaces. Nested board rows must not compound the alpha. */
 .content .card, .content .task-row, .content .task-card:not(.task-row-main),
 .content .project-card, .content .person-card, .content .notification-card,
-.content .board-task, .appearance-preview-task {
+.content .menu-item, .content .method-card, .content .linked-button,
+.content .profile-item, .content .recent-task, .content .favorite-project,
+.content .metric, .content .board-task, .appearance-preview-task {
   background-color:var(--element-surface,var(--surface));
 }
 .content .board-task .task-row, .content .board-task .task-card,
@@ -921,11 +923,40 @@ body, .appearance-preview, .appearance-wallpaper-sample {
   .content .task-row:hover, .content .task-card:not(.task-row-main):hover,
   .content .project-card:hover, .content .person-card:hover,
   .content .notification-card:hover, .content .board-task:hover,
-  .content .menu-item:hover, .content .method-card:hover {
+  .content .menu-item:hover, .content .method-card:hover,
+  .content .linked-button:hover, .content .recent-task:hover,
+  .content .favorite-project:hover, .content .profile-item:hover {
     background-color:var(--element-hover,var(--tint-mid,var(--surface2)));
     box-shadow:inset 0 0 0 1px var(--accent-mid,var(--accent));
   }
   .content .board-task .task-row:hover, .content .board-task .task-card:hover,
   .content .task-row-main.task-card:hover { background-color:transparent; box-shadow:none; }
   .filter-reset:hover { background-color:var(--tint-mid,var(--surface2)); }
+}
+
+/* Display-only wrappers must not cover the page's continuous wallpaper.
+   Forms, text fields, popup menus and dialog sheets retain opaque fills. */
+.content .project-banner, .content .task-header { background-color:transparent; }
+.content .profile-item .profile-main { background-color:transparent; }
+.content .menu-item .grow, .content .menu-item .menu-icon { background-color:transparent; }
+.content .card .metric, .content .card .linked-button,
+.content .card .recent-task, .content .card .favorite-project,
+.content .card .card { background-color:transparent; }
+@media (any-hover:hover) and (any-pointer:fine) {
+  .content .card .linked-button:hover, .content .card .recent-task:hover,
+  .content .card .favorite-project:hover { background-color:var(--element-hover,var(--surface2)); }
+}
+
+/* Additional display surfaces follow the same page wallpaper, without
+   painting another copy of it. Keep actual controls and dialogs opaque. */
+.content .recent-done-heading,.content .attachment-image,.content .attachment-file,
+.content .notice-comment,.content .quick-access > button {
+  background-color:var(--element-secondary,var(--surface2));
+  border-color:var(--element-line,var(--line));
+}
+.content .task-detail-grid .card { background-color:transparent; }
+@media (any-hover:hover) and (any-pointer:fine) {
+  .content .quick-access > button:hover,.content .attachment-file:hover,.content .attachment-image:hover {
+    background-color:var(--element-hover,var(--surface2));
+  }
 }
