@@ -716,6 +716,15 @@ with sync_playwright() as pw:
     surface_values="() => [...document.querySelectorAll('.appearance-preview')].map(el=>['--bg','--surface','--surface2','--nav'].map(key=>getComputedStyle(el).getPropertyValue(key).trim()))"
     neutral=page.evaluate(surface_values)
     assert neutral==[['#ffffff','#ffffff','#f5f6f8','#ffffff'],['#171b22','#1c212a','#252c37','#1c212a']]
+    spread=page.get_by_label('Разброс оттенков карточек',exact=True)
+    expect(spread).to_have_value('35')
+    def set_spread(percent):
+        spread.evaluate("(el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));}",percent)
+        for sample in (light_sample,dark_sample):
+            colors=sample.locator('.appearance-preview-task').evaluate_all("els=>els.map(e=>getComputedStyle(e).backgroundColor)")
+            assert len(colors)==2 and (colors[0]==colors[1])==(percent==0),colors
+    set_spread(0)
+    set_spread(100)
     def check_card_fills():
         for sample,dark in [(light_sample,False),(dark_sample,True)]:
             colors=sample.evaluate("""el=>{
@@ -771,9 +780,9 @@ with sync_playwright() as pw:
     element_fills="() => [...document.querySelectorAll('.appearance-preview-task')].map(el=>getComputedStyle(el).backgroundColor)"
     opaque=page.evaluate(element_fills)
     assert all(v.startswith('rgb(') for v in opaque)
-    assert page.evaluate(element_images)==['none']*2
+    assert page.evaluate(element_images)==['none']*4
     pattern_elements.check()
-    assert page.evaluate(element_images)==['none']*2
+    assert page.evaluate(element_images)==['none']*4
     assert all(v.startswith('rgba(') and v.endswith(', 0.72)') for v in page.evaluate(element_fills))
     assert page.locator('.appearance-editor').evaluate("el=>getComputedStyle(el).backgroundImage==='none'&&getComputedStyle(el).backgroundColor.startsWith('rgb(')")
     pattern_elements.uncheck()
@@ -807,7 +816,7 @@ with sync_playwright() as pw:
     mode.select_option('system')
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True,'intensity':75,'noise':True,'noiseIntensity':80,'pattern':'illustrations','patternElements':True}
+    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True,'intensity':75,'cardSpread':100,'noise':True,'noiseIntensity':80,'pattern':'illustrations','patternElements':True}
     assert page.evaluate('window.__taskyFixture.preferences().appearance')==expected
     page.emulate_media(color_scheme='dark')
     page.wait_for_function("document.documentElement.dataset.theme==='dark'")
@@ -834,7 +843,7 @@ with sync_playwright() as pw:
     button('Вернуть стандартное оформление').click()
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False,'intensity':0,'noise':False,'noiseIntensity':0,'pattern':'none','patternElements':False}
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False,'intensity':0,'cardSpread':35,'noise':False,'noiseIntensity':0,'pattern':'none','patternElements':False}
 
     # Device-global updater preferences are independent from the appearance/profile.
     nav('Ещё')

@@ -52,7 +52,7 @@ const key=crypto.randomBytes(32),safeStorage={isEncryptionAvailable:()=>true,get
 // A real startup must migrate its external JSON without opening its settings.
 const C=require('../desktop/profile-config.cjs'),{Vault}=require('../desktop/vault.cjs');
 const sharedDir=path.join(dir,'shared');fs.mkdirSync(sharedDir);
-const savedAppearance={mode:'dark',first:'#274c77',second:'#b56576',gradient:true,intensity:65,noise:true,noiseIntensity:43,pattern:'diamonds',patternElements:true};
+const savedAppearance={mode:'dark',first:'#274c77',second:'#b56576',gradient:true,intensity:65,cardSpread:60,noise:true,noiseIntensity:43,pattern:'diamonds',patternElements:true};
 const oldProfile={id:'legacy-inactive',accountId:999,userId:987,keyId:'old-key',accountName:'Old Workspace',userName:'Old User',token:'tasky_abc123_legacy_fixture_secret',lastUsedAt:0,uiState:{appearance:savedAppearance},feed:{},sharedConfig:{folder:sharedDir}};
 C.sync(oldProfile);const legacyFile=path.join(sharedDir,C.fileName(oldProfile));const legacyConfig=JSON.parse(fs.readFileSync(legacyFile,'utf8'));legacyConfig.schema=1;legacyConfig.profile.keyPrefix='task…';delete legacyConfig.settings.ui.appearance;delete legacyConfig.settings.ui.feedDisplay;delete legacyConfig.settings.ui.userPresets;delete oldProfile.sharedConfig.base.ui.appearance;delete oldProfile.sharedConfig.base.ui.feedDisplay;delete oldProfile.sharedConfig.base.ui.userPresets;fs.writeFileSync(legacyFile,JSON.stringify(legacyConfig));
 const seedVault=new Vault(path.join(dir,'connections.enc'),safeStorage);seedVault.transaction(()=>{seedVault.state.profiles=[oldProfile];});

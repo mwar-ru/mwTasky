@@ -12,7 +12,7 @@
     let generation = 0, profileId = null, ready = false, pending = null, tail = Promise.resolve();
     let scheduled = null, lastSaved = '', version = 0, failure = '';
 
-    const defaultAppearance = () => ({mode:'system', first:'#4c85f5', second:'#7da8ff', gradient:false, intensity:0, noise:false, noiseIntensity:0, pattern:'none', patternElements:false});
+    const defaultAppearance = () => ({mode:'system', first:'#4c85f5', second:'#7da8ff', gradient:false, intensity:0, cardSpread:35, noise:false, noiseIntensity:0, pattern:'none', patternElements:false});
     function normalizeAppearance(value) {
         const source = object(value), result = defaultAppearance();
         if (['system','light','dark'].includes(source.mode)) result.mode = source.mode;
@@ -23,6 +23,7 @@
         }
         if(typeof source.gradient==='boolean')result.gradient=source.gradient;
         if(Number.isInteger(source.intensity)&&source.intensity>=0&&source.intensity<=100)result.intensity=source.intensity;
+        if(Number.isInteger(source.cardSpread)&&source.cardSpread>=0&&source.cardSpread<=100)result.cardSpread=source.cardSpread;
         // Old releases had an independent on/off checkbox. An explicitly off
         // legacy effect stays off; an enabled one keeps its saved strength.
         const validNoise=Number.isInteger(source.noiseIntensity)&&source.noiseIntensity>=0&&source.noiseIntensity<=100;
