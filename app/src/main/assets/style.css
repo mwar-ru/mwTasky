@@ -720,9 +720,11 @@ html { overscroll-behavior-y: contain; }
 .current-filter { font-size:12px; color:var(--muted); line-height:1.35; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 /* Filter disclosure shares the existing summary row. Equal outer tracks
    keep the chevron centred across the header, even with a Back button.
-   Absolute grid placement keeps the button out of intrinsic row sizing. */
+   Give the summary its own fixed-height track whether the button is shown
+   or not. A normal grid item with explicit start/end lines avoids the
+   special auto-end behavior of absolutely positioned grid children. */
 .topbar.has-filters { min-height:0; padding-block:max(4px, env(safe-area-inset-top)) 4px; touch-action:pan-x; cursor:pointer; }
-.topbar.has-filters .topbar-main { --filter-edge:36px; position:relative; display:grid; grid-template-columns:var(--filter-edge) minmax(0,1fr) 28px minmax(0,1fr) var(--filter-edge); grid-template-rows:auto auto auto; gap:0; }
+.topbar.has-filters .topbar-main { --filter-edge:36px; position:relative; display:grid; grid-template-columns:var(--filter-edge) minmax(0,1fr) 28px minmax(0,1fr) var(--filter-edge); grid-template-rows:auto auto 14px; gap:0; }
 .topbar.has-filters .topbar-main.has-back { --filter-edge:50px; }
 .topbar.has-filters .topbar-main > .brand-mark,.topbar.has-filters .topbar-main > .icon-btn { grid-column:1; grid-row:1 / 4; justify-self:start; }
 .topbar.has-filters .topbar-main > .grow { display:contents; }
@@ -731,10 +733,10 @@ html { overscroll-behavior-y: contain; }
 .topbar.has-filters .current-filter { grid-column:2; grid-row:3; min-width:0; padding-right:4px; }
 .topbar.has-filters h1 { font-size:16px; line-height:1.15; }
 .topbar.has-filters .top-account { font-size:10px; line-height:1.1; margin-bottom:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.topbar.has-filters .current-filter { font-size:11px; line-height:1.2; margin-top:0; }
+.topbar.has-filters .current-filter { font-size:11px; line-height:14px; margin-top:0; }
 .topbar.has-filters .brand-mark { width:30px; height:30px; margin:0; }
 .filter-toggle,.filter-handle { display:flex; justify-content:center; align-items:center; background:transparent; color:var(--muted); padding:0; touch-action:pan-x; border-radius:5px; }
-.filter-toggle { position:absolute; grid-column:3; grid-row:3; inset:0; width:auto; height:auto; min-height:0; align-self:stretch; }
+.filter-toggle { position:static; grid-column:3 / 4; grid-row:3 / 4; width:28px; height:14px; min-height:0; align-self:center; justify-self:center; line-height:1; }
 @media (hover:hover) { .topbar.has-filters:hover .filter-toggle { color:var(--accent-ink); } }
 .filter-handle { width:100%; min-height:24px; height:24px; }
 .filter-toggle .icon-svg { width:14px; height:14px; }
