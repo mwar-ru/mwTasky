@@ -58,7 +58,7 @@ C.sync(oldProfile);const legacyFile=path.join(sharedDir,C.fileName(oldProfile));
 const seedVault=new Vault(path.join(dir,'connections.enc'),safeStorage);seedVault.transaction(()=>{seedVault.state.profiles=[oldProfile];});
 const runtime=require('../desktop/main.cjs').run({test:true,transport,safeStorage});
 const deadline=Date.now()+60000;
-(async()=>{const win=await runtime.ready;assert.deepEqual(JSON.parse(fs.readFileSync(legacyFile,'utf8')).settings.ui.appearance,savedAppearance,'Startup must export the saved theme for inactive connections');win.setSize(1380,900);if(process.platform==='linux')win.setPosition(20,20);win.show();console.log('Electron window loaded');const fileMenu=Menu.getApplicationMenu().items.find(item=>item.label==='Файл');assert.ok(fileMenu?.submenu,'File menu is missing');assert.deepEqual(fileMenu.submenu.items.map(item=>item.label),['Выход']);assert.equal(fileMenu.submenu.items[0].accelerator,'CmdOrCtrl+Q');console.log('File menu contains only Exit');const js=code=>win.webContents.executeJavaScript(code);async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
+(async()=>{const win=await runtime.ready;assert.deepEqual(JSON.parse(fs.readFileSync(legacyFile,'utf8')).settings.ui.appearance,savedAppearance,'Startup must export the saved theme for inactive connections');win.setSize(1380,900);if(process.platform==='linux')win.setPosition(20,20);win.show();console.log('Electron window loaded');const fileMenu=Menu.getApplicationMenu().items.find(item=>item.label==='Файл');assert.ok(fileMenu?.submenu,'File menu is missing');assert.deepEqual(fileMenu.submenu.items.map(item=>item.label),['Выход']);assert.equal(fileMenu.submenu.items[0].accelerator,'CmdOrCtrl+Q');console.log('File menu contains only Exit');const js=async code=>{try{return await win.webContents.executeJavaScript(code);}catch(error){throw new Error(`Renderer script failed: ${code}`,{cause:error});}};async function wait(code){while(Date.now()<deadline){if(await js(code))return;await new Promise(r=>setTimeout(r,150));}throw Error('Desktop UI condition timed out: '+code);}
  await wait('!!document.querySelector(".login-wrap")');console.log('Login screen visible');assert.equal(await js('typeof require'), 'undefined');assert.equal(await js('typeof window.process'), 'undefined');assert.equal(await js('typeof window.TaskyDesktop.request'),'function');
  // The UI's actual login form must go through the preload/main bridge.
  await js(`(()=>{const i=document.querySelector('input[type="password"]');if(!i)throw Error('missing token field');i.value='fixture-desktop-token';i.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('[data-profile-action=login]');if(!b)throw Error('missing login button');b.click();})()`);
@@ -105,17 +105,21 @@ const deadline=Date.now()+60000;
  }
  await narrowWidths('Task list');
  assert.ok(await js(`(()=>{const h=document.querySelector('.topbar.has-filters'),t=h?.querySelector('.filter-toggle');return !!t&&t.parentElement.classList.contains('topbar-main')&&h.getBoundingClientRect().height<=72;})()`),'Filter header is not compact');
- const navigate=label=>js(`(()=>{const b=[...document.querySelectorAll('.bottom-nav .nav-btn')].find(el=>el.textContent.trim()===${JSON.stringify(label)});if(!b)throw Error('Missing navigation button');b.click();})()`);
- await navigate('Ещё');
+ const navigate=async label=>{const selector='.bottom-nav .nav-btn[title='+JSON.stringify(label)+']';assert.ok(await js(`!!document.querySelector(${JSON.stringify(selector)})`),'Missing desktop navigation button: '+label);await js(`document.querySelector(${JSON.stringify(selector)}).click()`);};
+ console.log('Compact filter header passed; opening desktop settings');
+ await navigate('Настройки');
  await wait(`!![...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))`);
  await js(`([...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))).click()`);
  await wait('!!document.querySelector(".appearance-editor .appearance-preview-grid")');
+ console.log('Appearance editor opened');
  for(const width of [320,400,580,980,1380]){
     win.setContentSize(width,760);await delay(200);
     const overflow=await js(`([...document.querySelectorAll('.appearance-editor, .appearance-editor .sheet-scroll, .appearance-editor .appearance-preview, .appearance-editor .appearance-preview-nav, .appearance-editor .appearance-color-row, .appearance-editor .field')].filter(el=>el.clientWidth>0&&el.scrollWidth>el.clientWidth+1).map(el=>({class:el.className,client:el.clientWidth,scroll:el.scrollWidth})))`);
+    console.log('Appearance narrow '+width+': '+JSON.stringify(overflow));
     assert.deepEqual(overflow,[],'Appearance horizontal overflow at '+width);
     assert.ok(await js(`(()=>{const r=document.querySelector('.appearance-editor .sheet-actions .primary').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1;})()`),'Save action is outside the viewport');
  }
+ console.log('Appearance layout and fixed save action passed');
  await js(`document.querySelector('.appearance-editor .sheet-actions .quiet').click()`);
  await wait('!document.querySelector(".appearance-editor")');await navigate('Задачи');await wait('!!document.querySelector(".task-row-main")');
  await js('document.querySelector(".task-row-main").click()');await wait('!!document.querySelector(".task-detail-grid")');await wait('!!document.querySelector(".desktop-companion [data-desktop-task-id]")');assert.equal(await js('window.innerWidth<1100||document.querySelector(".desktop-companion").getBoundingClientRect().width>0'),true);
