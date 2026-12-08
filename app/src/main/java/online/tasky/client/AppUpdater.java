@@ -114,10 +114,15 @@ final class AppUpdater {
                 JSONObject release=json("https://api.github.com/repos/"+REPO+"/releases/latest",1024*1024,"application/vnd.github+json");
                 String tag=release.getString("tag_name");
                 if(release.optBoolean("draft")||release.optBoolean("prerelease")||!tag.matches("v[0-9]+\\.[0-9]+\\.[0-9]+"))throw new IOException("Нет стабильного релиза.");
-                String root="https://github.com/"+REPO+"/releases/download/"+tag+"/";
-                JSONObject apkAsset=asset(release,APK);asset(release,META);
-                JSONObject meta=json(root+META,32768,"application/octet-stream");
-                Candidate next=new Candidate(tag,root+APK,meta,release.isNull("body")?"":release.optString("body",""));
+                JSONObject metaAsset=asset(release,META);
+                String metaUrl=metaAsset.getString("browser_download_url");
+                if(!UpdatePolicy.releaseAssetUrl(metaUrl,tag,META,REPO))throw new IOException("Недопустимый адрес метаданных обновления.");
+                JSONObject meta=json(metaUrl,32768,"application/octet-stream");
+                String name=meta.getString("apk");
+                if(!UpdatePolicy.apkName(name))throw new IOException("Недопустимое имя APK.");
+                JSONObject apkAsset=asset(release,name);String apkUrl=apkAsset.getString("browser_download_url");
+                if(!UpdatePolicy.releaseAssetUrl(apkUrl,tag,name,REPO))throw new IOException("Недопустимый адрес APK.");
+                Candidate next=new Candidate(tag,apkUrl,meta,release.isNull("body")?"":release.optString("body",""));
                 if(!UpdatePolicy.validMetadata(meta.getInt("schemaVersion"),meta.getString("applicationId"),activity.getPackageName(),next.code,tag,next.version,meta.getString("apk"),next.size,next.sha,meta.getString("signingCertificateSha256"),cert)||!tag.equals(meta.getString("tag"))||apkAsset.getLong("size")!=next.size)throw new IOException("Метаданные релиза или сертификат не совпадают.");
                 if(!UpdatePolicy.newer(versionCode(installed),next.code)){
                     ui(()->{busy=false;idle();if(manual)alert("Обновлений нет",UpdatePolicy.noUpdateMessage(installed.versionName,next.version,next.notes));});return;
@@ -157,7 +162,7 @@ final class AppUpdater {
     private void restore(String record,boolean firstLaunch){
         if(busy||closed)return;busy=true;state("verifying",null,100,null);
         worker.execute(()->{File dest=new File(folder,APK);try{
-            JSONObject saved=new JSONObject(record),meta=saved.getJSONObject("meta");String tag=meta.getString("tag");Candidate c=new Candidate(tag,"https://github.com/"+REPO+"/releases/download/"+tag+"/"+APK,meta,saved.optString("notes"));
+            JSONObject saved=new JSONObject(record),meta=saved.getJSONObject("meta");String tag=meta.getString("tag");Candidate c=new Candidate(tag,"https://github.com/"+REPO+"/releases/download/"+tag+"/"+meta.getString("apk"),meta,saved.optString("notes"));
             // Migrate the previously verified cache to private persistent storage.
             File legacy=new File(new File(activity.getCacheDir(),"updates"),APK);
             if(!dest.isFile()&&legacy.isFile()){validateFile(legacy,c);if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Не удалось создать папку обновлений.");if(!legacy.renameTo(dest))throw new IOException("Не удалось перенести APK.");}

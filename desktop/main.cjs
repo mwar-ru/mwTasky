@@ -123,10 +123,10 @@ function run(options={}){
     async function restoreReady(){
         if(!app.isPackaged||process.arch!=='x64')return;
         try{const st=await fsp.lstat(updateRecord);if(!st.isFile()||st.size>160*1024)throw Error('Invalid release record');const info=JSON.parse(await fsp.readFile(updateRecord,'utf8'));
-            const asset=info?.asset,expected=process.platform==='win32'?'mwTaskyAndroid-Windows-x64.exe':process.platform==='linux'&&process.env.APPIMAGE?'mwTaskyAndroid-Linux-x64.AppImage':null;
-            if(!expected||asset?.name!==expected||asset.tag!==info.tag||!P.newer(info.tag,app.getVersion()))throw Error('Invalid release record');
+            const asset=info?.asset,expected=process.platform==='win32'||process.platform==='linux'&&process.env.APPIMAGE?U.assetNames(process.platform,process.env.APPIMAGE):[];
+            if(!expected.includes(asset?.name)||asset.tag!==info.tag||!P.newer(info.tag,app.getVersion()))throw Error('Invalid release record');
             const file=await U.cachedFile(asset,updateCache);if(!file)throw Error('Invalid update file');
-            updateReady={info:{tag:asset.tag,current:app.getVersion(),newer:true,canInstall:true,asset,notes:P.clip(info.notes,32000),page:'https://github.com/mwar-ru/mwTaskyAndroid/releases/tag/'+asset.tag},file,installerStarted:info.installerStarted===true};readyStatus();syncTray();
+            updateReady={info:{tag:asset.tag,current:app.getVersion(),newer:true,canInstall:true,asset,notes:P.clip(info.notes,32000),page:U.releasePage(asset.tag)},file,installerStarted:info.installerStarted===true};readyStatus();syncTray();
         }catch{await fsp.unlink(updateRecord).catch(()=>{});}
     }
     async function installReady(){
@@ -136,7 +136,7 @@ function run(options={}){
         // A persisted local digest is not a publisher signature. Re-confirm it
         // against the authenticated GitHub release before running an installer.
         const live=await U.getRelease(app.getVersion(),process.platform,process.env.APPIMAGE);
-        if(!live.newer||!live.asset||['tag','name','url','size','digest'].some(key=>live.asset[key]!==info.asset[key])){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});throw Error('Release changed; check updates again');}
+        if(!live.newer||!live.asset||['tag','name','size','digest'].some(key=>live.asset[key]!==info.asset[key])){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});throw Error('Release changed; check updates again');}
         try{await U.verify(file,live.asset);}catch(e){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});throw e;}
         if(await flushRenderer()===false)throw Error('Local storage not saved; retry update');
         if(quittingRequested||quitting)throw Error('Update unavailable while closing');

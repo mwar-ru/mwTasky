@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 
 def ciStore = System.getenv('ANDROID_KEYSTORE_PATH')
 def updateRepo = System.getenv('UPDATE_REPOSITORY') ?: 'mwar-ru/mwTaskyAndroid'
-if (!(updateRepo in ['mwar-ru/mwTaskyAndroid', 'mwar-ru/mwTaskyAndroid-releases'])) {
+if (!(updateRepo in ['mwar-ru/mwTasky', 'mwar-ru/mwTaskyAndroid', 'mwar-ru/mwTaskyAndroid-releases'])) {
     throw new GradleException('Unexpected update repository')
 }
 android {
@@ -12,8 +12,8 @@ android {
         applicationId 'ru.mwar.mwtaskyandroid'
         minSdk 26
         targetSdk 35
-        versionCode 35
-        versionName '0.6.23'
+        versionCode 36
+        versionName '0.6.24'
         buildConfigField 'String', 'UPDATE_REPOSITORY', '"' + updateRepo + '"'
     }
     buildFeatures { buildConfig true }

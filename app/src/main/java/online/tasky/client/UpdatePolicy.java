@@ -15,8 +15,16 @@ final class UpdatePolicy {
     static boolean digest(String s) { return s != null && s.matches("[a-fA-F0-9]{64}"); }
     static boolean sameDigest(String a, String b) { return digest(a) && digest(b) && a.equalsIgnoreCase(b); }
     static boolean validVersion(String tag, String version) { return version != null && version.matches("[0-9]+\\.[0-9]+\\.[0-9]+") && ("v"+version).equals(tag); }
+    static boolean apkName(String apk) { return "mwTaskyAndroid.apk".equals(apk) || "mwTasky.apk".equals(apk); }
+    static boolean releaseAssetUrl(String url, String tag, String asset, String configuredRepo) {
+        if (tag == null || !tag.matches("v[0-9]+\\.[0-9]+\\.[0-9]+") || !(apkName(asset) || "update.json".equals(asset))) return false;
+        for (String repo : new String[]{"mwar-ru/mwTasky", "mwar-ru/mwTaskyAndroid", configuredRepo}) {
+            if (("https://github.com/"+repo+"/releases/download/"+tag+"/"+asset).equals(url)) return true;
+        }
+        return false;
+    }
     static boolean validMetadata(int schema, String appId, String expectedId, long code, String tag, String version, String apk, long size, String hash, String cert, String currentCert) {
-        return schema == 1 && expectedId.equals(appId) && code > 0 && validVersion(tag,version) && "mwTaskyAndroid.apk".equals(apk) && size > 0 && size <= MAX_APK && digest(hash) && sameDigest(cert,currentCert);
+        return schema == 1 && expectedId.equals(appId) && code > 0 && validVersion(tag,version) && apkName(apk) && size > 0 && size <= MAX_APK && digest(hash) && sameDigest(cert,currentCert);
     }
     /** Treat GitHub release notes as plain text, never executable HTML. */
     static String releaseNotes(String notes) {
