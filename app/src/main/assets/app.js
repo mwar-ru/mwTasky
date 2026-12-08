@@ -3141,7 +3141,8 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(!anchor.isConnected||busy||locked)return;
         const controls=fields.map(f=>[f,control(f)]),error=div('error hidden');
         const panel=div('task-inline-fields stack',controls.map(([,c])=>c.node),error);
-        panel.setAttribute('aria-label',title);
+        panel.setAttribute('role','group');
+        panel.setAttribute('aria-label','Редактирование поля «'+title+'»');
         const row=anchor.closest('.linked-row,h2,.section-head,.task-control-row')||anchor;
         row.after(panel);
         let pending=null;

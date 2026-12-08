@@ -406,6 +406,7 @@ with sync_playwright() as pw:
     # context catches accidental conversion of the chosen 18:45 into UTC.
     button('Изменить срок выполнения').click()
     deadline = page.get_by_label('Срок выполнения', exact=True)
+    expect(deadline).to_have_count(1)
     expect(deadline).to_have_attribute('type', 'datetime-local')
     deadline.fill('2031-07-18T18:45')
     deadline.press('Enter')
