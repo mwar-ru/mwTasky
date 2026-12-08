@@ -775,6 +775,7 @@ function leaveView() {
 }
 function go(name, args = {}, replaceHistory = false) {
     if (!me || profileBusy) return;
+    if(currentView?.beforeLeave?.(()=>go(name,args,replaceHistory)))return;
     if (closeModal() === false) return;
     persistCurrentUi();
     if (!replaceHistory) history.push({route:{...route}, key:currentView?.key, scroll:window.scrollY, context:filterContext()});
@@ -784,12 +785,14 @@ function go(name, args = {}, replaceHistory = false) {
 }
 function tab(name) {
     if (profileBusy) return;
+    if(currentView?.beforeLeave?.(()=>tab(name)))return;
     history = [];
     go(name, {}, true);
 }
 function back() {
     if (profileBusy) return true;
     if (activeModal) { if (!busy) closeModal(); return true; }
+    if(currentView?.beforeLeave?.(back))return true;
     if (history.length) {
         persistCurrentUi();
         leaveView();
@@ -952,7 +955,7 @@ let gesture=null,skipGestureClickUntil=0;
 function scrollableAtTop(target){for(let n=target;n&&n!==document.body;n=n.parentElement){if(n.scrollTop>1&&/auto|scroll/.test(getComputedStyle(n).overflowY))return false;}return window.scrollY<=1;}
 document.addEventListener('touchstart',event=>{
     gesture=null;if(event.touches.length!==1||!me||activeModal||profileBusy||busy||manualRefreshing)return;
-    const target=event.target;if(!(target instanceof Element)||target.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only],.overlay,.timer-dock,.bottom-nav'))return;
+    const target=event.target;if(!(target instanceof Element)||target.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only],.overlay,.timer-dock,.header-timer,.bottom-nav'))return;
     const t=event.touches[0],header=target.closest('.topbar'),handle=target.closest('.filter-handle');
     const kind=handle&&filtersOpen()?'close':header&&filterRoutes.has(route.name)?(filtersOpen()?'close':'open'):target.closest('.content')&&scrollableAtTop(target)?'refresh':null;
     if(kind)gesture={kind,x:t.clientX,y:t.clientY,dy:0,claimed:false,view:currentView};
@@ -2403,7 +2406,19 @@ function refreshTimerDock() {
     const signature=model?timerSignature(model):null;
     if(dockCollapsed&&signature&&!timerSyncError&&model.known&&(!activeTimer||timerStates.has(String(model.id)))&&(['id','running','work_time','stamp'].some(k=>signature[k]!==dockCollapsed[k])||(dockCollapsed.state&&signature.state&&signature.state!==dockCollapsed.state)))changeDock(null);
     const matches=!!dockCollapsed&&!!signature&&Number(dockCollapsed.id)===model.id;
-    const hidden=routeHidden||(!side&&matches&&dockCollapsed.hidden===true);
+    const inHeader=!routeHidden&&!side&&matches&&dockCollapsed.hidden===true;
+    const head=app.querySelector('.topbar');
+    head?.classList.toggle('with-timer-title',inHeader);
+    const oldTitle=head?.querySelector('.header-timer');
+    if(inHeader&&head){
+        const title=model.title;
+        const button=oldTitle||b(h('span',{}),()=>{changeDock(null);refreshTimerDock();app.querySelector('.dock-close')?.focus({preventScroll:true});},'header-timer');
+        button.firstChild.textContent=title;
+        button.title=title;
+        button.setAttribute('aria-label','Развернуть таймер: '+title);
+        if(!oldTitle)head.append(button);
+    }else oldTitle?.remove();
+    const hidden=routeHidden||inHeader;
     const collapsed=side?compact&&!sideTimerExpanded:matches&&!dockCollapsed.hidden;
     app.classList.toggle('dock-collapsed',!hidden&&collapsed&&!side);
     app.classList.toggle('has-timer-dock',!hidden&&!side);
@@ -2412,7 +2427,7 @@ function refreshTimerDock() {
     const main=b([h('strong',{class:'timer-dock-title',text:model.title}),h('span',{class:'timer-dock-state',text:state}),timerCounter(model,'timer-dock-time timer-digits'),activityLine(model.id)],()=>go('task',{id:model.id}),'timer-dock-main',{'aria-label':'Открыть задачу таймера #'+model.id});
     const toggleAction=()=>{if(side){sideTimerExpanded=!sideTimerExpanded;}else changeDock(collapsed?null:signature);refreshTimerDock();};
     const toggle=b(ico(side?(collapsed?'chevron':'back'):(collapsed?'up':'down')),toggleAction,'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер','aria-expanded':String(!collapsed)});
-    const close=b(ico('close'),()=>{changeDock({...signature,hidden:true});refreshTimerDock();},'icon-btn dock-close',{'aria-label':'Скрыть плашку таймера',title:'Скрыть до следующей активности таймера'});
+    const close=b(ico('close'),()=>{changeDock({...signature,hidden:true});refreshTimerDock();app.querySelector('.header-timer')?.focus({preventScroll:true});},'icon-btn dock-close',{'aria-label':'Скрыть плашку таймера',title:'Показать название в верхней панели'});
     const mini=b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),timerCounter(model,'timer-dock-time timer-digits')],toggleAction,'dock-mini',{'aria-label':collapsed?'Развернуть плашку таймера':'Свернуть плашку таймера'});
     const dock=h('section',{class:'timer-dock '+(model.running?'is-running':'is-paused')+(collapsed?' collapsed':'')+(side?' sidebar-dock':'')+(compact?' sidebar-dock-compact':'')+(compact&&!collapsed?' sidebar-dock-expanded':''),'aria-label':'Таймер задачи','data-task-id':String(model.id),'data-timer-status':model.running?'running':'paused'},
         compact?[mini,toggle,!collapsed?div('sidebar-dock-popover',main,dockActions(model)):null]:collapsed?[mini,toggle,close]:[main,dockActions(model,!side?toggle:null,side?null:close)]);
@@ -2585,7 +2600,7 @@ function resumeTimerSync() {
     tickTimerCounters();
     loadTimer();
 }
-function canRefresh(){return foreground&&document.visibilityState!=='hidden'&&!!me&&!profileBusy&&!activeModal&&!busy&&!timerBusy&&!document.activeElement?.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')&&!currentView?.node.querySelector('[data-description-dirty=true]');}
+function canRefresh(){return foreground&&document.visibilityState!=='hidden'&&!!me&&!profileBusy&&!activeModal&&!busy&&!timerBusy&&!document.activeElement?.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')&&!currentView?.node.querySelector('[data-description-dirty=true],.task-inline-fields');}
 async function refreshCurrent(){
     if(!foreground||document.visibilityState==='hidden'||!me||profileBusy||refreshRunning||Date.now()<refreshBackoffUntil)return;
     refreshRunning=true;const epoch=session,view=currentView;
@@ -3119,21 +3134,66 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(record.changes.size)taskFieldDrafts.set(key,record);else taskFieldDrafts.delete(key);
         for(const listen of listeners)listen(field);notify();
     }
-    function modalFields(title,fields,transform){
-        if(busy||locked)return;
-        let projectConflict=false;form(title,fields,async values=>{if(epoch!==session||!host.isConnected)return;const patch=transform?transform(values):values;if(Object.hasOwn(patch,'projects')){if(projectConflict)throw Error('Отмените этот выбор и откройте поле заново.');try{await saveProjects(patch.projects);}catch(e){if(e instanceof TaskEditConflict)projectConflict=true;throw e;}}for(const [field,value] of Object.entries(patch))if(field!=='projects')set(field,value);},{submit:'Применить'});
+    let openEditor=null;
+    async function inlineFields(anchor,title,fields,transform){
+        if(busy||locked||!anchor?.isConnected)return;
+        if(openEditor&&!await openEditor.finish())return;
+        if(!anchor.isConnected||busy||locked)return;
+        const controls=fields.map(f=>[f,control(f)]),error=div('error hidden');
+        const panel=div('task-inline-fields stack',controls.map(([,c])=>c.node),error);
+        panel.setAttribute('aria-label',title);
+        const row=anchor.closest('.linked-row,h2,.section-head,.task-control-row')||anchor;
+        row.after(panel);
+        let pending=null;
+        function close(){openEditor=null;panel.remove();}
+        function finish(){
+            if(!panel.isConnected)return false;
+            if(!pending)pending=commit().finally(()=>{pending=null;});
+            return pending;
+        }
+        async function commit(){
+            try{
+                const values={};
+                for(const [f,c] of controls){const value=c.read();if(value!==undefined)values[f.key]=value;}
+                const patch=transform?transform(values):values;
+                if(Object.hasOwn(patch,'projects'))panel.inert=true;
+                if(Object.hasOwn(patch,'projects'))await saveProjects(patch.projects);
+                else for(const [field,value] of Object.entries(patch))set(field,value);
+                close();
+                host.dispatchEvent(new Event('taskeditend'));
+                return true;
+            }catch(e){
+                if(e instanceof TaskEditConflict){close();toast('Проекты изменились на сервере. Актуальные значения загружены.');}
+                else{panel.inert=false;error.textContent=errText(e);error.classList.remove('hidden');}
+            }
+        }
+        openEditor={finish};
+        panel.append(b('Готово',finish,'quiet'));
+        panel.addEventListener('keydown',e=>{
+            if(e.key==='Escape'&&!pending){e.preventDefault();close();anchor.focus();}
+            else if(e.key==='Enter'&&e.target.matches('input:not([type=search]):not([type=checkbox]):not([type=radio])')){e.preventDefault();finish();}
+        });
+        panel.addEventListener('focusout',e=>{
+            if(!pending&&!panel.contains(e.relatedTarget))setTimeout(()=>{
+                if(panel.isConnected&&!panel.contains(document.activeElement))finish();
+            },0);
+        });
+        if(fields.length===1&&['select','bool'].includes(fields[0].type))panel.addEventListener('change',e=>{if(e.target.matches('select,input[type=radio]'))finish();});
+        const details=panel.querySelector('.user-select');
+        if(details)details.open=true;
+        (panel.querySelector('input[type=search]')||panel.querySelector('select,input,textarea,button'))?.focus();
     }
     async function withDirectory(action,opts={}){if(busy||locked)return;const previous=activeModal;try{await directory(opts);if(epoch===session&&host.isConnected&&activeModal===previous)action();}catch(e){toast(errText(e));}}
-    function edit(field){
-        if(field==='resp_id')return withDirectory(()=>modalFields('Ответственный',[selectField('resp_id','Ответственный',[['0','Не назначен'],...userOpts()],get(field),{number:true,required:true,pin:me.user.id})]));
-        if(field==='dates')return modalFields('Срок выполнения',[dateTimeField('complete_from','Начало срока',get('complete_from'),{keepEmpty:true}),dateTimeField('complete_at','Срок выполнения',get('complete_at'),{keepEmpty:true,taskState:get('state')})],v=>{validateTaskDates(v);return v;});
-        if(field==='coworkers')return withDirectory(()=>modalFields('Соисполнители',[idsField('coworkers','Соисполнители',get(field),userOpts(get('resp_id')||me.user.id),{pin:get('resp_id')||me.user.id,originalMembers:taskFieldValue(task,'coworkers')})],v=>({coworkers:v.coworkers||[]})),{freshPeople:true});
-        if(field==='verifiable')return modalFields('Контроль завершения',[{key:field,label:'Контроль завершения',type:'bool',value:get(field),required:true}]);
-        if(field==='state')return modalFields('Статус задачи',[selectField('state','Статус',states,get('state'),{required:true}),dateTimeField('delay_at','Отложить до',get('delay_at'),{keepEmpty:true})]);
-        if(field==='delay_at')return modalFields('Отложена до',[dateTimeField(field,'Отложить до',get(field),{keepEmpty:true})]);
+    function edit(field,anchor){
+        if(field==='resp_id')return withDirectory(()=>inlineFields(anchor,'Ответственный',[selectField('resp_id','Ответственный',[['0','Не назначен'],...userOpts()],get(field),{number:true,required:true,pin:me.user.id})]));
+        if(field==='dates')return inlineFields(anchor,'Срок выполнения',[dateTimeField('complete_from','Начало срока',get('complete_from'),{keepEmpty:true}),dateTimeField('complete_at','Срок выполнения',get('complete_at'),{keepEmpty:true,taskState:get('state')})],v=>{validateTaskDates(v);return v;});
+        if(field==='coworkers')return withDirectory(()=>inlineFields(anchor,'Соисполнители',[idsField('coworkers','Соисполнители',get(field),userOpts(get('resp_id')||me.user.id),{pin:get('resp_id')||me.user.id,originalMembers:taskFieldValue(task,'coworkers')})],v=>({coworkers:v.coworkers||[]})),{freshPeople:true});
+        if(field==='verifiable')return inlineFields(anchor,'Контроль завершения',[{key:field,label:'Контроль завершения',type:'bool',value:get(field),required:true}]);
+        if(field==='state')return inlineFields(anchor,'Статус задачи',[selectField('state','Статус',states,get('state'),{required:true}),dateTimeField('delay_at','Отложить до',get('delay_at'),{keepEmpty:true})]);
+        if(field==='delay_at')return inlineFields(anchor,'Отложена до',[dateTimeField(field,'Отложить до',get(field),{keepEmpty:true})]);
         if(field.startsWith('cf:'))return withDirectory(()=>{
             const def=customFields.find(f=>'cf:'+f.id===field);if(!def){toast('Поле недоступно для редактирования');return;}
-            const control=customControls([def],{[def.id]:get(field)},'edit')[0];modalFields(def.name,[control],v=>({[field]:v[field]===undefined||v[field]===''||Array.isArray(v[field])&&!v[field].length?null:v[field]}));
+            const control=customControls([def],{[def.id]:get(field)},'edit')[0];inlineFields(anchor,def.name,[control],v=>({[field]:v[field]===undefined||v[field]===''||Array.isArray(v[field])&&!v[field].length?null:v[field]}));
         },{custom:true});
     }
     function title(){const node=h('h2',{class:'task-name grow task-inline-title',contenteditable:'plaintext-only',spellcheck:'true','data-task-title-edit':'true',title:'Нажмите, чтобы изменить название',text:get('title')});
@@ -3143,24 +3203,23 @@ function taskFieldDraft(task,host,linkedStages={}){
         return node;
     }
     function property(label,fields,render,editField,kind='task-property-button'){
-        const value=h('strong',{}),button=b('✎',()=>edit(editField),'task-field-edit',{'aria-label':'Изменить '+label.toLowerCase(),title:'Изменить '+label.toLowerCase()});
-        const node=div(kind+' task-editable-field',h('span',{class:'label',text:label}),value,button);if(editField==='resp_id')button.setAttribute('aria-label','Изменить ответственного');
+        const value=h('strong',{}),node=b([h('span',{class:'label',text:label}),value],e=>edit(editField,e.currentTarget),kind+' task-editable-field',{'aria-label':editField==='resp_id'?'Изменить ответственного':'Изменить '+label.toLowerCase()});
         const paint=()=>{replace(value,render());node.classList.toggle('field-changed',fields.some(f=>record.changes.has(f)));};listeners.push(field=>{if(node.isConnected&&(fields.includes(field)||editField==='coworkers'&&field==='resp_id'))paint();});paint();return node;
     }
-    function projectEditor(){
+    function projectEditor(anchor){
         return withDirectory(()=>{
             const initial=get('projects'),ids=initial.map(x=>x.project_id),options=projectOpts();
-            modalFields('Проекты задачи',[idsField('projects','Проекты',ids,options)],v=>({projects:(v.projects||[]).map(project_id=>initial.find(x=>x.project_id===project_id)||taskFieldValue(task,'projects').find(x=>x.project_id===project_id)||{project_id})}));
+            inlineFields(anchor,'Проекты задачи',[idsField('projects','Проекты',ids,options)],v=>({projects:(v.projects||[]).map(project_id=>initial.find(x=>x.project_id===project_id)||taskFieldValue(task,'projects').find(x=>x.project_id===project_id)||{project_id})}));
         },{project:true});
     }
-    async function stageEditor(link){
+    async function stageEditor(link,anchor){
         if(busy||locked)return;try{let ss=linkedStages[String(link.project_id)]||projects.get(String(link.project_id))?.stages;if(!ss?.length&&can('projects:read')){const r=await call('listProjects',{query:{id:link.project_id,limit:1}});ss=r.projects?.[0]?.stages;}
             if(epoch!==session||!host.isConnected)return;if(!ss?.length)throw Error('Нет доступных этапов проекта.');
-            modalFields('Этап проекта',[selectField('stage_id','Этап',optionsFor(ss),link.stage_id||ss[0].id,{number:true,required:true})],v=>({projects:get('projects').map(x=>x.project_id===link.project_id?{...x,stage_id:v.stage_id}:x)}));
+            inlineFields(anchor,'Этап проекта',[selectField('stage_id','Этап',optionsFor(ss),link.stage_id||ss[0].id,{number:true,required:true})],v=>({projects:get('projects').map(x=>x.project_id===link.project_id?{...x,stage_id:v.stage_id}:x)}));
         }catch(e){toast(errText(e));}
     }
-    function projectPanel(){const body=div('stack'),node=card(section('Проекты',b('✎',projectEditor,'task-field-edit',{'aria-label':'Изменить проекты',title:'Изменить проекты'})),body);
-        const paint=()=>{const links=get('projects');replace(body,links.length?links.map(link=>div('linked-row',div('grow',projectBadge(link)),can('projects:read')?b('Доска',()=>go('board',{id:link.project_id,stageId:link.stage_id}),'quiet'):null,b('✎',()=>stageEditor(link),'task-field-edit',{'aria-label':'Изменить этап '+projectName(link.project_id),title:'Изменить этап'}),!record.changes.has('projects')&&link.stage_id?b(ico('more'),()=>{let conflicted=false;moveStageForm(task,link,linkedStages[String(link.project_id)]||projects.get(String(link.project_id))?.stages,async body=>{if(conflicted)throw Error('Отмените этот выбор и откройте поле заново.');try{await moveProject(body);}catch(e){if(e instanceof TaskEditConflict)conflicted=true;throw e;}});},'task-field-edit',{'aria-label':'Переместить в колонке '+projectName(link.project_id),title:'Положение в колонке'}):null)):p('Нет проектов','muted'));node.classList.toggle('field-changed',record.changes.has('projects'));};listeners.push(field=>{if(field==='projects')paint();});paint();return node;}
+    function projectPanel(){const body=div('stack'),node=card(h('h2',{},b('Проекты',e=>projectEditor(e.currentTarget),'inline-project-name',{'aria-label':'Изменить проекты'})),body);
+        const paint=()=>{const links=get('projects');replace(body,links.length?links.map(link=>div('linked-row',b(projectBadge(link),e=>stageEditor(link,e.currentTarget),'grow inline-project-name',{'aria-label':'Изменить этап '+projectName(link.project_id)}),can('projects:read')?b('Доска',()=>go('board',{id:link.project_id,stageId:link.stage_id}),'quiet'):null,!record.changes.has('projects')&&link.stage_id?b(ico('more'),()=>{let conflicted=false;moveStageForm(task,link,linkedStages[String(link.project_id)]||projects.get(String(link.project_id))?.stages,async body=>{if(conflicted)throw Error('Отмените этот выбор и откройте поле заново.');try{await moveProject(body);}catch(e){if(e instanceof TaskEditConflict)conflicted=true;throw e;}});},'task-field-edit',{'aria-label':'Переместить в колонке '+projectName(link.project_id),title:'Положение в колонке'}):null)):p('Нет проектов','muted'));node.classList.toggle('field-changed',record.changes.has('projects'));};listeners.push(field=>{if(field==='projects')paint();});paint();return node;}
     function payload(){
         const body={};for(const [field,value] of record.changes){if(field==='projects')continue;if(field==='title'){const text=String(value).trim();if(!text||text.length>300)throw Error('Название должно содержать от 1 до 300 символов');body.title=text;}
             else if(field==='coworkers'){const old=record.base.get(field)||[],add=value.filter(id=>!old.includes(id)),remove=old.filter(id=>!value.includes(id));if(add.length>50||remove.length>50)throw Error('За одно сохранение можно добавить или убрать до 50 соисполнителей');if(add.length)body.coworkers_add=add;if(remove.length)body.coworkers_remove=remove;}
@@ -3197,7 +3256,7 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(epoch!==session||!host.isConnected)return;
         acceptProjects((task.projects||[]).map(x=>Number(x.project_id)===Number(body.project_id)?{...x,stage_id:body.stage_id,...(Number.isFinite(saved.sort)?{sort:saved.sort}:{})}:x));toast('Положение в колонке сохранено');
     }
-    return {get,set,edit,title,property,projectPanel,payload,check,hasChanges:()=>record.changes.size>0,changed:field=>record.changes.has(field),listen:fn=>listeners.push(fn),onChange:fn=>{notify=fn;},clear:()=>{record.changes.clear();record.base.clear();taskFieldDrafts.delete(key);},lock:value=>{locked=value;host.querySelector('[data-task-title-edit]')?.setAttribute('contenteditable',value?'false':'plaintext-only');}};
+    return {get,set,edit,title,property,projectPanel,payload,check,editing:()=>!!openEditor,finish:()=>openEditor?.finish(),hasChanges:()=>record.changes.size>0,changed:field=>record.changes.has(field),listen:fn=>listeners.push(fn),onChange:fn=>{notify=fn;},clear:()=>{record.changes.clear();record.base.clear();taskFieldDrafts.delete(key);},lock:value=>{locked=value;host.querySelector('[data-task-title-edit]')?.setAttribute('contenteditable',value?'false':'plaintext-only');}};
 }
 // Ctrl+S is global for a task details screen, never for an unrelated modal.
 document.addEventListener('keydown',event=>{if(!desktop||event.key.toLowerCase()!=='s'||!(event.ctrlKey||event.metaKey)||event.altKey||event.isComposing||activeModal||route.name!=='task')return;const save=currentView?.node.querySelector('.description-actions:not([hidden]) .primary');if(!currentView?.node.querySelector('.task-inline-title'))return;event.preventDefault();event.stopPropagation();if(save&&!save.disabled&&!event.repeat)save.click();},true);
@@ -3211,16 +3270,17 @@ function taskDescription(task,writable,owner,draft){
     const draftKey=String(activeProfileId)+':'+key,restored=volatileDescriptionDrafts.get(draftKey)||preferences.descriptionDrafts?.[key],field=h('textarea',{maxlength:100000,'aria-label':'Описание задачи'});field.value=restored?restored.text:original;
     const editor=markdownEditor(field,task),pick=picker({multiple:true,accumulate:true}),allowProtected=h('input',{type:'checkbox'}),attach=div('description-attachments hidden',pick.node,h('label',{class:'choice'},allowProtected,'Использовать защищённые ссылки на изображения, если прямой адрес недоступен'));
     const state=p('','muted description-state'),error=div('error hidden'),panel=div('card task-description'),actions=div('description-actions');
+    let autosaveTimer, pendingNavigation=null;
     let savedBase=restored?.base||base,dirty=false,disposed=false,writing=false;
     const getQueued=()=>{try{return pick.get();}catch{return null;}};
     function update(){if(disposed||epoch!==session||writing)return;const queued=getQueued();dirty=field.value!==original||!!queued?.length||!!restored&&savedBase!==base||field.dataset.richTooLong==='true';panel.dataset.descriptionDirty=String(dirty||draft.hasChanges());actions.hidden=!(dirty||draft.hasChanges());
-        if(!dirty){volatileDescriptionDrafts.delete(draftKey);if(preferences.descriptionDrafts[key]){delete preferences.descriptionDrafts[key];persistPreferences();}state.textContent=draft.hasChanges()?'Изменения полей · '+(desktop?'Ctrl+S — сохранить':'Сохраните изменения'):'';save.disabled=false;return;}
+        if(!dirty){volatileDescriptionDrafts.delete(draftKey);if(preferences.descriptionDrafts[key]){delete preferences.descriptionDrafts[key];persistPreferences();}state.textContent=draft.hasChanges()?'Изменения сохранятся после выхода из поля':'';save.disabled=false;return;}
         save.disabled=field.dataset.richTooLong==='true';const text=pick.draftText(field.value);
         const old=preferences.descriptionDrafts[key];
         // Never evict another unsaved draft. The editor still retains text if
         // the protected state reaches its existing storage size limit.
         const next={text,base:savedBase,updatedAt:Date.now()};
-        try{const drafts={...preferences.descriptionDrafts,[key]:next};P.normalize({...preferences,descriptionDrafts:drafts});preferences.descriptionDrafts=drafts;const ok=persistPreferences();if(!ok)throw Error('Запись не удалась');volatileDescriptionDrafts.delete(draftKey);state.textContent=savedBase!==base?'Описание изменилось на сервере. При сохранении будет показан конфликт.':'Несохранённые изменения · '+(desktop?'Ctrl+S':'Ctrl+Enter')+' — сохранить';}
+        try{const drafts={...preferences.descriptionDrafts,[key]:next};P.normalize({...preferences,descriptionDrafts:drafts});preferences.descriptionDrafts=drafts;const ok=persistPreferences();if(!ok)throw Error('Запись не удалась');volatileDescriptionDrafts.delete(draftKey);state.textContent=savedBase!==base?'Описание изменилось на сервере. При сохранении будет показан конфликт.':'Изменения сохранятся после выхода из описания';}
         catch(e){if(old)preferences.descriptionDrafts[key]=old;else delete preferences.descriptionDrafts[key];volatileDescriptionDrafts.set(draftKey,next);state.textContent='Черновик только в памяти. Сохраните описание до закрытия приложения.';}
     }
     async function discardChanges(){
@@ -3236,10 +3296,11 @@ function taskDescription(task,writable,owner,draft){
         modal('Конфликт изменений',stack(p('Пока вы редактировали задачу, данные на сервере изменились. Ничего из общего черновика не отправлено.','muted'),details,p('Можно продолжить редактирование, либо удалить свой черновик и загрузить актуальную задачу. Уже сохранённые отдельные изменения проектов и вложений не отменяются.','muted'),failure),null,[b('Продолжить редактирование',()=>{if(!busy)closeModal();},'secondary'),discard]);
     }
     const cancel=b('Отменить',()=>{if(busy||!(dirty||draft.hasChanges()))return;confirmAction('Отменить изменения задачи?','Черновик полей и описания будет удалён. Уже сохранённые проекты, этапы и отправленные файлы не изменятся.',discardChanges);},'secondary');
-    const save=b('Сохранить',async()=>{
+    async function saveChanges(afterSave){
         if(busy||writing||epoch!==session||disposed)return;
         if(field.dataset.richTooLong==='true'){toast('Достигнут лимит описания');return;}
-        busy=true;writing=true;draft.lock(true);field.readOnly=true;save.disabled=true;cancel.disabled=true;error.classList.add('hidden');
+        let saved=false;
+        busy=true;writing=true;owner.node.inert=true;draft.lock(true);field.readOnly=true;save.disabled=true;cancel.disabled=true;error.classList.add('hidden');
         try{
             const queued=pick.get().slice(),template=field.value,patch=draft.payload();
             if(queued.some(f=>f.uploadUncertain))throw Error('Проверьте вложения задачи. Удалите неопределённый файл из очереди перед повторной отправкой.');
@@ -3256,17 +3317,51 @@ function taskDescription(task,writable,owner,draft){
             if(epoch!==session||disposed)return;
             draft.clear();volatileDescriptionDrafts.delete(draftKey);delete preferences.descriptionDrafts[key];persistPreferences(true);panel.dataset.descriptionDirty='false';dirty=false;
             toast(protectedOnly.length?'Задача сохранена. Защищённые изображения остались во вложениях.':'Изменения задачи сохранены');loadTimer(true);
-            draw({smooth:true});
+            saved=true;
+            if(!afterSave&&!pendingNavigation)draw({smooth:true});
+            return true;
         }catch(e){if(epoch===session&&!disposed){const message=errText(e);error.textContent=message;error.classList.remove('hidden');if(e instanceof TaskEditConflict)showConflict(e.conflicts);else toast(message);}}
-        finally{writing=false;busy=false;if(!disposed){draft.lock(false);field.readOnly=false;save.disabled=false;cancel.disabled=false;update();}}
-    },'primary');
+        finally{clearTimeout(autosaveTimer);writing=false;busy=false;if(!disposed){owner.node.inert=false;draft.lock(false);field.readOnly=false;save.disabled=false;cancel.disabled=false;if(!saved)update();}
+            const next=pendingNavigation;pendingNavigation=null;
+            if(saved&&next&&!disposed&&epoch===session)next();
+        }
+    }
+    const save=b('Сохранить',()=>saveChanges(false),'primary');
+    if(owner)owner.beforeLeave=next=>{
+        if(!draft.editing()&&!dirty&&!draft.hasChanges())return false;
+        if(owner.leaving)return true;
+        if(writing){pendingNavigation=next;return true;}
+        owner.leaving=true;
+        (async()=>{
+            try{
+                if(draft.editing()&&!await draft.finish())return;
+                if((dirty||draft.hasChanges())&&!await saveChanges(true))return;
+                if(!disposed&&epoch===session)next();
+            }finally{owner.leaving=false;}
+        })();
+        return true;
+    };
+    function scheduleSave(){
+        clearTimeout(autosaveTimer);
+        autosaveTimer=setTimeout(()=>{
+            if(disposed||epoch!==session||activeModal||actions.hidden||save.disabled||!panel.isConnected||owner?.leaving||draft.editing())return;
+            const focused=document.activeElement;
+            if(focused?.closest('.task-inline-fields,.task-inline-title,.task-description,.description-actions'))return;
+            if(busy){scheduleSave();return;}
+            save.click();
+        },200);
+    }
+    owner?.node.addEventListener('taskeditend',scheduleSave);
+    owner?.node.addEventListener('focusout',e=>{
+        if(e.target.closest('.task-inline-title,.task-description')&&!e.relatedTarget?.closest('.task-description'))scheduleSave();
+    });
     add(actions,state,cancel,save);
     add(panel,div('section-head',H('Описание'),b(ico('image'),()=>{attach.classList.toggle('hidden');},'description-attach-button',{'aria-label':'Добавить файлы в описание',title:'Добавить файлы в описание'})),editor,attach,error,actions);
     bindEditorAttachments(field,pick);field.addEventListener('input',update);field.addEventListener('richlimit',()=>{panel.dataset.descriptionDirty='true';dirty=true;actions.hidden=false;save.disabled=true;state.textContent='Описание превышает лимит. Уменьшите текст.';});field.closest('.markdown-editor').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.isComposing){e.preventDefault();if(!e.repeat&&!save.disabled&&!actions.hidden)save.click();}});
     // A document chosen by the file picker has no inline marker, so observe
     // queue mutations as well. Don't touch the editable DOM on queue updates.
     const changes=new MutationObserver(()=>{if(getQueued()?.length)attach.classList.remove('hidden');update();});changes.observe(pick.node.querySelector('.picked-files'),{childList:true});pick.node.addEventListener('attachmentqueuechange',()=>{if(getQueued()?.length)attach.classList.remove('hidden');update();});
-    if(owner)owner.dispose=()=>{disposed=true;changes.disconnect();if(getQueued()?.some(f=>!f.uploadedLink))toast('Черновик текста сохранён. Неотправленные файлы нужно прикрепить заново.');pick.cleanup();};
+    if(owner)owner.dispose=()=>{disposed=true;clearTimeout(autosaveTimer);changes.disconnect();if(getQueued()?.some(f=>!f.uploadedLink))toast('Черновик текста сохранён. Неотправленные файлы нужно прикрепить заново.');pick.cleanup();};
     draft.onChange(update);update();return panel;
 }
 async function taskScreen(host, alive, currentRoute) {
@@ -3286,7 +3381,7 @@ async function taskScreen(host, alive, currentRoute) {
     replace(host,
         div('task-header',
             div('task-control-row',
-                div('task-status-group',writable?b([status(draft?draft.get('state'):task.state),ico('down')],()=>draft?draft.edit('state'):taskStateForm(task),'task-status-control',{'aria-label':'Статус',title:'Изменить статус'}):status(task.state),h('span',{class:'muted task-number',text:'#'+task.id})),
+                div('task-status-group',writable?b([status(draft?draft.get('state'):task.state),ico('down')],e=>draft?draft.edit('state',e.currentTarget):taskStateForm(task),'task-status-control',{'aria-label':'Статус',title:'Изменить статус'}):status(task.state),h('span',{class:'muted task-number',text:'#'+task.id})),
                 div('task-main-actions',
                     writable&&reviewAllowed?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>host.querySelector('[data-description-dirty=true]')?toast('Сначала сохраните или отмените изменения задачи.'):quickState(task.id,task.state==='done'?'open':'done'),'task-state-control',{'aria-label':completeLabel,title:completeLabel}):null,
                     writable&&task.state==='review'&&canReviewTask(task)?b(ico('back'),()=>host.querySelector('[data-description-dirty=true]')?toast('Сначала сохраните или отмените изменения задачи.'):quickState(task.id,'open'),'task-state-control',{'aria-label':'Вернуть в работу',title:'Вернуть в работу'}):null,
@@ -3296,7 +3391,7 @@ async function taskScreen(host, alive, currentRoute) {
             div('task-title-row row',draft?draft.title():h('h2',{class:'task-name grow',text:task.title||'Без названия'}))),
         div('segmented', [['details','Карточка'], ['comments','Комментарии' + (task.comments ? ' · ' + task.comments : '')], ['feed','История']]
             .filter(([id]) => id !== 'comments' || can('comments:read') || can('comments:write'))
-            .map(([id, title]) => b(title, () => { route = {...currentRoute, panel:id}; draw(); }, 'segment ' + (panel === id ? 'active' : '')))));
+            .map(([id, title]) => b(title, () => { const switchPanel=()=>{route={...currentRoute,panel:id};draw();};if(!owner?.beforeLeave?.(switchPanel))switchPanel(); }, 'segment ' + (panel === id ? 'active' : '')))));
     if (panel === 'comments') { host.classList.add('task-comments');commentsPanel(host, alive, task); return; }
     if (panel === 'feed') { feedPanel(host, alive, task); return; }
 
@@ -3867,15 +3962,15 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTasky 0.7.2 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTasky 0.7.3 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
-async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('E-mail',userEmail(users.get(String(me.user.id)))||(can('users:pii')?'Не указан':'Недоступен для этого ключа')),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}
+async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}
 async function peopleScreen(host,alive){
     add(host,busyBox());const first=await call('listUsers');if(!alive())return;
     const owner=currentView,search=h('input',{type:'search',placeholder:'Имя, e-mail, должность или отдел','aria-label':'Поиск сотрудников'}),group=h('select',{'aria-label':'Отдел'}),counter=p('','muted');
     let data=first;replace(host,counter);mountFilters(host,search,group);
-    const listing=localPagedList(host,'people',u=>b([userAvatar(u.id,{name:u.name}),div('grow',h('strong',{text:u.name}),p([u.position,groupName(u.group_id),u.role==='dismissed'?'Уволен':u.role==='admin'?'Администратор':null].filter(Boolean).join(' · '),'muted'),userEmail(u)?p(userEmail(u),'user-option-email'):null),ico('chevron')],()=>personDetail(u),'person-card'),'Сотрудники не найдены');
+    const listing=localPagedList(host,'people',u=>b([userAvatar(u.id,{name:u.name}),div('grow',h('strong',{text:u.name}),p([u.position,groupName(u.group_id),u.role==='dismissed'?'Уволен':u.role==='admin'?'Администратор':null].filter(Boolean).join(' · '),'muted')),ico('chevron')],()=>personDetail(u),'person-card'),'Сотрудники не найдены');
     function choices(){const selected=group.value;replace(group,h('option',{value:''},'Все отделы'),groupOpts().map(([id,name])=>h('option',{value:id},name)));group.value=selected;if(group.selectedIndex<0)group.value='';}
     function redraw(reset=false){const q=search.value.toLowerCase(),selected=group.value;filterSummary(host,[selected?groupName(selected):'Все сотрудники',q?'Поиск: '+search.value:null].filter(Boolean).join(' · '));const filtered=(data.users||[]).filter(u=>(!selected||String(u.group_id)===selected)&&(!q||[u.name,u.position,groupName(u.group_id),userEmail(u)].filter(Boolean).join(' ').toLowerCase().includes(q)));counter.textContent=filtered.length+' сотрудников';
         const entries=sortedPeople(filtered).map(u=>({key:'item:'+u.id,fingerprint:JSON.stringify([u,groupName(u.group_id)]),item:u}));
@@ -3884,7 +3979,7 @@ async function peopleScreen(host,alive){
     search.addEventListener('input',()=>redraw(true));group.addEventListener('change',()=>redraw(true));choices();redraw();
     if(owner?.node===host)owner.refreshers.push(async(force=false)=>{const updated=await call('listUsers',{},true);if(!alive()||currentView!==owner||!force&&!canRefresh())return;if(JSON.stringify(data)===JSON.stringify(updated))return;const groupsChanged=JSON.stringify(data.groups)!==JSON.stringify(updated.groups);data=updated;if(groupsChanged)choices();redraw();});
 }
-function personDetail(u){const canPhoto=can('users:write')&&u.role!=='dismissed'&&(u.id===me.user.id||me.user.role==='admin');modal(u.name,stack(div('profile-top',userAvatar(u.id,{size:'huge',name:u.name}),p(u.position||'','muted')),infoRow('ID',u.id),infoRow('Отдел',groupName(u.group_id)),infoRow('Роль',u.role),infoRow('E-mail',userEmail(u)||(can('users:pii')?'Не указан':'Недоступен для этого ключа')), ...(can('users:pii')?['phone','telegram','note'].map(k=>infoRow(({phone:'Телефон',telegram:'Telegram',note:'Заметка'})[k],u[k]||'—')):[]),u.photo?b('Копировать ссылку на фото',()=>native('copy',{text:u.photo}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'quiet full'):p('Фото не задано','muted'),canPhoto?b('Установить фото',()=>photoForm(u),'primary full'):null,canPhoto?b('Сбросить фото',()=>confirmAction('Сбросить фото?','Фото сотрудника удалится во всех аккаунтах Tasky.',()=>mutate('deleteUserPhoto',{path:{user_id:u.id}})),'danger-outline full'):null));}
+function personDetail(u){const canPhoto=can('users:write')&&u.role!=='dismissed'&&(u.id===me.user.id||me.user.role==='admin');modal(u.name,stack(div('profile-top',userAvatar(u.id,{size:'huge',name:u.name}),p(u.position||'','muted')),infoRow('ID',u.id),infoRow('Отдел',groupName(u.group_id)),infoRow('Роль',u.role), ...(can('users:pii')?['phone','telegram','note'].map(k=>infoRow(({phone:'Телефон',telegram:'Telegram',note:'Заметка'})[k],u[k]||'—')):[]),u.photo?b('Копировать ссылку на фото',()=>native('copy',{text:u.photo}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'quiet full'):p('Фото не задано','muted'),canPhoto?b('Установить фото',()=>photoForm(u),'primary full'):null,canPhoto?b('Сбросить фото',()=>confirmAction('Сбросить фото?','Фото сотрудника удалится во всех аккаунтах Tasky.',()=>mutate('deleteUserPhoto',{path:{user_id:u.id}})),'danger-outline full'):null));}
 function photoForm(u){const pick=picker({photo:true});form('Фото сотрудника',[],async()=>{if(pick.get().length!==1)throw Error('Выберите JPEG или PNG');await mutate('setUserPhoto',{path:{user_id:u.id},photo:pick.get()[0]});},{extra:pick.node,cleanup:pick.cleanup,submit:'Загрузить',intro:'JPEG или PNG, не более 4096 пикселей по стороне. Tasky уменьшит фото до 1024 пикселей по большей стороне.'});}
 async function customScreen(host,alive){add(host,busyBox());const r=await call('listCustomFields');if(!alive())return;if(currentView?.node===host)currentView.watches.push({id:'listCustomFields',args:{},value:JSON.stringify(r)});replace(host,info('Поля аккаунта можно использовать при создании, изменении и фильтрации задач.'));const listing=localPagedList(host,'custom-fields',f=>card(row(H(f.name),chip(f.type)),p(f.descr||'','muted'),infoRow('ID',f.id),infoRow('Проекты',(f.projects||[]).length?f.projects.map(projectName).join(', '):'Все проекты'),f.enums?.length?div('tags',f.enums.map(e=>chip(e.name+' · '+e.id))):null),'Кастомных полей нет');listing.set((r.custom_fields||[]).map(f=>({key:'item:'+f.id,fingerprint:JSON.stringify(f),item:f})));}
 const R=window.TaskyReports;

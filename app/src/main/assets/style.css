@@ -1140,3 +1140,14 @@ textarea.markdown-storage[hidden] { display:none!important; }
 .preset-buttons { display:flex; flex-wrap:wrap; gap:5px; }
 .preset-buttons > button { max-width:100%; min-height:32px; padding:5px 10px; white-space:normal; overflow-wrap:anywhere; font-size:12px; }
 .user-options .choice { min-width:0; }
+
+.topbar.with-timer-title { display:grid; grid-template-columns:minmax(0,1fr) 25%; align-items:center; column-gap:4px; }
+.header-timer { padding:2px 4px; min-width:0; min-height:32px; color:var(--accent-ink); background:var(--tint); text-align:start; }
+.header-timer span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:11px; line-height:1.15; }
+.content.task-detail .task-editable-field { grid-template-columns:minmax(65px,.75fr) minmax(0,1fr); width:100%; color:var(--text); text-align:start; background:transparent; }
+.task-inline-fields { grid-column:1 / -1; min-width:0; padding:6px; text-align:start; }
+.inline-project-name { color:inherit; background:transparent; font:inherit; text-align:start; padding:4px 0; min-width:0; }
+
+.topbar.with-timer-title.has-filters .topbar-main { grid-column:1 / -1; grid-row:1; }
+.topbar.with-timer-title.has-filters .top-account,.topbar.with-timer-title.has-filters h1 { margin-inline-end:25%; }
+.topbar.with-timer-title.has-filters .header-timer { grid-column:2; grid-row:1; position:relative; }

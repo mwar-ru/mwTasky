@@ -369,16 +369,15 @@ with sync_playwright() as pw:
     expect(button('Изменить')).to_have_count(0)
     button('Изменить ответственного').click()
     responsible_picker = page.locator('.user-select').first
-    responsible_picker.locator('summary').click()
+    expect(page.locator('.overlay')).to_have_count(0)
     avatar_loaded(responsible_picker.locator('.user-options'), 10)
-    responsible_picker.locator('summary').click()
-    button('Применить').click()
+    button('Готово').click()
     page.locator('.overlay').wait_for(state='detached')
     prior_writes=page.evaluate("window.__requests.filter(r=>r.operation==='updateTask').length")
     # Simulate a different client changing the very same field after editing began.
     page.locator('.task-inline-title').fill('Мой черновик')
     page.evaluate("window.__taskyFixture.remoteEditTask(5513,{title:'Изменение другого пользователя'})")
-    page.locator('.description-actions').get_by_role('button',name='Сохранить',exact=True).click()
+    page.locator('.task-inline-title').press('Enter')
     expect(page.locator('.overlay').get_by_role('heading',name='Конфликт изменений',exact=True)).to_be_visible()
     expect(page.locator('.overlay')).to_contain_text('Изменение другого пользователя')
     expect(page.locator('.overlay')).to_contain_text('Мой черновик')
@@ -392,24 +391,16 @@ with sync_playwright() as pw:
     assert page.evaluate("window.__requests.filter(r=>r.operation==='updateTask').length")==prior_writes
     page.locator('.task-inline-title').fill('Обновлённый договор')
     assert page.evaluate("window.__requests.filter(r=>r.operation==='updateTask').length")==prior_writes
-    # A separate project/stage operation commits immediately, without losing the title draft.
-    button('Изменить этап Редизайн сайта').click()
-    page.get_by_label('Этап',exact=True).select_option('1205')
-    button('Применить').click()
-    page.locator('.overlay').wait_for(state='detached')
-    assert request_body('changeTaskProjects') == {'add':[{'project_id':301,'stage_id':1205}]}
-    button('Изменить этап Редизайн сайта').click()
-    page.get_by_label('Этап',exact=True).select_option('1204')
-    button('Применить').click()
-    page.locator('.overlay').wait_for(state='detached')
-    assert request_body('changeTaskProjects') == {'add':[{'project_id':301,'stage_id':1204}]}
-    expect(page.locator('.task-inline-title')).to_have_text('Обновлённый договор')
-    assert page.evaluate("window.__requests.filter(r=>r.operation==='updateTask').length")==prior_writes
-    page.locator('.description-actions').get_by_role('button',name='Сохранить',exact=True).click()
+    page.locator('.task-inline-title').press('Enter')
     page.wait_for_function("n=>window.__requests.filter(r=>r.operation==='updateTask').length===n+1",arg=prior_writes)
-    heading('Обновлённый договор').wait_for()
     expect(page.locator('.description-actions')).to_be_hidden()
-    assert request_body('updateTask') == {'title': 'Обновлённый договор'}, last_req('updateTask')
+    assert request_body('updateTask') == {'title':'Обновлённый договор'}
+    for stage in ['1205','1204']:
+        button('Изменить этап Редизайн сайта').click()
+        page.get_by_label('Этап',exact=True).select_option(stage)
+        expect(page.locator('.task-inline-fields')).to_have_count(0)
+        assert request_body('changeTaskProjects') == {'add':[{'project_id':301,'stage_id':int(stage)}]}
+    expect(page.locator('.task-inline-title')).to_have_text('Обновлённый договор')
 
     # Tasky accepts calendar values without a timezone. A non-UTC browser
     # context catches accidental conversion of the chosen 18:45 into UTC.
@@ -417,9 +408,7 @@ with sync_playwright() as pw:
     deadline = page.get_by_label('Срок выполнения', exact=True)
     expect(deadline).to_have_attribute('type', 'datetime-local')
     deadline.fill('2031-07-18T18:45')
-    button('Применить').click()
-    page.locator('.overlay').wait_for(state='detached')
-    page.locator('.description-actions').get_by_role('button',name='Сохранить',exact=True).click()
+    deadline.press('Enter')
     page.wait_for_function("window.__requests.filter(r=>r.operation==='updateTask').at(-1)?.body?.text?.includes('2031-07-18 18:45')")
     expect(page.locator('.description-actions')).to_be_hidden()
     assert request_body('updateTask') == {'complete_at': '2031-07-18 18:45'}, last_req('updateTask')
@@ -959,7 +948,7 @@ with sync_playwright() as pw:
     avatar_loaded(person, 17)
     old_photo = person.locator('img').get_attribute('src')
     person.click()
-    page.locator('.overlay').get_by_text('anna@example.test', exact=True).wait_for()
+    expect(page.locator('.overlay').get_by_text('E-mail', exact=True)).to_have_count(0)
     avatar_loaded(page.locator('.overlay'), 17)
     button('Установить фото').click()
     button('Выбрать JPEG или PNG').click()
@@ -1050,6 +1039,14 @@ with sync_playwright() as pw:
     restored.evaluate('window.taskyResume()')
     restored.wait_for_timeout(400)
     expect(restored_dock).to_have_count(0)
+    mini=restored.locator('.topbar .header-timer')
+    expect(mini).to_be_visible()
+    assert mini.inner_text().strip()
+    expect(mini.locator('.timer-digits,svg')).to_have_count(0)
+    mini.click()
+    expect(restored_dock.locator('.timer-dock-main')).to_be_visible()
+    expect(mini).to_have_count(0)
+    restored_dock.locator('.dock-close').click()
     assert restored.evaluate('window.__taskyFixture.history()') == 5513
 
     restored.evaluate('window.__taskyFixture.remoteStart(5516,120)')
