@@ -626,8 +626,9 @@ with sync_playwright() as pw:
     button('Выбрать файлы').click()
     expect(page.locator('.picked-files [data-presentation=document]').get_by_text('description-paperclip.jpg',exact=True)).to_be_visible()
     snapshot('description-attachment-queue')
-    expect(page.locator('.description-actions').get_by_role('button',name='Сохранить',exact=True)).to_be_visible()
-    page.locator('.description-actions').get_by_role('button',name='Сохранить',exact=True).click()
+    # Complete editing via focus exit. A screenshot can outlast the autosave debounce.
+    page.evaluate("""() => { const editor=document.querySelector('.task-description .rich-editor');
+        if(editor?.isConnected){editor.focus();editor.blur();} }""")
     page.wait_for_function("window.__requests.some(r=>r.operation==='updateTask'&&r.body?.text?.includes('[description.txt](https://api.tasky.online/v2/tasks/'))")
     body=json.loads(last_req('updateTask')['body']['text'])['body']
     assert body.index('Описание перед картинкой') < body.index('![inline.JPG](') < body.index('Описание после картинки') < body.index('[description.txt](')
@@ -1077,6 +1078,9 @@ with sync_playwright() as pw:
     restored.evaluate('window.__taskyFixture.remoteStart(5516,120)')
     restored.wait_for_timeout(1300)
     restored.evaluate('window.taskyResume()')
+    restored.wait_for_function('window.__taskyFixture.history() === 5516')
+    expect(mini).to_be_visible()
+    mini.click()
     expect(restored_dock).to_have_attribute('data-task-id','5516')
     expect(restored_dock).to_have_attribute('data-timer-status','running')
     restored.wait_for_function('window.__taskyFixture.history() === 5516')

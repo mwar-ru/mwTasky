@@ -88,7 +88,7 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         FrameLayout root=new FrameLayout(this);root.setBackgroundColor(bg);web=new WebView(this);web.setBackgroundColor(bg);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
         if(android.os.Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(i.left,i.top,i.right,i.bottom);return WindowInsets.CONSUMED;});
-        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(false);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);WebView.setWebContentsDebuggingEnabled(false);
+        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);WebView.setWebContentsDebuggingEnabled(false);
         WebViewAssetLoader loader=new WebViewAssetLoader.Builder().addPathHandler("/assets/",new WebViewAssetLoader.AssetsPathHandler(this)).build();
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !HOME.equals(r.getUrl().toString());}
@@ -173,6 +173,7 @@ public final class MainActivity extends Activity {
     }
     private String bridgeError(Exception error) {
         if(error instanceof TokenVault.VaultException)return error.getMessage();
+        if(error.getMessage()!=null && error.getMessage().matches("HTTP [0-9]{3}"))return "Провайдер вернул "+error.getMessage();
         if(error instanceof ScopeChanged)return "Подключение изменилось. Повторите действие.";
         if(error instanceof java.net.UnknownHostException)return "Нет связи с Tasky: ошибка DNS";
         if(error instanceof java.net.SocketTimeoutException||error instanceof InterruptedIOException)return "Сервер не ответил вовремя. Перед повтором изменения проверьте данные.";
@@ -214,7 +215,7 @@ public final class MainActivity extends Activity {
             try{pool.execute(()->{
                 try{
                     JSONObject p=new JSONObject(payload);
-                    if(Arrays.asList("send","timerHistory","uiState","pick","importFile","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock").contains(command)){
+                    if(Arrays.asList("send","timerHistory","uiState","pick","importFile","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock","aiProvider").contains(command)){
                         synchronized(sessionLock){requireCurrent(scope,false);expectedProfile(command,p,scope);}
                     }
                     switch(command){
@@ -228,6 +229,7 @@ public final class MainActivity extends Activity {
                             replyForEpoch(id,true,obj("done",true),epoch);break;
                         }
                         case "timerHistory":replyForScope(id,true,timerHistory(p,scope),scope);break;
+                        case "aiProvider":replyForScope(id,true,aiProvider(p,scope),scope);break;
                         case "uiState":replyForScope(id,true,uiState(p,scope),scope);break;
                         case "previewImage":replyForScope(id,true,previewImage(p,scope),scope);break;
                         case "projectIconImport":{JSONObject out;synchronized(sessionLock){requireCurrent(scope,false);out=LocalExtras.icons(MainActivity.this,scope.profileId,p);}replyForScope(id,true,out,scope);break;}
@@ -334,6 +336,42 @@ public final class MainActivity extends Activity {
                 default:throw new IllegalArgumentException();
             }
         }
+    }
+    private JSONObject aiProvider(JSONObject p,Scope scope)throws Exception{
+        HttpUrl url=HttpUrl.parse(p.getString("url"));
+        if(url==null||!url.username().isEmpty()||!url.password().isEmpty()||url.query()!=null||url.fragment()!=null)throw new IllegalArgumentException();
+        String base=url.toString().replaceAll("/+$",""),v1=base.endsWith("/v1")?base:base+"/v1",root=v1.substring(0,v1.length()-3);
+        String action=p.getString("action"),key=new JSONArray().put(p.getString("provider")).put(base).toString(),token;
+        synchronized(sessionLock){
+            requireCurrent(scope,false);
+            token=vault.aiSecret(scope.profileId,key,action.equals("secret")?p.getString("token"):null);
+        }
+        if(action.equals("secret"))return new JSONObject();
+        String target;
+        switch(action){
+            case "models":target=v1+"/models";break;
+            case "chat":target=v1+"/chat/completions";break;
+            case "props":target=root+"/props";break;
+            case "show":target=root+"/api/show";break;
+            case "ollama":target=root+"/api/chat";break;
+            default:throw new IllegalArgumentException();
+        }
+        Request.Builder request=new Request.Builder().url(target);
+        if(!token.isEmpty())request.header("Authorization","Bearer "+token);
+        if(p.has("body"))request.post(RequestBody.create(MediaType.parse("application/json"),p.getJSONObject("body").toString()));
+        Call call=http.newBuilder().callTimeout(0,TimeUnit.SECONDS).readTimeout(5,TimeUnit.MINUTES).build().newCall(request.build());
+        synchronized(sessionLock){requireCurrent(scope,false);activeCalls.add(call);}
+        try(Response r=call.execute()){
+            if(!r.isSuccessful())throw new IOException("HTTP "+r.code());
+            if(!action.equals("chat")&&!action.equals("ollama"))return new JSONObject(new String(readLimited(r.body().byteStream(),JSON_LIMIT),StandardCharsets.UTF_8));
+            String job=p.getString("job"),line;
+            while((line=r.body().source().readUtf8Line())!=null){
+                if(line.isEmpty())continue;
+                String event=new JSONObject().put("job",job).put("line",line).toString();
+                runOnUiThread(()->{if(!destroyed&&session==scope.epoch&&web!=null)web.evaluateJavascript("window.taskyAiChunk("+event+")",null);});
+            }
+            return new JSONObject();
+        }finally{synchronized(sessionLock){activeCalls.remove(call);}}
     }
     private JSONObject uiState(JSONObject request,Scope scope)throws Exception{
         synchronized(sessionLock){

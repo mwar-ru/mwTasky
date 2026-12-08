@@ -289,6 +289,12 @@ final class TokenVault {
         commit(next, true);
         return active;
     }
+    synchronized String aiSecret(String id,String endpoint,String value)throws Exception {
+        JSONObject next=copy(),profile=required(next,id),secrets=profile.optJSONObject("aiSecrets");
+        if(secrets==null)secrets=new JSONObject();
+        if(value!=null){if(value.isEmpty())secrets.remove(endpoint);else secrets.put(endpoint,value);profile.put("aiSecrets",secrets);commit(next,false);}
+        return secrets.optString(endpoint,"");
+    }
     synchronized JSONObject uiState(String id) throws Exception {
         JSONObject value = required(load(), id).optJSONObject("uiState");
         return value == null ? new JSONObject() : new JSONObject(value.toString());

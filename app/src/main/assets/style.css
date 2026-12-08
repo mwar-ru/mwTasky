@@ -1160,3 +1160,28 @@ textarea.markdown-storage[hidden] { display:none!important; }
 
 .refresh-complete { position:absolute; top:100%; right:10px; margin-top:4px; display:flex; gap:5px; align-items:center; padding:4px 8px; font-size:12px; color:var(--accent-ink); background:var(--surface); border:1px solid var(--line); border-radius:6px; pointer-events:none; }
 .refresh-complete .icon-svg { width:15px; height:15px; }
+
+.topbar.ai-available {display:grid;grid-template-columns:minmax(0,1fr) 40px;align-items:center;gap:4px}
+.topbar.ai-available.with-timer-title {grid-template-columns:minmax(0,1fr) minmax(0,24%) 40px}
+.topbar.ai-available .topbar-main,.topbar.ai-available.with-timer-title.has-filters .topbar-main {grid-column:1;grid-row:1}
+.topbar.ai-available.with-timer-title.has-filters :is(.top-account,h1) {margin-inline-end:0}
+.topbar.ai-available .header-timer {grid-column:2;grid-row:1}
+.ai-toggle {grid-column:-2/-1;grid-row:1;font:bold italic 18px/1 system-ui;min-height:36px;color:var(--accent-ink);background:var(--tint)}
+.in-ai .ai-toggle {outline:2px solid var(--accent)}
+.in-ai > .content,.in-ai > .timer-dock,.in-ai .topbar :is(.filter-toggle,.page-save) {display:none!important}
+.ai-panel {width:min(100%,1000px);margin:auto;padding:12px 12px 100px;min-width:0}
+.ai-panel select,.ai-panel textarea {min-width:0;max-width:100%}
+.ai-panel textarea {flex:1;line-height:23px;resize:none}
+.ai-panel > .row:first-child {position:sticky;top:var(--task-control-top,60px);z-index:2;background:var(--bg);padding:4px 0}
+.ai-panel > .row:first-child > select {flex:1}
+.ai-panel > .row:last-child {position:sticky;bottom:calc(70px + env(safe-area-inset-bottom));background:var(--bg);padding:5px 0}
+.side-layout .ai-panel > .row:last-child {bottom:0}
+.ai-thread,.ai-message {display:grid;gap:8px;min-width:0}
+.ai-panel details {min-width:0;overflow-wrap:anywhere}
+.ai-panel summary {cursor:pointer}
+.ai-panel pre {max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 monospace}
+.ai-code {min-width:0;background:var(--surface2);padding:8px;border-radius:8px}
+.ai-key {color:var(--accent-ink);font-weight:bold}
+.ai-value {color:var(--text)}
+.ai-panel {min-height:calc(100dvh - var(--task-control-top,60px) - 70px)}
+.ai-panel > .row:last-child {margin-top:auto}

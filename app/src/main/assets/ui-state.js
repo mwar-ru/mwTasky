@@ -35,6 +35,18 @@
         if(['none','dots','grid','diagonal','waves','diamonds','illustrations'].includes(source.pattern))result.pattern=source.pattern;
         return result;
     }
+    function normalizeAI(raw){
+        const source=object(raw);
+        const initial=[{id:'ollama',name:'Ollama',url:'http://localhost:11434/v1',kind:'ollama'},{id:'llamacpp',name:'llama.cpp',url:'http://localhost:8080',kind:'llamacpp'}];
+        const providers=(Array.isArray(source.providers)?source.providers:initial).filter(x=>x&&/^[a-zA-Z0-9_-]+$/.test(x.id)&&/^https?:\/\/[^?#@\s]+$/.test(x.url)).map(x=>({
+            id:text(x.id,80),name:text(x.name,100),url:text(x.url,2048),kind:['ollama','llamacpp'].includes(x.kind)?x.kind:'compatible',
+            context:Math.max(1024,Math.min(131072,Number(x.context)||8192)),model:text(x.model,256),
+            models:(Array.isArray(x.models)?x.models:[]).filter(s=>typeof s==='string').map(s=>text(s,256)),
+            favorites:(Array.isArray(x.favorites)?x.favorites:[]).filter(s=>typeof s==='string').map(s=>text(s,256))
+        }));
+        const prompts=(Array.isArray(source.prompts)?source.prompts:[]).filter(x=>x&&['task','tasks','notifications'].includes(x.page)&&typeof x.body==='string').map(x=>({id:text(x.id,100),page:x.page,name:text(x.name,160),body:x.body,auto:x.auto===true}));
+        return {providers,preferred:providers.some(x=>x.id===source.preferred)?source.preferred:providers[0]?.id||'',prompts};
+    }
     function defaults() {
         return {
             version:1, recentDoneHours:24, autoImagePreviews:true, appearance:defaultAppearance(),
@@ -42,7 +54,7 @@
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
-            boards:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', userPresets:[]
+            boards:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', userPresets:[], ai:normalizeAI({})
         };
     }
     function sort(value, project) {
@@ -94,6 +106,7 @@
     function normalize(value) {
         const source = object(value), result = defaults();
         if (own(source, 'version') && source.version !== 1) throw Error('Эта версия настроек пока не поддерживается');
+        result.ai=normalizeAI(source.ai);
         result.appearance=normalizeAppearance(source.appearance);
         if(typeof source.autoImagePreviews==='boolean')result.autoImagePreviews=source.autoImagePreviews;
         if(Number.isInteger(source.recentDoneHours)&&source.recentDoneHours>=0&&source.recentDoneHours<=168)result.recentDoneHours=source.recentDoneHours;
