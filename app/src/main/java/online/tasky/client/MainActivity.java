@@ -185,7 +185,8 @@ public final class MainActivity extends Activity {
     }
     private final class Bridge {
         @JavascriptInterface public void call(String id,String command,String payload){
-            if(id==null||!id.matches("[0-9]{1,12}")||payload==null||payload.length()>2*1024*1024||destroyed)return;
+            if(id==null||!id.matches("[0-9]{1,12}")||payload==null||destroyed)return;
+            if(payload.length()>2*1024*1024){reply(id,false,"Слишком большой запрос");return;}
             if("takeNotificationInbox".equals(command)){runOnUiThread(()->{boolean show=notificationInboxRequested;notificationInboxRequested=false;reply(id,true,obj("show",show));});return;}
             if("takeTaskLink".equals(command)){
                 String url=pendingTaskLink.getAndSet(null);reply(id,true,obj("url",url==null?JSONObject.NULL:url));return;
@@ -349,6 +350,12 @@ public final class MainActivity extends Activity {
         if(action.equals("secret"))return new JSONObject();
         String target;
         switch(action){
+            case "cloud":{
+                String path=p.getString("path");
+                if(!Arrays.asList("https://api.openai.com/v1","https://api.f5ai.ru/v2","https://generativelanguage.googleapis.com/v1beta").contains(base)
+                    ||!path.matches("models(?:\\?[^#\\s]*)?|models/[\\w.-]+:streamGenerateContent\\?alt=sse|responses|conversations(?:/[\\w-]+)?"))throw new IllegalArgumentException();
+                target=base+"/"+path;break;
+            }
             case "models":target=v1+"/models";break;
             case "chat":target=v1+"/chat/completions";break;
             case "props":target=root+"/props";break;
@@ -357,20 +364,34 @@ public final class MainActivity extends Activity {
             default:throw new IllegalArgumentException();
         }
         Request.Builder request=new Request.Builder().url(target);
-        if(!token.isEmpty())request.header("Authorization","Bearer "+token);
-        if(p.has("body"))request.post(RequestBody.create(MediaType.parse("application/json"),p.getJSONObject("body").toString()));
+        if(!token.isEmpty()){
+            if(action.equals("cloud")&&base.equals("https://api.f5ai.ru/v2"))request.header("X-Auth-Token",token);
+            else if(action.equals("cloud")&&base.equals("https://generativelanguage.googleapis.com/v1beta"))request.header("x-goog-api-key",token);
+            else request.header("Authorization","Bearer "+token);
+        }
+        if(action.equals("cloud")&&p.optBoolean("remove"))request.delete();
+        else if(p.has("bodyText")||p.has("body"))request.post(RequestBody.create(MediaType.parse("application/json"),p.has("bodyText")?p.getString("bodyText"):p.getJSONObject("body").toString()));
         Call call=http.newBuilder().callTimeout(0,TimeUnit.SECONDS).readTimeout(5,TimeUnit.MINUTES).build().newCall(request.build());
         synchronized(sessionLock){requireCurrent(scope,false);activeCalls.add(call);}
         try(Response r=call.execute()){
-            if(!r.isSuccessful())throw new IOException("HTTP "+r.code());
-            if(!action.equals("chat")&&!action.equals("ollama"))return new JSONObject(new String(readLimited(r.body().byteStream(),JSON_LIMIT),StandardCharsets.UTF_8));
-            String job=p.getString("job"),line;
-            while((line=r.body().source().readUtf8Line())!=null){
-                if(line.isEmpty())continue;
-                String event=new JSONObject().put("job",job).put("line",line).toString();
+            if(!p.optBoolean("capture")){
+                if(!r.isSuccessful())throw new IOException("HTTP "+r.code());
+                return new JSONObject(new String(readLimited(r.body().byteStream(),JSON_LIMIT),StandardCharsets.UTF_8));
+            }
+            JSONObject receipt=new JSONObject().put("status",r.code());
+            if(!r.isSuccessful()||!p.optBoolean("stream"))return receipt.put("raw",r.body().string());
+            String job=p.getString("job");
+            Reader reader=r.body().charStream();
+            char[] chars=new char[8193];
+            int count;
+            while((count=reader.read(chars,0,chars.length-1))!=-1){
+                if(count>0&&Character.isHighSurrogate(chars[count-1])){
+                    int next=reader.read();if(next!=-1)chars[count++]=(char)next;
+                }
+                String event=new JSONObject().put("job",job).put("chunk",new String(chars,0,count)).toString();
                 runOnUiThread(()->{if(!destroyed&&session==scope.epoch&&web!=null)web.evaluateJavascript("window.taskyAiChunk("+event+")",null);});
             }
-            return new JSONObject();
+            return receipt;
         }finally{synchronized(sessionLock){activeCalls.remove(call);}}
     }
     private JSONObject uiState(JSONObject request,Scope scope)throws Exception{

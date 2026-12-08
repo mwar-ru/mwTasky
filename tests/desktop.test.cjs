@@ -223,3 +223,29 @@ test('AI provider settings export only public fields and keep the built-in promp
  assert.ok(!JSON.stringify(config).includes('provider-secret'));
  assert.ok(!JSON.stringify(config).includes('private conversation'));
 });
+
+test('cloud model transports send provider credentials separately from request bodies',async t=>{
+    const {request}=require('../desktop/ai-provider.cjs');
+    const bodyText='{"prompt":"пример"}';
+    for(const [url,path,header,value] of [
+        ['https://api.f5ai.ru/v2','responses','X-Auth-Token','fixture'],
+        ['https://api.openai.com/v1','responses','Authorization','Bearer fixture'],
+        ['https://generativelanguage.googleapis.com/v1beta','models/demo:streamGenerateContent?alt=sse','x-goog-api-key','fixture']
+    ]){
+        const body='data: {"text":"тест"}\r\n\r\n';
+        const mocked=t.mock.method(globalThis,'fetch',async(target,options)=>{
+            assert.equal(target,url+'/'+path);
+            assert.equal(options.body,bodyText);
+            assert.deepEqual(options.headers,{'Content-Type':'application/json',[header]:value});
+            assert.equal(options.redirect,'error');
+            return new Response(body,{status:200});
+        });
+        try{
+            const profile={aiSecrets:{[JSON.stringify(['demo',url])]:'fixture'}};
+            let received='';
+            const reply=await request({provider:'demo',action:'cloud',url,path,bodyText,stream:true,capture:true},profile,undefined,null,chunk=>received+=chunk);
+            assert.equal(received,body);
+            assert.equal(reply.status,200);
+        }finally{mocked.mock.restore();}
+    }
+});

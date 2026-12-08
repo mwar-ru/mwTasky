@@ -40,7 +40,8 @@ def mount(browser, initial=None, seed=True, before_app=None):
         if name == 'app.js' and before_app is not None:
             page.evaluate(before_app)
         page.add_script_tag(content=(ASSETS / name).read_text())
-        if name == 'api.js':
+        # Restoring a saved profile validates its AI settings through TaskyPreferences.
+        if name == 'ui-state.js':
             page.add_script_tag(content=(ROOT / 'tests/mock-bridge.js').read_text())
             if initial is None and seed:
                 page.evaluate('window.__taskyFixture.seedProfiles({includeReadonly:true})')
@@ -206,6 +207,7 @@ with sync_playwright() as pw:
     task_title(page, 'Передать материалы клиенту').wait_for()
     flush(page)
     initial = page.evaluate('window.__taskyFixture.exportLocalState()')
+    assert initial['uiStates'][primary['id']]['tasks']['preset'] == 'done'
     assert not errors, errors
     page.close()
     page, errors = mount(browser, initial=initial)
@@ -244,7 +246,7 @@ with sync_playwright() as pw:
     expect(page.locator('.content')).not_to_contain_text('Передать материалы клиенту')
     assert not page.evaluate('window.__taskyFixture.preferences().drafts || {}')
     assert not page.evaluate('window.__taskyFixture.preferences().recentTaskIds || []')
-    assert page.evaluate('window.__taskyFixture.history()') is None
+    page.wait_for_function('window.__taskyFixture.history() === 8811')
     no_overflow(page)
     snapshot(page, 'second-workspace')
 

@@ -39,7 +39,7 @@
         const source=object(raw);
         const initial=[{id:'ollama',name:'Ollama',url:'http://localhost:11434/v1',kind:'ollama'},{id:'llamacpp',name:'llama.cpp',url:'http://localhost:8080',kind:'llamacpp'}];
         const providers=(Array.isArray(source.providers)?source.providers:initial).filter(x=>x&&/^[a-zA-Z0-9_-]+$/.test(x.id)&&/^https?:\/\/[^?#@\s]+$/.test(x.url)).map(x=>({
-            id:text(x.id,80),name:text(x.name,100),url:text(x.url,2048),kind:['ollama','llamacpp'].includes(x.kind)?x.kind:'compatible',
+            id:text(x.id,80),name:text(x.name,100),url:text(x.url,2048),kind:['ollama','llamacpp','openai','gemini','f5','f5conversation'].includes(x.kind)?x.kind:'compatible',
             context:Math.max(1024,Math.min(131072,Number(x.context)||8192)),model:text(x.model,256),
             models:(Array.isArray(x.models)?x.models:[]).filter(s=>typeof s==='string').map(s=>text(s,256)),
             favorites:(Array.isArray(x.favorites)?x.favorites:[]).filter(s=>typeof s==='string').map(s=>text(s,256))

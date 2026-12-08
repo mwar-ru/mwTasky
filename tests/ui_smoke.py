@@ -157,7 +157,7 @@ with sync_playwright() as pw:
     dock = page.locator('.timer-dock')
     row_timer = page.locator('.task-row-timer[data-task-timer-id="5513"]')
     expect(row_timer.locator('.task-time')).to_have_text('01:00:00')
-    expect(dock).to_have_count(0)
+    expect(dock).to_have_attribute('data-timer-status','paused')
     list_request_count = page.evaluate("window.__requests.filter(r => r.operation === 'listTasks').length")
     page.evaluate("window.__taskListNode = document.querySelector('.tasks-list')")
     start_button = button('Запустить таймер задачи #5513')

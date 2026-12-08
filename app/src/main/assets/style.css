@@ -1163,8 +1163,12 @@ textarea.markdown-storage[hidden] { display:none!important; }
 
 .topbar.ai-available {display:grid;grid-template-columns:minmax(0,1fr) 40px;align-items:center;gap:4px}
 .topbar.ai-available.with-timer-title {grid-template-columns:minmax(0,1fr) minmax(0,24%) 40px}
-.topbar.ai-available .topbar-main,.topbar.ai-available.with-timer-title.has-filters .topbar-main {grid-column:1;grid-row:1}
-.topbar.ai-available.with-timer-title.has-filters :is(.top-account,h1) {margin-inline-end:0}
+.topbar.ai-available .topbar-main {grid-column:1;grid-row:1}
+/* The filter arrow is centered on the entire header, including the action columns. */
+.topbar.ai-available.has-filters .topbar-main {grid-column:1 / -1}
+.topbar.ai-available.has-filters :is(.top-account,h1) {margin-inline-end:44px}
+.topbar.ai-available.with-timer-title.has-filters :is(.top-account,h1) {margin-inline-end:calc(25% + 48px)}
+.topbar.ai-available .ai-toggle {position:relative}
 .topbar.ai-available .header-timer {grid-column:2;grid-row:1}
 .ai-toggle {grid-column:-2/-1;grid-row:1;font:bold italic 18px/1 system-ui;min-height:36px;color:var(--accent-ink);background:var(--tint)}
 .in-ai .ai-toggle {outline:2px solid var(--accent)}

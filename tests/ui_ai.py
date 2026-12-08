@@ -1,4 +1,4 @@
-"""CI checks for a streamed local-model conversation with the shipped UI."""
+"""CI checks for local and cloud model conversations with the shipped UI."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
@@ -23,8 +23,24 @@ with sync_playwright() as pw:
             if(cmd!=='aiProvider')return originalCall(id,cmd,json);
             const p=JSON.parse(json);
             setTimeout(()=>{
+                if(p.action==='cloud'){
+                    window.__cloudCalls??=[];window.__cloudCalls.push(p);
+                    const reply=data=>window.taskyReply(id,true,{status:200,raw:JSON.stringify(data)});
+                    if(p.path.startsWith('models?type'))return reply([{code:'demo',type:'llm',available:true}]);
+                    if(p.path.startsWith('models?page'))return reply({models:[{name:'models/demo',supportedGenerationMethods:['generateContent']}]});
+                    if(p.path==='models')return reply({data:[{id:'demo'}]});
+                    if(p.path==='conversations')return reply({id:'c123'});
+                    if(p.remove)return reply({deleted:true});
+                    const frames=p.path.includes('streamGenerateContent')?
+                        [{candidates:[{content:{parts:[{text:'Облачный ответ'}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:15,candidatesTokenCount:4}}]:
+                        [{type:'response.output_text.delta',delta:'Облачный ответ'},{type:'response.completed',response:{usage:{input_tokens:15,output_tokens:4}}}];
+                    const text=frames.map(f=>'data: '+JSON.stringify(f)+'\\r\\n\\r\\n').join('');
+                    window.__lastStream=text;
+                    for(const chunk of [text.slice(0,7),text.slice(7)])window.taskyAiChunk({job:p.job,chunk});
+                    return window.taskyReply(id,true,{status:200});
+                }
                 if(p.action==='ollama'){
-                    window.__modelBodies??=[];window.__modelBodies.push(p.body);
+                    window.__modelBodies??=[];window.__modelBodies.push(JSON.parse(p.bodyText));
                     for(const frame of [{message:{content:'Ответ'}},{done:true,prompt_eval_count:42,eval_count:3}]){
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
                     }
@@ -63,5 +79,53 @@ with sync_playwright() as pw:
     button('Подтвердить').click()
     expect(button('Проанализировать')).to_be_visible()
     expect(page.locator('.ai-message')).to_have_count(0)
+    for kind in ('f5', 'f5conversation', 'openai', 'gemini'):
+        button('AI-анализ').click()
+        button('Ещё').click()
+        page.get_by_role('button', name='ИИ и промпты', exact=False).click()
+        button('Добавить провайдера').click()
+        page.get_by_label('Совместимость').select_option(kind)
+        page.get_by_label('Название', exact=True).fill(kind)
+        page.get_by_label('Контекст по умолчанию, токенов').fill('65536')
+        button('Подключиться и получить модели').click()
+        expect(page.get_by_label('Модель по умолчанию')).to_have_value('demo')
+        button('Сохранить').click()
+        page.get_by_label('Предпочтительный провайдер').select_option(label=kind)
+        button('Закрыть').click()
+        button('Задачи').click()
+        button('AI-анализ').click()
+        page.get_by_label('Лимит задач · 0 без ограничения').fill('1')
+        page.get_by_label('Сообщение для ИИ').fill('Проверь задачу')
+        button('Проанализировать').click()
+        expect(page.locator('.overlay')).to_contain_text('рекомендуются локальные модели')
+        button('Отправить').click()
+        messages = page.locator('.ai-message')
+        expect(messages).to_have_count(2)
+        expect(messages.last).to_contain_text('Облачный ответ')
+        received = messages.last.locator('details').filter(has_text='Полное тело ответа')
+        stream = received.nth(1 if kind == 'f5conversation' else 0)
+        stream.locator('summary').click()
+        stream.get_by_role('button', name='Копировать тело').click()
+        page.wait_for_function('window.__lastCopiedText === window.__lastStream')
+        messages.last.get_by_role('button', name='С контекстом').click()
+        page.wait_for_function("window.__lastCopiedText === 'Облачный ответ'")
+        inspect = messages.first.locator('details').filter(has_text='Полное тело запроса')
+        request = inspect.nth(1 if kind == 'f5conversation' else 0)
+        request.locator('summary').click()
+        request.get_by_role('button', name='Копировать тело').click()
+        page.wait_for_function("window.__lastCopiedText === window.__cloudCalls.filter(x=>x.stream).at(-1).bodyText")
+        body = page.evaluate("JSON.parse(window.__lastCopiedText)")
+        if kind == 'gemini':
+            assert body['contents'][-1]['role'] == 'user'
+        elif kind == 'openai':
+            assert body['store'] is False
+        else:
+            assert body['background'] is False
+            if kind == 'f5conversation':
+                assert body['conversation'] == 'c123'
+                assert page.evaluate("window.__cloudCalls.at(-1).remove")
+        button('Сброс').click()
+        button('Подтвердить').click()
+        expect(button('Проанализировать')).to_be_visible()
     assert not errors, errors
     browser.close()
