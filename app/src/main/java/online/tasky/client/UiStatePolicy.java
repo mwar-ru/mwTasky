@@ -28,6 +28,16 @@ final class UiStatePolicy {
                 if (!(input.get("gradient") instanceof Boolean)) throw invalid();
                 clean.put("gradient", input.get("gradient"));
             }
+            if (input.containsKey("intensity")) {
+                long intensity = ProfilePolicy.integer(input.get("intensity"), false);
+                if (intensity > 100) throw invalid();
+                clean.put("intensity", (int) intensity);
+            }
+            if (input.containsKey("noise")) {
+                if (!(input.get("noise") instanceof Boolean)) throw invalid();
+                clean.put("noise", input.get("noise"));
+            }
+            if (input.containsKey("pattern")) clean.put("pattern", choice(input.get("pattern"), "none", "dots", "grid", "diagonal", "waves", "diamonds", "illustrations"));
             out.put("appearance", clean);
         }
         if(source.containsKey("autoImagePreviews")){

@@ -608,6 +608,15 @@ with sync_playwright() as pw:
     first=page.get_by_label('Цвет №1 — HEX',exact=True)
     second=page.get_by_label('Цвет №2 — HEX',exact=True)
     gradient=page.get_by_label('Использовать градиенты',exact=True)
+    intensity=page.get_by_label('Интенсивность акцентных цветов',exact=True)
+    expect(intensity).to_have_value('0')
+    noise=page.get_by_label('Эффект шума',exact=True)
+    pattern=page.get_by_label('Узор фона',exact=True)
+    expect(noise).not_to_be_checked()
+    expect(pattern).to_have_value('none')
+    def tint_percent(value):
+        intensity.evaluate("(el,v)=>{el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));}",value)
+        expect(intensity).to_have_value(str(value))
     light_sample=page.locator('.appearance-preview[data-theme="light"]')
     dark_sample=page.locator('.appearance-preview[data-theme="dark"]')
     expect(light_sample).to_be_visible()
@@ -619,7 +628,8 @@ with sync_playwright() as pw:
       return [document.documentElement,...document.querySelectorAll('.appearance-preview')].every(node=>{
         const s=getComputedStyle(node),c=k=>s.getPropertyValue(k).trim();
         return Array.from({length:101},(_,i)=>mix(c('--action-start'),c('--action-end'),i/100)).every(bg=>ratio(c('--action-text'),bg)>=4.5) &&
-          ['--accent-ink','--accent-mid-ink','--accent-alt-ink'].every(k=>['--surface','--surface2','--tint','--tint-mid','--tint-alt'].every(bg=>ratio(c(k),c(bg))>=4.5));
+          ['--accent-ink','--accent-mid-ink','--accent-alt-ink'].every(k=>['--bg','--nav','--surface','--surface2','--tint','--tint-mid','--tint-alt'].every(bg=>ratio(c(k),c(bg))>=4.5)) &&
+          ['--text','--muted'].every(k=>['--bg','--nav','--surface','--surface2','--tint','--tint-mid','--tint-alt'].every(bg=>ratio(c(k),c(bg))>=4.5));
       });
     }'''
     mode.select_option('light')
@@ -628,6 +638,8 @@ with sync_playwright() as pw:
     gradient.check()
     page.wait_for_function("document.documentElement.dataset.theme==='light'")
     assert page.evaluate(contrast_test)
+    tint_percent(100)
+    assert page.evaluate(contrast_test)
     mode.select_option('dark')
     page.wait_for_function("document.documentElement.dataset.theme==='dark'")
     expect(light_sample).to_be_visible()
@@ -635,20 +647,65 @@ with sync_playwright() as pw:
     assert page.evaluate(contrast_test)
     first.fill('#9d174d')
     second.fill('#84cc16')
+    tint_percent(0)
+    surface_values="() => [...document.querySelectorAll('.appearance-preview')].map(el=>['--bg','--surface','--surface2','--nav'].map(key=>getComputedStyle(el).getPropertyValue(key).trim()))"
+    neutral=page.evaluate(surface_values)
+    assert neutral==[['#ffffff','#ffffff','#f5f6f8','#ffffff'],['#171b22','#1c212a','#252c37','#1c212a']]
+    tint_percent(75)
+    tinted=page.evaluate(surface_values)
+    assert all(all(a!=b for a,b in zip(old,new)) for old,new in zip(neutral,tinted))
+    assert page.evaluate(contrast_test)
+    tint_percent(100)
+    assert page.evaluate(contrast_test)
+    tint_percent(75)
     assert page.evaluate("document.querySelector('.appearance-palette-swatch:first-child').style.backgroundColor==='rgb(157, 23, 77)' && document.querySelector('.appearance-palette-swatch:last-child').style.backgroundColor==='rgb(132, 204, 22)'")
     for sample in [light_sample,dark_sample]:
         assert sample.locator('.appearance-sample-action').evaluate("el=>getComputedStyle(el).backgroundImage.includes('linear-gradient')")
         assert sample.evaluate("el=>getComputedStyle(el).getPropertyValue('--accent').trim()!==getComputedStyle(el).getPropertyValue('--accent-alt').trim()")
     gradient.uncheck()
+    assert page.evaluate(surface_values)==tinted
     for sample in [light_sample,dark_sample]:
         assert sample.locator('.appearance-sample-action').evaluate("el=>getComputedStyle(el).backgroundImage==='none'")
     gradient.check()
     assert page.evaluate(contrast_test)
+    # Real backgrounds and the two previews use the same static image layers.
+    background_images="() => [document.body,...document.querySelectorAll('.appearance-preview')].map(el=>getComputedStyle(el).backgroundImage)"
+    assert page.evaluate(background_images)==['none']*3
+    noise.check()
+    grain=page.evaluate(background_images)
+    assert all(v.count('data:image/svg+xml')==1 for v in grain)
+    for choice in ['dots','grid','diagonal','waves','diamonds','illustrations']:
+        pattern.select_option(choice)
+        images=page.evaluate(background_images)
+        assert all(v.count('data:image/svg+xml')==2 for v in images)
+        assert page.evaluate(contrast_test)
+    pattern_only=page.evaluate(background_images)
+    # The illustrated option is real artwork, not just a simple repeating mark.
+    from urllib.parse import unquote
+    for image in pattern_only:
+        decoded=unquote(image)
+        assert 'viewBox="0 0 480 480"' in decoded
+        assert decoded.count('transform="translate(')>=15
+        assert '<linearGradient' in decoded
+    for sample in [light_sample,dark_sample]:
+        expect(sample.locator('.appearance-wallpaper-sample')).to_be_visible()
+    snapshot('appearance-illustrations')
+    noise.uncheck()
+    assert all(v.count('data:image/svg+xml')==1 for v in page.evaluate(background_images))
+    gradient.uncheck()
+    flat=page.evaluate(background_images)
+    gradient.check()
+    assert all(a!=b for a,b in zip(flat,page.evaluate(background_images)))
+    noise.check()
+    assert page.evaluate(background_images)==pattern_only
+    tint_percent(100)
+    assert page.evaluate(contrast_test)
+    tint_percent(75)
     snapshot('appearance-both-themes')
     mode.select_option('system')
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True}
+    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True,'intensity':75,'noise':True,'pattern':'illustrations'}
     assert page.evaluate('window.__taskyFixture.preferences().appearance')==expected
     page.emulate_media(color_scheme='dark')
     page.wait_for_function("document.documentElement.dataset.theme==='dark'")
@@ -660,7 +717,13 @@ with sync_playwright() as pw:
     expect(first).to_have_value('#9d174d')
     expect(second).to_have_value('#84cc16')
     expect(gradient).to_be_checked()
+    expect(intensity).to_have_value('75')
+    expect(noise).to_be_checked()
+    expect(pattern).to_have_value('illustrations')
     button('Вернуть стандартное оформление').click()
+    expect(noise).not_to_be_checked()
+    expect(pattern).to_have_value('none')
+    expect(intensity).to_have_value('0')
     button('Отмена').click()
     page.locator('.overlay').wait_for(state='detached')
     assert page.evaluate('window.__taskyFixture.preferences().appearance')==expected
@@ -668,15 +731,15 @@ with sync_playwright() as pw:
     button('Вернуть стандартное оформление').click()
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False}
+    assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False,'intensity':0,'noise':False,'pattern':'none'}
 
     # Progress and ready update button, including the same state on re-entering More.
     nav('Ещё')
-    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.13',percent:42})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.6.14',percent:42})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
     expect(page.locator('.update-control progress')).to_be_visible()
     assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
-    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.13',percent:100})")
+    page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.14',percent:100})")
     expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')
     page.locator('.update-control').click()
     page.wait_for_function('window.__updateInstalls===1')

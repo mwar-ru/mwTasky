@@ -12,7 +12,7 @@
     let generation = 0, profileId = null, ready = false, pending = null, tail = Promise.resolve();
     let scheduled = null, lastSaved = '', version = 0, failure = '';
 
-    const defaultAppearance = () => ({mode:'system', first:'#4c85f5', second:'#7da8ff', gradient:false});
+    const defaultAppearance = () => ({mode:'system', first:'#4c85f5', second:'#7da8ff', gradient:false, intensity:0, noise:false, pattern:'none'});
     function normalizeAppearance(value) {
         const source = object(value), result = defaultAppearance();
         if (['system','light','dark'].includes(source.mode)) result.mode = source.mode;
@@ -22,6 +22,9 @@
             if (typeof color==='string' && /^#[a-f0-9]{6}$/i.test(color)) result[key]=color.toLowerCase();
         }
         if(typeof source.gradient==='boolean')result.gradient=source.gradient;
+        if(Number.isInteger(source.intensity)&&source.intensity>=0&&source.intensity<=100)result.intensity=source.intensity;
+        if(typeof source.noise==='boolean')result.noise=source.noise;
+        if(['none','dots','grid','diagonal','waves','diamonds','illustrations'].includes(source.pattern))result.pattern=source.pattern;
         return result;
     }
     function defaults() {

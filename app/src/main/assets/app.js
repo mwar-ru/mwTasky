@@ -28,12 +28,111 @@ function themeMix(a,b,weight){const x=themeRGB(a),y=themeRGB(b);return themeHex(
 function themeLuminance(color){return themeRGB(color).map(x=>{x/=255;return x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4;}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);}
 function themeContrast(a,b){const x=themeLuminance(a),y=themeLuminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
 function themeReadable(color,surfaces,target,minimum){for(let i=0;i<=100;i++){const candidate=themeMix(color,target,i/100);if(surfaces.every(bg=>themeContrast(candidate,bg)>=minimum))return candidate;}return target;}
-// Two palette endpoints are shared by both modes; only contrast corrections vary.
+// Blend the neutral surfaces with the shared palette, retaining each mode's
+// luminance range even when the selected colors are pure white or black.
+function themeSurface(base,color,weight,dark,soft=false){
+    const limit=dark?(soft ? .145 : .115):(soft ? .48 : .55);
+    for(let i=100;i>=0;i--){const candidate=themeMix(base,color,weight*i/100),l=themeLuminance(candidate);if(dark?l<=limit:l>=limit)return candidate;}
+    return base;
+}
+// Decoration colors stay close to the user's palette, but rotate hue a little
+// in opposite directions. Achromatic colors remain achromatic.
+function themeHueShift(color,degrees){
+    const [r,g,b]=themeRGB(color).map(v=>v/255),max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;
+    if(!d)return color;
+    const l=(max+min)/2,s=d/(1-Math.abs(2*l-1));
+    const hue=max===r?60*((g-b)/d):max===g?60*((b-r)/d+2):60*((r-g)/d+4);
+    const h=((hue+degrees)%360+360)%360/60,c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs(h%2-1)),m=l-c/2;
+    const rgb=h<1?[c,x,0]:h<2?[x,c,0]:h<3?[0,c,x]:h<4?[0,x,c]:h<5?[x,0,c]:[c,0,x];
+    return themeHex(rgb.map(v=>(v+m)*255));
+}
+function themeTile(size,content){
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'">'+content+'</svg>';
+    return 'url("data:image/svg+xml,'+encodeURIComponent(svg)+'")';
+}
+// Static, repeatable grain. No canvas, animation, external requests or filters.
+const themeGrainPaths=(()=>{
+    const groups=['','',''];let seed=7351;
+    for(let y=0;y<40;y++)for(let x=0;x<40;x++){
+        seed=(Math.imul(seed,1664525)+1013904223)>>>0;const n=seed>>>28;
+        if(n<9)groups[n%3]+='M'+x+' '+y+'h1v1h-1z';
+    }
+    return groups;
+})();
+function themeNoise(dark,opacity){
+    const color=dark?'#ffffff':'#000000';
+    return themeTile(40,themeGrainPaths.map((d,i)=>'<path fill="'+color+'" fill-opacity="'+(opacity*(i+1)/3).toFixed(4)+'" d="'+d+'"/>').join(''));
+}
+// Original illustrated wallpaper: a repeatable arrangement of detailed, hand-authored
+// line drawings at different scales and rotations. All colors are assigned at runtime.
+const themeIllustrations = [[61,57,1.12,-13,"M39 5C52 15 57 29 54 46L46 58H32L24 46C21 29 27 15 39 5Z M26 34L14 47 12 62 32 54 M52 34L64 47 66 62 46 54 M33 58V64H45V58 M32 66Q30 73 39 79Q48 73 46 66","M30 19Q39 23 48 19 M32 46H46 M36 64L35 71 M42 64L43 73","<circle cx=\"39\" cy=\"34\" r=\"8\"/><circle cx=\"39\" cy=\"34\" r=\"4\"/>"],[180,49,0.78,11,"M18 37C18 23 29 13 43 13C59 13 69 25 69 39C69 54 57 64 43 64C29 64 18 53 18 37Z M20 26C1 30-3 40 14 46C33 53 66 49 77 36C83 29 76 25 65 25 M15 50C28 61 59 59 72 48","M27 27Q35 23 39 28T50 30 M26 52Q34 46 46 49 M48 19Q54 22 58 26 M56 55L60 51","<circle cx=\"38\" cy=\"37\" r=\"3\"/><circle cx=\"55\" cy=\"40\" r=\"2\"/>"],[302,69,1.12,-8,"M13 29H61V50C61 62 51 68 37 68C23 68 13 62 13 50Z M61 34H67Q77 34 77 44Q77 54 61 55 M10 71Q37 78 65 71 M23 29C15 26 15 22 23 19C31 16 28 12 24 8 M39 29C31 25 33 21 41 17C48 13 45 9 41 5 M53 25Q60 20 55 15","M18 34H56 M20 50Q22 59 31 62 M29 43Q33 38 38 44Q43 38 47 43Q50 49 38 56Q26 49 29 43Z",""],[421,48,0.84,13,"M12 43V32C12 15 24 5 40 5C56 5 68 15 68 32V43 M19 38V32C19 19 27 12 40 12C53 12 61 19 61 32V38 M13 39H24V65H16Q10 65 10 57V47Q10 39 13 39Z M67 39H56V65H64Q70 65 70 57V47Q70 39 67 39Z M56 65Q52 72 42 73H36","M19 44V60 M61 44V60 M29 16Q40 13 51 16 M35 72H30Q26 72 26 75H35Z",""],[91,175,1.06,9,"M19 8H64Q68 8 68 13V68Q68 74 61 74H19Q13 74 13 68V14Q13 8 19 8Z M24 8V74 M14 18H9Q4 18 4 22T9 26H16 M14 34H9Q4 34 4 38T9 42H16 M14 50H9Q4 50 4 54T9 58H16 M31 17H60V32H31Z M53 64L68 49 74 55 59 70 51 72Z","M35 22H56 M35 27H49 M32 40H59 M32 47H52 M32 54H47 M64 53L70 59 M58 69L54 65",""],[224,161,0.92,-10,"M40 8C22 8 14 21 16 35Q17 44 26 53Q30 57 30 63H50Q50 57 54 53Q63 44 64 35C66 21 58 8 40 8Z M30 63H50V69H30Z M32 69Q33 76 40 76Q47 76 48 69 M34 62L30 39 40 45 50 39 46 62 M40 1V5 M9 15L4 10 M5 35H0 M71 15L76 10 M75 35H80","M22 30Q22 20 32 16 M34 56H46 M28 39L31 34 M52 39L49 34",""],[370,178,1.15,8,"M17 53H63L57 74H23Z M14 48H66V54H14Z M40 48V11 M40 25C24 25 14 14 16 5C32 5 40 15 40 25Z M40 32C42 16 57 10 69 14C67 27 54 33 40 32Z M40 45C26 46 14 38 11 28C27 26 36 34 40 45Z M40 43C46 35 58 35 69 38C64 46 52 49 40 43Z","M19 9L35 21 M65 17L46 28 M16 31L34 41 M64 40L46 43 M28 59L31 68 M36 59V69 M44 59V69 M52 59L49 68",""],[48,289,0.8,-8,"M17 46C7 46 5 33 12 28Q17 23 24 25C27 13 35 8 45 11Q57 14 58 26C71 24 77 31 74 40Q71 46 63 46Z M25 53L21 62 M41 52L37 64 M57 53L53 62 M35 8C35 2 41 0 46 1 M59 12L65 6 M65 20L73 18","M16 35Q18 31 23 31 M34 25Q39 19 46 23 M47 56L44 60",""],[164,276,1.15,7,"M14 54Q7 42 13 30L15 14 29 23Q39 19 48 23L61 13 64 31Q73 39 68 51Q77 58 72 65Q68 72 53 72H25Q9 72 6 65Q3 58 14 54Z M14 54Q24 49 34 53 M53 72Q55 62 64 61Q72 60 72 65 M29 72Q32 61 42 62","M22 36Q27 32 32 36 M46 36Q51 32 56 36 M35 43L40 46 45 43 M40 46V50 M40 50Q36 53 33 50 M40 50Q44 53 47 50 M18 44L8 42 M18 49L9 51 M60 44L70 42 M60 49L69 51 M20 25L19 20 25 25 M55 25L60 20 60 27",""],[302,281,1.0,-13,"M9 22H26L31 14H49L55 22H70Q75 22 75 28V62Q75 67 69 67H11Q5 67 5 61V29Q5 22 9 22Z M13 22V16H24V22 M5 33H21 M61 33H75","M14 27H22 M61 26H69V30H61Z M12 56V60Q12 62 16 62H22 M37 35Q28 39 28 48 M52 49Q52 55 46 58","<circle cx=\"40\" cy=\"45\" r=\"19\"/><circle cx=\"40\" cy=\"45\" r=\"14\"/><circle cx=\"40\" cy=\"45\" r=\"9\"/>"],[432,286,0.88,13,"M5 31L76 7 62 69 39 50 26 64 24 43Z M24 43L76 7 39 50 M26 64L31 48 M4 55Q13 55 17 51 M9 70Q17 76 28 73","M42 52L59 63 M34 31L52 22 M4 62L13 60",""],[82,405,1.13,8,"M17 58L30 29 50 58H17L37 40H55L65 58 M50 58L61 26 67 24 M57 25H69Q73 25 73 29 M25 28H36 M47 58H53 M49 64L55 65","M18 44V72 M4 58H32 M8 48L28 68 M8 68L28 48 M65 44V72 M51 58H79 M55 48L75 68 M55 68L75 48","<circle cx=\"18\" cy=\"58\" r=\"14\"/><circle cx=\"65\" cy=\"58\" r=\"14\"/><circle cx=\"50\" cy=\"58\" r=\"4\"/>"],[218,410,0.9,-12,"M40 7C58 7 72 21 72 39C72 57 58 71 40 71C22 71 8 57 8 39C8 21 22 7 40 7Z M40 20V39L53 46 M15 14L9 7 M65 14L71 7 M20 66L15 75 M60 66L65 75 M31 2H49","M40 13V16 M40 62V65 M14 39H17 M63 39H66 M22 21L24 23 M56 55L58 57 M22 57L24 55 M56 23L58 21","<circle cx=\"40\" cy=\"39\" r=\"2.5\"/><circle cx=\"40\" cy=\"39\" r=\"27\"/>"],[338,396,1.0,7,"M3 63L25 29 37 45 53 18 77 63Z M17 41L25 29 31 39 26 38 22 44 M43 35L53 18 62 33 54 30 50 36 M8 68Q22 64 34 68T62 68T77 68 M7 73H70 M7 21Q11 17 17 21Q21 15 27 18Q34 20 33 24H7Z","M14 59L23 46 M39 59L50 40 M58 38L68 57 M19 68L27 68","<circle cx=\"66\" cy=\"12\" r=\"7\"/>"],[436,429,0.77,12,"M40 3C22 3 12 15 12 29Q12 45 33 62H47Q68 45 68 29C68 15 58 3 40 3Z M33 62L34 69 M47 62L46 69 M32 69H48L46 77H34Z M40 3C30 3 25 15 25 29Q25 45 35 62 M40 3C50 3 55 15 55 29Q55 45 45 62 M40 3V62","M15 30Q40 35 65 30 M23 49Q40 52 57 49 M36 72V75 M44 72V75",""]];
+function themeIllustratedTile(p,q){
+    const figures=themeIllustrations.map(([x,y,scale,angle,outline,detail,extra],i)=>{
+        const main=i%2?p:q,accent=i%2?q:p;
+        return '<g transform="translate('+x+' '+y+') rotate('+angle+') scale('+scale+') translate(-40 -40)" fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="'+main+'" stroke-width="2.4"><path d="'+outline+'"/>'+extra+'</g><path stroke="'+accent+'" stroke-width="1.7" d="'+detail+'"/></g>';
+    }).join('');
+    // Small secondary drawings and sparkles fill the spaces without repeating
+    // a rigid grid. No shape crosses the edge of the tile.
+    const sparkles=[[117,16,5],[245,18,4],[365,26,6],[24,118,5],[161,115,6],[281,113,4],[450,117,6],[18,220,4],[145,229,4],[275,218,5],[430,228,5],[90,338,6],[235,333,5],[378,338,5],[21,372,5],[155,459,5],[282,459,6],[390,462,4]];
+    const small=sparkles.map(([x,y,r],i)=>'<path d="M'+(x-r)+' '+y+'h'+(2*r)+' M'+x+' '+(y-r)+'v'+(2*r)+'" stroke="'+(i%2?p:q)+'" stroke-width="1.65" stroke-linecap="round"/>').join('');
+    const tiny=[[116,117],[258,85],[332,128],[460,194],[120,239],[251,249],[332,332],[205,350],[119,455],[305,353],[459,359],[36,455],[5,65],[470,465]];
+    return figures+small+tiny.map(([x,y],i)=>'<circle cx="'+x+'" cy="'+y+'" r="'+(i%3===0?2.1:1.35)+'" fill="'+(i%2?p:q)+'"/>').join('');
+}
+function themePattern(a,dark,opacity){
+    const toward=dark?'#ffffff':'#000000';
+    const c1=themeMix(themeHueShift(a.first,-10),toward,.08),c2=themeMix(themeHueShift(a.second,10),toward,.08);
+    const size=a.pattern==='illustrations'?480:a.pattern==='dots'?24:a.pattern==='grid'?32:48;
+    const span=a.pattern==='illustrations'?80:size;
+    const defs=a.gradient?'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="'+span+'" y2="'+span+'"><stop offset="0" stop-color="'+c1+'"/><stop offset="1" stop-color="'+c2+'"/></linearGradient><linearGradient id="r" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="'+span+'" y2="'+span+'"><stop offset="0" stop-color="'+c2+'"/><stop offset="1" stop-color="'+c1+'"/></linearGradient></defs>':'';
+    const p=a.gradient?'url(#g)':c1,q=a.gradient?'url(#r)':c2;
+    const circle=(x,y,r,fill)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+fill+'"/>';
+    const path=(d,stroke,w)=>'<path d="'+d+'" fill="none" stroke="'+stroke+'" stroke-width="'+w+'"/>';
+    let shapes='';
+    if(a.pattern==='dots')shapes=circle(6,6,1.5,p)+circle(18,18,1.5,q);
+    if(a.pattern==='grid')shapes=path('M0 0H32 M0 32H32 M0 0V32 M32 0V32',p,1.5)+path('M0 16H32 M16 0V32',q,.8);
+    if(a.pattern==='diagonal')shapes=path('M-48 48L48 -48 M-24 72L72 -24 M0 96L96 0',p,1.6)+path('M-48 72L72 -48 M-24 96L96 -24',q,.9);
+    if(a.pattern==='waves')shapes=path('M-24 12Q-12 0 0 12T24 12T48 12T72 12 M-24 36Q-12 24 0 36T24 36T48 36T72 36',p,1.4)+path('M-24 24Q-12 12 0 24T24 24T48 24T72 24 M-24 48Q-12 36 0 48T24 48T48 48T72 48 M-24 0Q-12 -12 0 0T24 0T48 0T72 0',q,1);
+    if(a.pattern==='diamonds')shapes=path('M0 24L24 0 48 24 24 48Z',p,1.5)+path('M24 13L35 24 24 35 13 24Z',q,1.15);
+    if(a.pattern==='illustrations')shapes=themeIllustratedTile(p,q);
+    return themeTile(size,defs+'<g opacity="'+opacity.toFixed(4)+'">'+shapes+'</g>');
+}
+function themeBackgroundEffects(a,dark,surfaces,text){
+    const strength=a.intensity/100,worst=dark?'#ffffff':'#000000';
+    // Use the opposite color as a conservative bound for every pixel of the
+    // two translucent layers (including overlaps and gradient endpoints).
+    let noise=a.noise ? .024+strength*.010 : 0,pattern=a.pattern==='none'?0:a.pattern==='illustrations' ? .12+strength*.065:.085+strength*.045;
+    const bounds=()=>surfaces.map(bg=>themeMix(themeMix(bg,worst,pattern),worst,noise));
+    while((noise||pattern)&&bounds().some(bg=>themeContrast(bg,text)<4.65)){
+        noise=noise<.001?0:noise*.9;pattern=pattern<.001?0:pattern*.9;
+    }
+    const layers=[];
+    if(noise)layers.push(themeNoise(dark,noise));
+    if(pattern)layers.push(themePattern(a,dark,pattern));
+    return {image:layers.join(', ')||'none',
+        surfaceImage:a.pattern==='illustrations'?(noise?layers[0]:'none'):(layers.join(', ')||'none'),
+        previewSize:a.pattern==='illustrations'?(noise&&pattern?'40px 40px, 100% auto':pattern?'100% auto':'40px 40px'):'auto',
+        bounds:layers.length?bounds():[]};
+}
+// Two palette endpoints are shared by both modes; contrast corrections vary.
 function themePalette(value,mode){
     const a=P.normalizeAppearance(value), dark=mode==='dark';
-    const surface=dark?'#1c212a':'#ffffff', secondary=dark?'#252c37':'#f5f6f8', bg=dark?'#171b22':'#ffffff', target=dark?'#ffffff':'#000000';
-    const surfaces=[surface,bg,secondary], raw=[a.first,themeMix(a.first,a.second,.5),a.second];
-    const tints=raw.map(c=>themeMix(surface,c,dark ? .20 : .12));
+    const raw=[a.first,themeMix(a.first,a.second,.5),a.second], strength=a.intensity/100;
+    const target=dark?'#ffffff':'#000000';
+    const bg=themeSurface(dark?'#171b22':'#ffffff',raw[0],strength*.34,dark);
+    const surface=themeSurface(dark?'#1c212a':'#ffffff',raw[2],strength*.18,dark);
+    const secondary=themeSurface(dark?'#252c37':'#f5f6f8',raw[1],strength*.28,dark);
+    const nav=themeSurface(dark?'#1c212a':'#ffffff',raw[1],strength*.25,dark);
+    const text=dark?'#edf0f5':'#303238';
+    const neutralSurfaces=[surface,bg,secondary,nav];
+    const effects=themeBackgroundEffects(a,dark,neutralSurfaces,text);
+    const surfaces=[...neutralSurfaces,...effects.bounds];
+    const tints=raw.map(c=>themeSurface(surface,c,dark ? .20 : .12,dark,true));
+    const muted=themeReadable(dark?'#a4afbd':'#6b717c',[...surfaces,...tints],target,4.5);
+    const lineBase=dark?'#343e4c':'#e6eaf1';
+    const line=strength?themeReadable(themeMix(lineBase,raw[1],strength*.24),surfaces,target,1.25):lineBase;
+    // Keep semantic colors independent of the selected palette. Only adjust
+    // their foreground luminance when the tinted background requires it.
+    const semantic=(color,ownBg)=>(strength||a.noise||a.pattern!=='none')?themeReadable(color,[...surfaces,ownBg],target,4.5):color;
     const accents=raw.map(c=>themeReadable(c,surfaces,target,3));
     const inks=raw.map(c=>themeReadable(c,[...surfaces,...tints],target,4.5));
     // One foreground must be readable across the entire gradient. Move both stops
@@ -55,7 +154,11 @@ function themePalette(value,mode){
     const direction='110deg', gradient='linear-gradient('+direction+', '+stops.join(', ')+')';
     const srgb='linear-gradient('+direction+' in srgb, '+stops.join(', ')+')';
     const primary=a.gradient?(window.CSS?.supports('background',srgb)?srgb:gradient):fill;
-    return {'--accent':accents[0],'--accent2':fill,'--accent-alt':accents[2],'--accent-mid':accents[1],
+    return {'--background-effects':effects.image,'--surface-effects':effects.surfaceImage,'--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--muted':muted,
+        '--green':semantic(dark?'#86d4a3':'#2f7b50',dark?'#233d30':'#edf6ef'),
+        '--amber':semantic(dark?'#ebc482':'#926019',dark?'#423725':'#fff5e3'),
+        '--red':semantic(dark?'#ffa0a8':'#bd3845',dark?'#462b32':'#fff0f1'),
+        '--accent':accents[0],'--accent2':fill,'--accent-alt':accents[2],'--accent-mid':accents[1],
         '--accent-ink':inks[0],'--accent-mid-ink':inks[1],'--accent-alt-ink':inks[2],
         '--action-text':foreground,'--tint':tints[0],'--tint-mid':tints[1],'--tint-alt':tints[2],
         '--action-start':stops[0],'--action-end':stops[1],'--primary-fill':primary};
@@ -2174,11 +2277,23 @@ function appearanceSettings(){
     const colorFields={};let modeControl=null;
     const gradient=h('input',{type:'checkbox',checked:original.gradient,'aria-label':'Использовать градиенты'});
     const gradientField=h('label',{class:'row appearance-gradient'},gradient,h('span',{text:'Использовать градиенты'}));
+    const intensity=h('input',{type:'range',min:0,max:100,step:1,value:original.intensity,'aria-label':'Интенсивность акцентных цветов','aria-valuetext':original.intensity+'%'});
+    const intensityValue=h('output',{class:'appearance-intensity-value',text:original.intensity+'%'});
+    const intensityField=div('field appearance-intensity',row(label('Интенсивность акцентных цветов'),intensityValue),intensity,
+        row(h('span',{class:'muted',text:'Только акценты'}),h('span',{class:'muted',text:'Насыщенные фоны'})));
+    const noise=h('input',{type:'checkbox',checked:original.noise,'aria-label':'Эффект шума'});
+    const noiseField=h('label',{class:'row appearance-gradient'},noise,h('span',{text:'Эффект шума'}));
+    const patternChoices=[['none','Без узора'],['dots','Точки'],['grid','Сетка'],['diagonal','Диагональные линии'],['waves','Волны'],['diamonds','Ромбы'],['illustrations','Иллюстрации']];
+    const pattern=h('select',{'aria-label':'Узор фона'},patternChoices.map(([value,text])=>h('option',{value,text,selected:original.pattern===value})));
+    pattern.value=original.pattern;
+    const effectsField=div('field appearance-effects',label('Эффекты фона'),noiseField,div('field',label('Узор фона'),pattern),p('Шум и узор независимы. Узоры используют оба цвета палитры с небольшим сдвигом оттенка; при включённых градиентах плавно переходят между ними. «Иллюстрации» — оригинальный бесшовный фон с детальными контурными рисунками.','muted'));
     const palette=div('appearance-palette');palette.setAttribute('aria-label','Промежуточные оттенки');
     const swatches=Array.from({length:9},()=>div('appearance-palette-swatch'));add(palette,swatches);
     function sample(mode,title){
         const node=h('section',{class:'appearance-preview','data-theme':mode,'aria-label':title+' — предпросмотр'},
             h('strong',{class:'appearance-preview-title',text:title}),
+            h('div',{class:'appearance-wallpaper-sample',hidden:true,'aria-hidden':'true'}),
+            div('appearance-preview-header',h('strong',{text:'Задачи'}),h('span',{class:'muted',text:'Мои активные'})),
             div('appearance-preview-nav',div('nav-btn active',ico('tasks'),h('span',{text:'Задачи'})),div('nav-btn',ico('projects'),h('span',{text:'Проекты'}))),
             h('div',{class:'filter-chip selected appearance-preview-filter'},'Мои активные'),
             div('appearance-preview-task',h('strong',{text:'Пример задачи'}),h('span',{class:'appearance-preview-link',text:'Открыть задачу'}),
@@ -2189,13 +2304,13 @@ function appearanceSettings(){
     }
     const samples=[sample('light','Светлая тема'),sample('dark','Тёмная тема')];
     const previews=div('appearance-preview-grid',samples);
-    const current=()=>({mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked});
+    const current=()=>({mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),noise:noise.checked,pattern:pattern.value});
     const validColor=v=>/^#[a-f0-9]{6}$/i.test(v);
     const preview=()=>{
-        const value=current();for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
+        const value=current();intensityValue.textContent=value.intensity+'%';intensity.setAttribute('aria-valuetext',value.intensity+'%');for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
         if(!validColor(value.first)||!validColor(value.second))return;
         appearancePreview=P.normalizeAppearance(value);applyAppearance();
-        for(const node of samples)paintPalette(node,appearancePreview,node.dataset.theme);
+        for(const node of samples){paintPalette(node,appearancePreview,node.dataset.theme);node.querySelector('.appearance-wallpaper-sample').hidden=appearancePreview.pattern!=='illustrations';}
         swatches.forEach((node,i)=>{const color=themeMix(appearancePreview.first,appearancePreview.second,i/8);node.style.backgroundColor=color;node.title=color;});
     };
     function colorField(key,title){
@@ -2204,8 +2319,8 @@ function appearanceSettings(){
         return div('field',label(title),div('appearance-color-row',swatch,hex));
     }
     const first=colorField('first','Цвет №1'),second=colorField('second','Цвет №2');
-    gradient.addEventListener('change',preview);
-    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;preview();},'quiet full');
+    gradient.addEventListener('change',preview);intensity.addEventListener('input',preview);intensity.addEventListener('change',preview);noise.addEventListener('change',preview);pattern.addEventListener('change',preview);
+    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;noise.checked=appearanceDefaults.noise;pattern.value=appearanceDefaults.pattern;preview();},'quiet full');
     const editor=form('Оформление',[selectField('mode','Тема',modes,original.mode,{required:true})],async values=>{
         const value={...current(),mode:values.mode};if(!validColor(value.first)||!validColor(value.second))throw Error('Введите оба цвета в формате #RRGGBB.');
         if(epoch!==session)return false;const previous=preferences.appearance;preferences.appearance=P.normalizeAppearance(value);
@@ -2213,7 +2328,7 @@ function appearanceSettings(){
         if(epoch!==session)return false;
         if(!saved){preferences.appearance=previous;persistPreferences(true);throw Error('Не удалось сохранить оформление. Повторите попытку.');}
         appearancePreview=null;applyAppearance();draw();toast('Оформление сохранено');
-    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,gradientField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Оттенки и контраст надписей автоматически адаптируются к фону. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
+    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,gradientField,intensityField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
     modeControl=editor.controls[0][1].node.querySelector('select');modeControl.addEventListener('change',preview);preview();
 }
 function imagePreviewSettings(){
@@ -3103,7 +3218,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTaskyAndroid 0.6.12 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTaskyAndroid 0.6.13 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

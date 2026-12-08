@@ -84,7 +84,7 @@ test('external profile config merges settings only and leaves device data and ke
  const b={...structuredClone(a),uiState:{},feed:{settings:{enabled:false},pending:[]},sharedConfig:{folder:dir}};assert.equal(C.sync(b).changed,true);assert.equal(b.uiState.recentDoneHours,36);assert.equal(b.feed.settings.enabled,true);
  a.uiState.autoImagePreviews=false;C.sync(a);b.feed.settings.seconds=120;C.sync(b);C.sync(a);assert.equal(a.feed.settings.seconds,120);assert.equal(b.uiState.autoImagePreviews,false);assert.equal(a.uiState.drafts['99'].text,'private draft');assert.equal(a.feed.pending[0].id,'secret event');
  const changed=C.mergeUI(a.uiState,{recentDoneHours:36},{recentDoneHours:72});assert.equal(changed.recentDoneHours,72);assert.equal(changed.autoImagePreviews,false);
- const appearance={mode:'dark',first:'#9d174d',second:'#84cc16',gradient:true};a.uiState=C.mergeUI(a.uiState,a.uiState,{...a.uiState,appearance});assert.deepEqual(a.uiState.appearance,appearance);C.sync(a);C.sync(b);assert.equal(b.uiState.appearance.mode,'system');assert.deepEqual(a.uiState.appearance,appearance);assert.ok(!fs.readFileSync(file,'utf8').includes('#9d174d'));
+ const appearance={mode:'dark',first:'#9d174d',second:'#84cc16',gradient:true,intensity:73,noise:true,pattern:'grid'};a.uiState=C.mergeUI(a.uiState,a.uiState,{...a.uiState,appearance});assert.deepEqual(a.uiState.appearance,appearance);C.sync(a);C.sync(b);assert.equal(b.uiState.appearance.mode,'system');assert.deepEqual(a.uiState.appearance,appearance);assert.ok(!fs.readFileSync(file,'utf8').includes('#9d174d'));
  fs.writeFileSync(file,'bad');assert.throws(()=>C.sync(a));assert.equal(fs.readFileSync(file,'utf8'),'bad');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -96,6 +96,21 @@ public class ProfilePolicyTest {
         assertEquals(true, UiStatePolicy.sanitize(map("autoImagePreviews",true)).get("autoImagePreviews"));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("autoImagePreviews","false")));
     }
+    @Test public void appearanceIntensityAcceptsOnlyIntegerPercent() {
+        for (int valid : new int[]{0, 1, 50, 100})
+            assertEquals(map("intensity",valid), UiStatePolicy.sanitize(map("appearance",map("intensity",valid))).get("appearance"));
+        for (Object invalid : new Object[]{-1, 101, 2.5, "50", true})
+            assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("intensity",invalid))));
+    }
+    @Test public void appearanceEffectsAllowOnlyKnownPatternsAndBooleanNoise() {
+        for (String pattern : new String[]{"none","dots","grid","diagonal","waves","diamonds","illustrations"})
+            assertEquals(map("noise",true,"pattern",pattern), UiStatePolicy.sanitize(map("appearance",map("noise",true,"pattern",pattern))).get("appearance"));
+        assertEquals(map("noise",false), UiStatePolicy.sanitize(map("appearance",map("noise",false))).get("appearance"));
+        for (Object invalid : new Object[]{"url(x)","other",1,null})
+            assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("pattern",invalid))));
+        for (Object invalid : new Object[]{"true",1,null})
+            assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("appearance",map("noise",invalid))));
+    }
     @Test public void appearanceAllowsOnlyModesAndHexColors() {
         assertEquals(map("mode","dark","first","#abcdef","second","#123456","gradient",true),
             UiStatePolicy.sanitize(map("appearance",map("mode","dark","first","#ABCDEF","second","#123456","gradient",true,"unknown","ignore"))).get("appearance"));

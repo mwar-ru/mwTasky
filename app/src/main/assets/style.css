@@ -802,3 +802,31 @@ html { overscroll-behavior-y: contain; }
 .appearance-sample-action { display:flex; align-items:center; justify-content:center; gap:4px; padding:8px 4px; min-height:32px; border-radius:6px; text-align:center; font-weight:550; margin-top:auto; }
 .appearance-sample-action .icon-svg { width:16px; height:16px; flex:none; }
 @media (max-width:340px) { .appearance-fields { grid-template-columns:minmax(0,1fr); } .appearance-preview { padding:6px; } }
+
+/* Optional shared accent tint of the neutral surfaces, independent of gradients. */
+.appearance-intensity .row { justify-content:space-between; flex-wrap:nowrap; }
+.appearance-intensity-value { font-variant-numeric:tabular-nums; color:var(--accent-ink); font-weight:600; }
+.appearance-intensity input[type=range] { width:100%; min-height:36px; border:0; background:transparent; padding:0; accent-color:var(--accent2); touch-action:pan-y; }
+.appearance-intensity .muted { font-size:11px; }
+.appearance-preview-header { padding:7px; border-radius:6px; background:var(--surface); display:flex; flex-direction:column; gap:2px; border:1px solid var(--line); }
+.appearance-preview-nav { background:var(--nav); padding:4px; border:1px solid var(--line); border-radius:6px; }
+
+/* Optional static texture layers. Keep controls, semantic fills and images clean.
+   All decoration colors and opacity bounds come from the same palette as previews. */
+body, .appearance-preview, .appearance-wallpaper-sample {
+  background-image:var(--background-effects, none);
+  background-repeat:repeat;
+}
+.topbar, #app .bottom-nav, .card, .task-row, .task-card:not(.task-row-main),
+.project-card, .person-card, .notification-card, .menu-item, .method-card,
+.sheet:not(.image-sheet), .filter-panel, .timer-dock, #app .sidebar-dock-popover,
+.appearance-preview-header, .appearance-preview-nav, .appearance-preview-task {
+  background-image:var(--surface-effects, none);
+  background-repeat:repeat;
+}
+.appearance-effects { gap:8px; }
+.appearance-effects .muted { font-size:12px; }
+
+/* Show the whole illustrated tile in both previews; avoid repeating clipped
+   drawings on every small task card. */
+.appearance-wallpaper-sample:not([hidden]) { aspect-ratio:1; background-color:var(--bg); background-size:var(--background-preview-size, auto); border:1px solid var(--line); border-radius:6px; }
