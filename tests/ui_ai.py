@@ -178,12 +178,21 @@ with sync_playwright() as pw:
     page.get_by_label('Окно контекста, токенов').fill('8192')
     page.get_by_label('Лимит задач · 0 без ограничения').fill('1')
     page.get_by_label('Сообщение для ИИ').fill('Подведи итоги')
+    # Scrolling through the setup controls must not disable following the new chat.
+    page.evaluate("document.querySelector('.ai-scroll').style.maxHeight='180px'")
+    page.locator('.ai-scroll').evaluate('el=>el.scrollTop=40')
     button('Проанализировать').click()
     final = page.locator('.ai-message[data-final=true]')
     expect(final).to_have_count(1)
     expect(page.locator('.ai-message').last).to_contain_text('Итог по задачам')
     assert page.get_by_text('Промежуточный ответ', exact=True).count() >= 2
-    assert final.evaluate("el=>Math.abs(el.getBoundingClientRect().top-el.closest('.ai-scroll').getBoundingClientRect().top)<3")
+    expect(button('Отправить сообщение')).to_be_enabled()
+    geometry = final.evaluate("""el=>{
+        const scroll=el.closest('.ai-scroll');
+        return {offset:el.getBoundingClientRect().top-scroll.getBoundingClientRect().top,
+            top:scroll.scrollTop, max:scroll.scrollHeight-scroll.clientHeight};
+    }""")
+    assert abs(geometry['offset']) < 3, geometry
     bubble_colors = page.locator('.ai-message').evaluate_all("els=>els.map(el=>getComputedStyle(el).backgroundColor)")
     assert bubble_colors[0] != bubble_colors[-1]
     page.locator('.ai-scroll').evaluate('el=>el.scrollTop=0')

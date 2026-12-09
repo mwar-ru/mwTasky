@@ -4665,6 +4665,12 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
     if((aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
     if(aiView?.record!==r||aiRunning.has(r.key))return;
     const epoch=session,run={record:r,status:'Подготовка выборки…',current:null,start:Date.now()};
+    const initial=!r.messages.length;
+    if(initial){
+        // Scrolling through the setup form is independent of following chat messages.
+        aiView.followLatest=true;
+        aiView.autoTop=aiView.panel.querySelector('.ai-scroll')?.scrollTop||0;
+    }
     aiRunning.set(r.key,run);aiMarkRunning();r.draft='';aiRender();
     const live=()=>session===epoch&&aiRunning.get(r.key)===run;
     const check=()=>{if(!live())throw Error('Запрос отменён');};
@@ -4672,7 +4678,6 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
     const paint=()=>{if(aiView?.record===r)aiView.progress?.();};
     const status=value=>{run.status=value;paint();};
     const timer=setInterval(paint,350);
-    const initial=!r.messages.length;
     let user;
     try{
         if(initial){
@@ -4779,7 +4784,7 @@ function aiRender(){
         status.textContent=lines.join(' · ');
         const text=(run.current?.content||'')+'\u0000'+(run.current?.thinking||'');
         if(text!==shown){
-            if(Math.abs(scroll.scrollTop-view.autoTop)>1)view.followLatest=scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<4;
+            syncScrollIntent();
             shown=text;const expanded=partial.querySelector('details')?.open;
             replace(partial,run.current?aiMarkup(run.current.content):null,run.current?.thinking?h('details',{open:expanded},h('summary',{},'Размышления'),aiMarkup(run.current.thinking)):null);
             positionLatest();
@@ -4809,6 +4814,9 @@ function aiRender(){
     },'primary ai-send',{'aria-label':sendLabel,title:sendLabel,disabled:locked||!model});
     composer.disabled=locked;composer.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();send.click();}};
     const oldScroll=panel.querySelector('.ai-scroll');
+    const previousTop=oldScroll?.scrollTop||0;
+    if(view.followLatest==null)view.followLatest=true;
+    if(oldScroll)syncScrollIntent(oldScroll);
     oldScroll?.querySelectorAll('.ai-message').forEach((old,index)=>{
         const next=messages.children[index];
         if(!next)return;
@@ -4819,10 +4827,6 @@ function aiRender(){
             }
         });
     });
-    const followEnd=oldScroll&&oldScroll.scrollHeight-oldScroll.clientHeight-oldScroll.scrollTop<24;
-    const previousTop=oldScroll?.scrollTop||0;
-    if(view.followLatest==null)view.followLatest=true;
-    if(oldScroll&&Math.abs(previousTop-view.autoTop)>1)view.followLatest=followEnd;
     const scroll=div('ai-scroll stack',!model?b('Настроить провайдера и выбрать модель',()=>{aiClose();aiSettings();}):null,!started&&!locked?details:null,messages,partial,r.error?div('error',r.error):null);
     status.classList.add('ai-status');
     replace(panel,controls,scroll,status,div('ai-composer',composer,send));
@@ -4832,15 +4836,22 @@ function aiRender(){
         if(target)scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
         view.autoTop=scroll.scrollTop;
     }
+    function syncScrollIntent(container=scroll){
+        const bottom=Math.max(0,container.scrollHeight-container.clientHeight);
+        const top=container.scrollTop;
+        // A shorter message or taller viewport can clamp a programmatic scroll.
+        // Clamping alone does not mean the user scrolled back into history.
+        if(Math.abs(top-Math.min(view.autoTop??top,bottom))>1){
+            view.followLatest=bottom-top<4;
+        }
+        view.autoTop=top;
+    }
+    resize();
     scroll.scrollTop=previousTop;
     view.autoTop=scroll.scrollTop;
-    scroll.onscroll=()=>{
-        if(!scroll.isConnected||Math.abs(scroll.scrollTop-view.autoTop)<=1)return;
-        view.followLatest=scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<4;
-        view.autoTop=scroll.scrollTop;
-    };
+    scroll.onscroll=()=>{if(scroll.isConnected)syncScrollIntent();};
+    view.progress();
     positionLatest();
-    view.progress();requestAnimationFrame(resize);
 }
 
 aiStore().catch(()=>{});
