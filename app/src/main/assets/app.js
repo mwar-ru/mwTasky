@@ -14,7 +14,7 @@ const recentTransitions = new Map();
 let closedClockOffset = null;
 let lastTimerTaskId = null, lastTimerTask = null, timerHistoryLoaded = false, timerSavedId = null;
 let timerHistoryQueue = Promise.resolve(), timerHistoryVersion = 0;
-let timerSyncPending = null, timerSyncAgain = false, timerBusy = false, timerGeneration = 0;
+let timerSyncPending = null, timerSyncAgain = false, timerBusy = false, timerActionId = null, timerGeneration = 0;
 let timerLastRequestAt = 0, timerSyncError = '', timerStorageError = '', timerLastNotice = '';
 const V = window.TaskyAvatars;
 V.configure({native, getUser:id => users.get(String(id))});
@@ -274,7 +274,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -1254,9 +1254,31 @@ if(desktop){
     let scrollGesture=null,raf=0,last=0,suppressAux=0;
     const nearest=target=>{for(let node=target;node&&node!==document.body;node=node.parentElement){const css=getComputedStyle(node);if(node.scrollHeight>node.clientHeight+2&&/auto|scroll/.test(css.overflowY))return node;}return document.scrollingElement?.scrollHeight>innerHeight+2?document.scrollingElement:null;};
     function stop(){if(!scrollGesture)return;scrollGesture.marker.remove();scrollGesture=null;document.documentElement.classList.remove('mouse-autoscroll');cancelAnimationFrame(raf);raf=0;last=0;}
-    function frame(now){const g=scrollGesture;if(!g)return;if(!g.target.isConnected||!document.hasFocus()||g.view!==currentView||g.modal!==activeModal){stop();return;}const elapsed=last?Math.min(50,now-last):16;last=now;const delta=g.y-g.anchorY,dist=Math.max(0,Math.abs(delta)-9),speed=Math.sign(delta)*Math.min(1600,dist*2+dist*dist*.042);g.carry+=speed*elapsed/1000;const step=Math.trunc(g.carry);g.carry-=step;if(step){if(g.horizontal)g.target.scrollLeft+=step;else g.target.scrollTop+=step;schedulePageLoad();}g.marker.dataset.direction=speed>0?'down':speed<0?'up':'neutral';raf=requestAnimationFrame(frame);}
-    document.addEventListener('mousedown',e=>{if(scrollGesture){stop();if(e.button===1){e.preventDefault();e.stopPropagation();suppressAux=Date.now()+400;return;}}if(e.button!==1||profileBusy||e.target.closest?.('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only],a,.image-viewer,.desktop-menubar,.desktop-menu-popup'))return;const board=e.target.closest('.kanban-board');const horizontal=board&&board.scrollWidth>board.clientWidth+1;const target=horizontal?board:nearest(e.target);if(!target)return;e.preventDefault();e.stopPropagation();suppressAux=Date.now()+400;const marker=div('mouse-autoscroll-marker',ico('up'),ico('down'));marker.style.left=e.clientX+'px';marker.style.top=e.clientY+'px';document.body.append(marker);document.documentElement.classList.add('mouse-autoscroll');scrollGesture={target,marker,anchorY:horizontal?e.clientX:e.clientY,y:horizontal?e.clientX:e.clientY,horizontal,carry:0,held:true,moved:false,view:currentView,modal:activeModal};raf=requestAnimationFrame(frame);},true);
-    document.addEventListener('mousemove',e=>{if(scrollGesture){scrollGesture.y=scrollGesture.horizontal?e.clientX:e.clientY;if(Math.abs(scrollGesture.y-scrollGesture.anchorY)>12)scrollGesture.moved=true;}},true);
+    function velocity(delta){
+        const distance=Math.max(0,Math.abs(delta)-9);
+        return Math.sign(delta)*Math.min(1600,distance*2+distance*distance*.042);
+    }
+    function frame(now){
+        const g=scrollGesture;
+        if(!g)return;
+        if(!g.target.isConnected||!document.hasFocus()||g.view!==currentView||g.modal!==activeModal){stop();return;}
+        const seconds=(last?Math.min(50,now-last):16)/1000;last=now;
+        const dy=velocity(g.y-g.anchorY);
+        g.carry+=dy*seconds;
+        g.carryX+=g.horizontal?velocity(g.x-g.anchorX)*seconds:0;
+        const x=Math.trunc(g.carryX),y=Math.trunc(g.carry);
+        g.carryX-=x;g.carry-=y;
+        if(x)g.target.scrollLeft+=x;
+        if(y&&g.vertical)g.vertical.scrollTop+=y;
+        if(x||y)schedulePageLoad();
+        g.marker.dataset.direction=dy>0?'down':dy<0?'up':'neutral';
+        raf=requestAnimationFrame(frame);
+    }
+    document.addEventListener('mousedown',e=>{if(scrollGesture){stop();if(e.button===1){e.preventDefault();e.stopPropagation();suppressAux=Date.now()+400;return;}}if(e.button!==1||profileBusy||e.target.closest?.('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only],a,.image-viewer,.desktop-menubar,.desktop-menu-popup'))return;const board=e.target.closest('.kanban-board');const horizontal=board&&board.scrollWidth>board.clientWidth+1;const vertical=nearest(e.target),target=horizontal?board:vertical;if(!target)return;e.preventDefault();e.stopPropagation();suppressAux=Date.now()+400;const marker=div('mouse-autoscroll-marker',ico('up'),ico('down'));if(horizontal){
+        marker.classList.add('pan-marker');
+        replace(marker,ico(vertical?'panBoth':'panAcross'));
+    }marker.style.left=e.clientX+'px';marker.style.top=e.clientY+'px';document.body.append(marker);document.documentElement.classList.add('mouse-autoscroll');scrollGesture={target,marker,anchorX:e.clientX,x:e.clientX,anchorY:e.clientY,y:e.clientY,horizontal,vertical,carryX:0,carry:0,held:true,moved:false,view:currentView,modal:activeModal};raf=requestAnimationFrame(frame);},true);
+    document.addEventListener('mousemove',e=>{if(scrollGesture){scrollGesture.y=e.clientY;scrollGesture.x=e.clientX;if(Math.max(Math.abs(e.clientY-scrollGesture.anchorY),scrollGesture.horizontal?Math.abs(e.clientX-scrollGesture.anchorX):0)>12)scrollGesture.moved=true;}},true);
     document.addEventListener('mouseup',e=>{if(e.button===1&&scrollGesture){e.preventDefault();e.stopPropagation();if(scrollGesture.held&&scrollGesture.moved)stop();else scrollGesture.held=false;suppressAux=Date.now()+400;}},true);
     document.addEventListener('auxclick',e=>{if(e.button===1&&(scrollGesture||Date.now()<suppressAux)){e.preventDefault();e.stopPropagation();}},true);
     document.addEventListener('keydown',e=>{if(scrollGesture&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();stop();}},true);
@@ -2940,7 +2962,7 @@ function timerControl(model, place) {
     const accessibleName = place === 'row' ?
         (model.running ? 'Приостановить' : 'Запустить') + ' таймер задачи #' + model.id :
         place === 'dock' ? (model.running ? 'Приостановить' : 'Запустить') + ' таймер на плашке' : title;
-    const controlBusy=timerBusy||(place==='dock'&&busy);
+    const controlBusy=(timerBusy&&timerActionId===model.id)||(place==='dock'&&busy);
     return b(ico(model.running?'pause':'play'), () => {if(place!=='dock'||!busy)return timerAction(model.id, action);},
         place === 'row' ? 'task-timer-action' : place === 'dock' ? 'timer-dock-action' : 'timer-icon-action secondary', {
             title,
@@ -3044,10 +3066,11 @@ function refreshTimerScreenPanel(panel) {
                 'Запустите таймер своей открытой задачи. Последняя задача с запуском сохранится на этом устройстве.', 'muted')),
         timerSyncError ? div('error', timerSyncError) : null);
 }
-function refreshTimerUi() {
+function refreshTimerUi(onlyId=null) {
     if (!me) return;
     for (const node of document.querySelectorAll('[data-task-timer-id][data-timer-place]')) {
         const id = node.dataset.taskTimerId;
+        if(onlyId!==null&&Number(id)!==Number(onlyId))continue;
         const next=taskTimerPart(timerTasks.get(String(id)) || {id:Number(id)}, node.dataset.timerPlace);
         const currentControl=node.querySelector('button'),nextControl=next.querySelector('button');
         if(node.dataset.timerPlace==='row'&&node.className===next.className&&currentControl?.dataset.timerControl===nextControl?.dataset.timerControl&&currentControl?.disabled===nextControl?.disabled){
@@ -3055,7 +3078,7 @@ function refreshTimerUi() {
             if(currentCounter&&nextCounter){currentCounter.textContent=nextCounter.textContent;currentCounter.title=nextCounter.title;for(const attr of ['data-timer','data-loaded']){if(nextCounter.hasAttribute(attr))currentCounter.setAttribute(attr,nextCounter.getAttribute(attr));else currentCounter.removeAttribute(attr);}}
         }else node.replaceWith(next);
     }
-    refreshTimerDock();
+    if(onlyId===null||Number(displayedTimer()?.id)===Number(onlyId)||Number(app.querySelector('.timer-dock')?.dataset.taskId)===Number(onlyId))refreshTimerDock();
     refreshDesktopCompanion();
     for (const panel of document.querySelectorAll('[data-timer-screen]')) refreshTimerScreenPanel(panel);
 }
@@ -4203,9 +4226,10 @@ async function timerAction(id, action, workTime) {
         toast('Запустить таймер можно в своей открытой задаче.');
         return false;
     }
+    timerActionId=Number(id);
     timerBusy = true;
     const epoch = session, generation = ++timerGeneration;
-    refreshTimerUi();
+    refreshTimerUi(id);
     try {
         const result = await call('taskTimer', {
             path:{task_id:id},
@@ -4219,7 +4243,7 @@ async function timerAction(id, action, workTime) {
             await saveLastTimerId(Number(id));
         }
         if (epoch !== session || generation !== timerGeneration) return false;
-        refreshTimerUi();
+        refreshTimerUi(id);
         toast({start:'Таймер запущен', pause:'Таймер остановлен', edit:'Время сохранено', clear:'Время сброшено'}[action]);
         return true;
     } catch (error) {
@@ -4233,7 +4257,7 @@ async function timerAction(id, action, workTime) {
         if (epoch === session && generation === timerGeneration) {
             timerBusy = false;
             if (!currentView?.valid && ['reports', 'reportProject'].includes(route.name)) draw();
-            else refreshTimerUi();
+            else refreshTimerUi(id);
             loadTimer(true);
             presentTaskLink();
         }
@@ -4763,6 +4787,8 @@ async function boardScreen(host, alive, currentRoute) {
     board.addEventListener('scroll',schedulePageLoad,{passive:true});
     for(const stage of visible){
         const column=h('section',{class:'kanban-column','data-stage-id':stage.id},h('h2',{},stageLabel(stage),can('tasks:write')?b(ico('plus'),()=>taskForm(null,null,project.id,stage),'quiet stage-create',{'aria-label':'Новая задача в этапе «'+stage.name+'»'}):null));
+        const tint=taskyColor(stage.color);
+        if(tint)column.style.setProperty('--stage-color',tint);
         add(board,column);
         listPage(column,alive,'listStageTasks',{path:{project_id:project.id,stage_id:stage.id},query},'tasks',
             task=>renderTask(task,stage),{empty:'Колонка пуста',listClass:'tasks-list'});
@@ -4770,14 +4796,7 @@ async function boardScreen(host, alive, currentRoute) {
     }
     mountBoardMinimap(board,visible);
     if(desktop)desktopBoardControls(board);
-    const rail=h('input',{type:'range',min:0,max:1,step:1,value:0,class:'board-scrollbar','aria-label':'Горизонтальная прокрутка доски'});
-    board.parentElement.append(rail);
-    function syncRail(){
-        rail.max=Math.max(0,board.scrollWidth-board.clientWidth);rail.value=board.scrollLeft;
-        rail.hidden=Number(rail.max)<=1;rail.style.setProperty('--thumb',Math.min(100,100*board.clientWidth/(board.scrollWidth||1))+'%');
-    }
-    rail.addEventListener('input',()=>{board.scrollLeft=Number(rail.value);});
-    board.addEventListener('scroll',syncRail,{passive:true});new ResizeObserver(syncRail).observe(board);syncRail();
+
 }
 
 function notificationEventBody(event){
