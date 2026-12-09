@@ -399,7 +399,8 @@ with sync_playwright() as pw:
     assert request_body('updateTask') == {'title':'Обновлённый договор'}
     for stage in ['1205','1204']:
         button('Изменить этап Редизайн сайта').click()
-        page.get_by_label('Этап',exact=True).select_option(stage)
+        page.locator(f'.project-choice[data-choice="{stage}"]').click()
+        expect(page.locator('.project-choices')).to_have_count(0)
         expect(page.locator('.task-inline-fields')).to_have_count(0)
         assert request_body('changeTaskProjects') == {'add':[{'project_id':301,'stage_id':int(stage)}]}
     expect(page.locator('.task-inline-title')).to_have_text('Обновлённый договор')

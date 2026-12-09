@@ -273,7 +273,7 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
 
 function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  switch(command){
- case 'boot':return {...profileSnapshot(),appVersion:'9.8.7',openUpdateHistory:window.__fixtureJustUpdated===true};
+ case 'boot':return {...profileSnapshot(),appVersion:'9.8.7',historyFrom:'9.8.5',openUpdateHistory:window.__fixtureJustUpdated===true};
  case 'login':return connectProfile(fixtureTokens[p.token]);
  case 'profiles':{
   const action=p.action||'list';

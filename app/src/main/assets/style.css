@@ -1435,3 +1435,22 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 :is(.task-description,.comment-composer) .format-toolbar {gap:2px}
 :is(.task-description,.comment-composer) .format-toolbar .format-button {min-width:26px;min-height:27px;height:27px;padding:2px 4px;font-size:12px}
 :is(.task-description,.comment-composer) .format-toolbar .icon-svg {width:14px;height:14px}
+
+.task-project-section > .stack {gap:3px}
+.content.task-detail .task-project-section .task-project-row {justify-content:flex-start;flex-wrap:nowrap;gap:4px;padding-inline:0;text-align:start}
+.task-project-row .inline-project-name {width:auto;flex:0 1 auto;justify-content:flex-start}
+.content.task-detail .task-project-row :is(.project-board-shortcut,.remove-project) {position:static;transform:none;display:grid;place-items:center;flex:none;width:28px;height:28px;min-height:28px;padding:4px}
+.remove-project {background:transparent;color:var(--red)}
+.remove-project svg {width:16px;height:16px}
+.project-choices {width:fit-content;max-width:100%;max-height:min(42vh,320px);overflow:auto;border:1px solid var(--element-line);border-radius:8px;background:var(--surface);padding:3px}
+.project-choice {display:flex;align-items:center;gap:6px;width:100%;text-align:start;background:transparent;color:var(--text);padding:5px 8px}
+.project-choice:is(:hover,:focus-visible,[aria-pressed=true]) {background:var(--tint)}
+#app.side-layout .sidebar-projects {overflow-y:auto;min-height:40px;scrollbar-width:none}
+#app.side-layout .sidebar-projects::-webkit-scrollbar {display:none}
+.sidebar-scroll-next {min-height:22px;padding:0;background:transparent;color:var(--muted)}
+.sidebar-scroll-next[hidden],#app:not(.side-layout) .sidebar-scroll-next {display:none}
+@supports (appearance:base-select) {
+  .visual-select,.visual-select::picker(select) {appearance:base-select}
+  .visual-select::picker(select) {background:var(--surface);color:var(--text);border:1px solid var(--element-line)}
+  .visual-select option {display:flex;align-items:center;gap:6px}
+}

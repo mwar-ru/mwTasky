@@ -22,7 +22,7 @@ public final class UpdateInstalledReceiver extends BroadcastReceiver {
         try {
             SharedPreferences prefs=state(context);
             if(prefs.getLong("openedVersionCode",0)!=BuildConfig.VERSION_CODE)
-                prefs.edit().putLong("openedVersionCode",BuildConfig.VERSION_CODE).apply();
+                prefs.edit().putLong("openedVersionCode",BuildConfig.VERSION_CODE).putString("openedVersionName",BuildConfig.VERSION_NAME).apply();
             context.getSystemService(NotificationManager.class).cancel(NOTICE);
         } catch(Exception ignored) { }
     }

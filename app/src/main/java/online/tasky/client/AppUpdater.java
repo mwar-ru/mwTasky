@@ -52,7 +52,8 @@ final class AppUpdater {
         folder=new File(activity.getFilesDir(),"updates");
         long opened=prefs.getLong("openedVersionCode",0);
         if(opened>0&&opened<BuildConfig.VERSION_CODE)
-            prefs.edit().putLong("pendingHistoryVersion",BuildConfig.VERSION_CODE).apply();
+            prefs.edit().putLong("pendingHistoryVersion",BuildConfig.VERSION_CODE)
+                .putString("historyFrom",prefs.getString("historyFrom",prefs.getString("openedVersionName",legacyName(opened)))).apply();
         discardInstalledUpdate(activity);
     }
     // A replaced APK is no longer an available update. Preserve any newer record.
@@ -70,8 +71,77 @@ final class AppUpdater {
             context.getSystemService(NotificationManager.class).cancel(NOTICE);
         }catch(Exception ignored){ /* The existing verified restore path handles malformed records. */ }
     }
+    // Versions before 0.8.22 persisted only the Android version code.
+    private static String legacyName(long code){
+        switch((int)code){
+            case 5: return "0.4.1";
+            case 6: return "0.4.2";
+            case 7: return "0.4.3";
+            case 8: return "0.5.0";
+            case 9: return "0.5.1";
+            case 10: return "0.5.2";
+            case 11: return "0.5.3";
+            case 12: return "0.6.0";
+            case 13: return "0.6.1";
+            case 14: return "0.6.2";
+            case 15: return "0.6.3";
+            case 16: return "0.6.4";
+            case 17: return "0.6.5";
+            case 18: return "0.6.6";
+            case 19: return "0.6.7";
+            case 20: return "0.6.8";
+            case 21: return "0.6.9";
+            case 22: return "0.6.10";
+            case 23: return "0.6.11";
+            case 24: return "0.6.12";
+            case 25: return "0.6.13";
+            case 26: return "0.6.14";
+            case 27: return "0.6.15";
+            case 28: return "0.6.16";
+            case 29: return "0.6.17";
+            case 30: return "0.6.18";
+            case 31: return "0.6.19";
+            case 32: return "0.6.20";
+            case 33: return "0.6.21";
+            case 34: return "0.6.22";
+            case 35: return "0.6.23";
+            case 36: return "0.6.24";
+            case 37: return "0.6.25";
+            case 38: return "0.7.0";
+            case 39: return "0.7.1";
+            case 40: return "0.7.2";
+            case 41: return "0.7.3";
+            case 42: return "0.7.4";
+            case 43: return "0.7.5";
+            case 44: return "0.7.6";
+            case 46: return "0.8.0";
+            case 47: return "0.8.1";
+            case 48: return "0.8.2";
+            case 49: return "0.8.3";
+            case 50: return "0.8.4";
+            case 51: return "0.8.5";
+            case 52: return "0.8.6";
+            case 53: return "0.8.7";
+            case 54: return "0.8.8";
+            case 55: return "0.8.9";
+            case 56: return "0.8.10";
+            case 57: return "0.8.11";
+            case 58: return "0.8.12";
+            case 59: return "0.8.13";
+            case 60: return "0.8.14";
+            case 61: return "0.8.15";
+            case 62: return "0.8.16";
+            case 63: return "0.8.17";
+            case 64: return "0.8.18";
+            case 65: return "0.8.19";
+            case 66: return "0.8.20";
+            case 67: return "0.8.21";
+            default: return "";
+        }
+    }
+    String historyFrom(){return prefs.getString("historyFrom","");}
     boolean openHistoryAfterUpdate(){return prefs.getLong("pendingHistoryVersion",0)==BuildConfig.VERSION_CODE;}
-    void markHistorySeen(){prefs.edit().remove("pendingHistoryVersion").apply();}
+    void markHistorySeen(){prefs.edit().remove("pendingHistoryVersion").remove("historyFrom").apply();}
     JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);if("downloading".equals(phase))result.put("receivedBytes",receivedBytes).put("totalBytes",totalBytes).put("bytesPerSecond",bytesPerSecond).put("lastDataAt",lastDataAt);}catch(JSONException ignored){}return result;}
     private void state(String value,String version,int progress,String error){phase=value;statusVersion=version==null?"":version;percent=progress;statusError=error==null?"":error;}
     JSONObject settings(){JSONObject result=new JSONObject();try{result.put("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true)).put("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false)).put("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));}catch(JSONException ignored){}return result;}

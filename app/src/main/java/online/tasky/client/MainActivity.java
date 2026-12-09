@@ -242,7 +242,7 @@ public final class MainActivity extends Activity {
                         synchronized(sessionLock){requireCurrent(scope,false);expectedProfile(command,p,scope);}
                     }
                     switch(command){
-                        case "boot":replyForEpoch(id,true,vault.snapshot().put("appVersion",BuildConfig.VERSION_NAME).put("openUpdateHistory",updater.openHistoryAfterUpdate()),scope.epoch);break;
+                        case "boot":replyForEpoch(id,true,vault.snapshot().put("appVersion",BuildConfig.VERSION_NAME).put("openUpdateHistory",updater.openHistoryAfterUpdate()).put("historyFrom",updater.historyFrom()),scope.epoch);break;
                         case "login":authenticate(id,p.getString("token").trim(),null,scope);break;
                         case "profiles":profiles(id,p,scope);break;
                         case "logout":{

@@ -323,7 +323,7 @@ function run(options={}){
                 case 'togglefullscreen':win.setFullScreen(!win.isFullScreen());break;
                 default:throw Error('Invalid desktop menu action');
             }return {done:true};}
-        case 'boot':return {...snapshot(),appVersion:app.getVersion(),openUpdateHistory:shouldOpenUpdateHistory()};
+        case 'boot':return {...snapshot(),appVersion:app.getVersion(),openUpdateHistory:shouldOpenUpdateHistory(),historyFrom:vault.state.updateHistoryVersion||''};
         case 'login':return authenticate(String(p.token||'').trim(),null);
         case 'profiles':{
             if(p.action==='list')return snapshot();
