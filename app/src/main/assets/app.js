@@ -1024,13 +1024,18 @@ function resetCurrentFilters(){
     persistPreferences(true);
     draw();
 }
-function resetFilterButton(action=resetCurrentFilters){
-    return b([ico('reset'),'Сбросить фильтры'],action,'quiet filter-reset',{'aria-label':'Сбросить фильтры',title:'Вернуть настройки фильтра по умолчанию'});
+function resetFilterButton(compact=false){
+    return b([ico('reset'),compact?null:'Сбросить фильтры'],resetCurrentFilters,'quiet filter-reset',{'aria-label':'Сбросить фильтры',title:'Сбросить фильтры'});
 }
 function mountFilters(host,...controls){
-    const panel=div('filter-panel',div('filter-panel-head',h('span',{class:'filter-panel-label',text:'Фильтры'}),resetFilterButton()),div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
+    let actions=host.querySelector(':scope > .header-actions');
+    if(!actions){
+        actions=div('row filter-actions',resetFilterButton());
+        host.prepend(actions);
+    }
+    const panel=div('filter-panel',h('span',{class:'filter-panel-label',text:'Фильтры'}),div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
     panel.id='page-filters';const open=filtersOpen();panel.hidden=!open;panel.inert=!open;
-    host.prepend(panel);if(host.isConnected)syncFilterHeader(host);return panel;
+    actions.after(panel);if(host.isConnected)syncFilterHeader(host);return panel;
 }
 function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
 function header(){
@@ -2035,7 +2040,7 @@ function control(f) {
         return value;
     }};
 }
-function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));const err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');modal(title,content,opts.cleanup,[opts.resetFilter?resetFilterButton(()=>{if(!busy&&closeModal())resetCurrentFilters();}):null,b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit].filter(Boolean));return {controls,content,submit};}
+function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));const err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');modal(title,content,opts.cleanup,[b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit].filter(Boolean));return {controls,content,submit};}
 function picker({multiple=false,photo=false,accumulate=false}={}){
     let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
@@ -3059,7 +3064,11 @@ function rememberRecentTask(id) {
 function quickAccess(create){
     return div('quick-access header-actions',
         can('tasks:read') ? b('Недавние', recentTasks, 'secondary',{'aria-label':'Недавние задачи',title:'Недавние задачи'}) : null,
-        can('projects:read') ? b('Избранные', favoriteProjects, 'secondary',{'aria-label':'Избранные проекты',title:'Избранные проекты'}) : null,create);
+        can('projects:read') ? b('Избранные', favoriteProjects, 'secondary',{'aria-label':'Избранные проекты',title:'Избранные проекты'}) : null,
+        resetFilterButton(true),create);
+}
+function newTaskAction(projectId){
+    return can('tasks:write')?b([ico('plus'),'Новая задача'],()=>taskForm(null,null,projectId),'primary header-create'):null;
 }
 async function recentTasks() {
     const epoch = session, ids = [...preferences.recentTaskIds];
@@ -3105,7 +3114,7 @@ async function tasksScreen(host, alive) {
         choices.map(([value, title]) => h('option', {value}, title)));
     preset.value = filters.preset;
     preset.addEventListener('change', () => applyTaskPreset(preset.value));
-    add(host,quickAccess(can('tasks:write')?b([ico('plus'),'Новая задача'],()=>taskForm(),'primary header-create'):null));
+    add(host,quickAccess(newTaskAction()));
     const panel=mountFilters(host,div('task-toolbar',div('task-presets grow',preset),b('Фильтры',()=>taskFilterForm(),'secondary')),
         queryBar(filters.query, query => {
             if (query && query.length < 2) { toast('Введите минимум 2 символа'); return; }
@@ -3176,7 +3185,7 @@ async function taskFilterForm() {
             taskFilters.preset = 'custom';
             // Preserve the explicit personal/all scope instead of silently switching it.
             draw();
-        }, {submit:'Применить', resetFilter:true, intro:'Снимите отметку с себя, чтобы выбрать других ответственных или весь отдел. Условия применяются вместе. Для фильтров по отделам нужен доступ к справочнику сотрудников. Сортировка по своему полю ограничена первыми 1000 задачами.'});
+        }, {submit:'Применить', intro:'Снимите отметку с себя, чтобы выбрать других ответственных или весь отдел. Условия применяются вместе. Для фильтров по отделам нужен доступ к справочнику сотрудников. Сортировка по своему полю ограничена первыми 1000 задачами.'});
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }
 function dateFields(prefixes, values) {
@@ -3964,7 +3973,7 @@ function projectsScreen(host, alive) {
         {query:filters.query ? {query:filters.query, limit:20} : filters.filters}, 'projects', projectCard,
         {empty:'Проектов пока нет'});
 }
-async function projectFilterForm(){await directory({project:true,freshPeople:true});const f=projectFilters.filters;form('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить',resetFilter:true});}
+async function projectFilterForm(){await directory({project:true,freshPeople:true});const f=projectFilters.filters;form('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить'});}
 function createProject(){form('Новый проект',[textField('name','Название',undefined,{required:true,maxLength:200}),{key:'color',label:'Цвет проекта',type:'color',value:'#4c85f5'},{key:'favorite',label:'Добавить в избранное',type:'bool',value:false}],async body=>{const result=await call('createProject',{body});toast('Проект создан');if(can('projects:read')&&result.project?.id)go('board',{id:result.project.id});else draw();},{submit:'Создать'});}
 function saveBoardChoice(projectId, choice) {
     const key = String(projectId);
@@ -3996,10 +4005,9 @@ async function boardScreen(host, alive, currentRoute) {
     const mode = currentRoute.mode === 'list' ? 'list' : 'board';
     const choice = {...currentRoute, mode, stageId:selected?.id ?? null};
     if (currentView?.node === host) { saveBoardChoice(project.id, choice); route = {...route, mode, stageId:selected?.id ?? null}; currentView.route = {...route}; }
-    replace(host, div('project-banner', div('eyebrow', 'ПРОЕКТ #' + project.id), row(projectIcon(project),H(project.name, 2)),
+    replace(host, quickAccess(newTaskAction(project.id)), div('project-banner', div('eyebrow', 'ПРОЕКТ #' + project.id), row(projectIcon(project),H(project.name, 2)),
         project.prev?p(project.prev,'muted'):null, row(chip((project.open_tasks ?? '—') + ' открытых'), project.fav ? chip('★ Избранный') : null),
-        row(can('tasks:write') ? b('+ Задача', () => taskForm(null, null, project.id), 'primary') : null,
-            can('reports:read') ? b('Статистика', () => go('reportProject', {id:project.id}), 'secondary') : null)));
+        can('reports:read') ? b('Статистика', () => go('reportProject', {id:project.id}), 'secondary') : null));
     const panel=mountFilters(host,h('div', {class:'view-switch', 'aria-label':'Вид проекта'},
             b('Доска', () => changeBoardChoice({mode:'board'}), 'view-option' + (mode === 'board' ? ' active' : ''), {'aria-pressed':String(mode === 'board')}),
             b('Список', () => changeBoardChoice({mode:'list'}), 'view-option' + (mode === 'list' ? ' active' : ''), {'aria-pressed':String(mode === 'list')})),
@@ -4013,7 +4021,7 @@ async function boardScreen(host, alive, currentRoute) {
     if (mode === 'board' && !selected) return;
     add(panel.querySelector('.filter-controls'), row(mode === 'board' ? h('h2',{},stageLabel(selected)) : null, h('span', {class:'grow'}),
         b('Статусы', () => form('Статусы проекта', [{key:'states', label:'Показывать', type:'multi', options:states, value:choice.states || []}],
-            values => changeBoardChoice({states:values.states}), {submit:'Применить',resetFilter:true}), 'quiet')));
+            values => changeBoardChoice({states:values.states}), {submit:'Применить'}), 'quiet')));
     const query = {limit:mode === 'board' ? 50 : 30, ...(choice.states?.length ? {'state[]':choice.states} : {}),
         ...(mode === 'list' ? {'projects[]':[project.id]} : {})};
     const renderTask = task => {
@@ -4071,7 +4079,7 @@ function notificationsScreen(host,alive){
     const mode=div('chips feed-display-switch');
     const setMode=value=>{preferences.feedDisplay=value;host.classList.toggle('feed-compact',value!=='full');for(const btn of mode.querySelectorAll('button')){const selected=btn.dataset.feedMode===value;btn.classList.toggle('selected',selected);btn.setAttribute('aria-pressed',String(selected));}if(currentView?.node===host)currentView.key=viewKey();persistPreferences(true);if(value==='full')for(const node of host.querySelectorAll('.notification-card'))node._loadFullComment?.();schedulePageLoad();};
     for(const [value,title] of [['compact','Компактно'],['full','Полный текст']])mode.append(b(title,()=>setMode(value),'filter-chip '+(preferences.feedDisplay===value?'selected':''),{'aria-label':title,'data-feed-mode':value,'aria-pressed':String(preferences.feedDisplay===value)}));
-    add(host,mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary'),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('Лента доступна только для чтения: API не отмечает события прочитанными.'));
+    add(host,quickAccess(newTaskAction()),mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary'),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('API Tasky не отмечает события ленты прочитанными.'));
     listPage(host,alive,'listNotifications',{query:f},'events',e=>{
         let text=notificationEventBody(e);const comment=isCommentEvent(e)&&!!e.task_id,context=()=>timerTasks.get(String(e.task_id))||null;
         const detail=text||comment?div('feed-event-body',markdown(text,true,context())):null;
@@ -4142,7 +4150,7 @@ async function receiveNotificationInbox(){
     if(!me||profileBusy||activeModal)return;const epoch=session;try{const result=await native('takeNotificationInbox');if(result?.show&&epoch===session&&me&&can('notifications:read')&&route.name!=='notifications')go('notifications');}catch{}
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
-async function notificationFilterForm(){await directory({freshPeople:true});const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить',resetFilter:true});}
+async function notificationFilterForm(){await directory({freshPeople:true});const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
 async function reloadSharedPreferences(){if(!sharedReload||!desktop||!me||profileBusy||activeModal||busy||timerBusy||route.name==='deviceFeed'||document.activeElement?.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')||currentView?.node.querySelector('[data-description-dirty=true]'))return;const epoch=session,id=activeProfileId;sharedReload=false;try{if(!await P.flush()){sharedReload=true;return;}if(epoch!==session)return;preferences=await P.activate(id);if(epoch===session){applyPreferences();history=[];for(const view of viewSnapshots.values())view.valid=false;viewSnapshots.clear();draw();}}catch(e){if(epoch===session){sharedReload=true;toast(errText(e));}}}
 async function profileConfigSettings(){try{const state=await native('profileConfig',{action:'read'});const content=div('stack');const paint=s=>replace(content,H('Внешний конфиг',3),p('Общие настройки текущего подключения: оформление, фильтры, отчёты, изображения, пресеты сотрудников и расписание уведомлений. При первом запуске после обновления уже сохранённое оформление дополняет старый конфиг, если его там ещё нет. Существующие настройки файла имеют приоритет. Для синхронизации обновите все ПК до новой версии. Токен, черновики, история таймера и полученные события остаются на устройстве.','muted'),s.enabled?info(s.folder+' · '+s.file):info('Внешняя папка не выбрана'),s.error?div('error',s.error):null,b(s.enabled?'Изменить папку':'Выбрать папку',async()=>{try{if(!await P.flush())throw Error('Сначала сохраните локальные настройки');const next=await native('profileConfig',{action:'choose'});paint(next);sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'),s.enabled?b('Синхронизировать сейчас',async()=>{try{paint(await native('profileConfig',{action:'sync'}));sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'):null,s.enabled?b('Отключить внешний конфиг',async()=>{try{paint(await native('profileConfig',{action:'disconnect'}));toast('Локальные настройки сохранены');}catch(e){toast(errText(e));}},'danger-outline full'):null,p('Если в папке уже есть конфиг этого профиля, его настройки будут загружены. При одновременных изменениях одной группы настроек действует последнее сохранение.','muted'));paint(state);modal('Настройки профиля',content);}catch(e){toast(errText(e));}}
 function updateSettingsFields(state){
@@ -4321,7 +4329,7 @@ async function reportFilter(r){
     const project=r.name==='reportProject', current=R.normalize(preferences.reports), planned=R.plan(current,me.user.group_id);
     const q=project?r.query||{}:current.preset==='custom'?current.query:planned[planned.length-1]||{};
     const fields=[...(!project?[{key:'state[]',label:'Статусы',type:'multi',options:states,value:current.preset==='current'?['open','done']:q['state[]']||[]},idsField('group_id[]','Отделы',q['group_id[]']||[],groupOpts())]:[]),...dateFields(project?['closed']:['created','closed'],q).map(field=>({...field,type:field.value&&String(field.value).includes(' ')?'datetime-local':'date'}))];
-    form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',resetFilter:true,intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
+    form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
 if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
@@ -5324,11 +5332,11 @@ function aiConsent(url){
         if(!node)resolve(false);
     });
 }
-async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCompact=false,consented=false,pinId=null,enrich=false}={}){
+async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCompact=false,consented=false,pinId=null,enrich=false,background=false}={}){
     if(aiRunning.has(r.key))return;
     if(!consented&&provider&&model&&(aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
-    if(aiView?.record!==r||aiRunning.has(r.key))return;
-    const epoch=session,abort=new AbortController(),run={record:r,abort,status:'Подготовка выборки…',current:null,start:Date.now()};
+    if((!background&&aiView?.record!==r)||aiRunning.has(r.key))return;
+    const epoch=session,abort=new AbortController(),run={record:r,abort,status:'Подготовка выборки…',current:null,start:Date.now(),answerReady:background};
     const initial=!r.messages.length;
     r.autoEnrich??=preferences.ai.autoEnrich;
     if(!manualCompact&&!enrich&&r.pendingPart==null){
@@ -5342,12 +5350,13 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     const systemContent=[systemPrompt||aiDefaultSystemPrompt,systemPromptNotes?'Замечания к системному промпту:\n'+systemPromptNotes:''].filter(Boolean).join('\n\n');
     const aiSystem={role:'system',content:systemContent};
     if(manualCompact&&!r.memory.length)return;
-    if(initial){
+    if(initial&&aiView?.record===r){
         // Scrolling through the setup form is independent of following chat messages.
         aiView.followLatest=true;
         aiView.autoTop=aiView.panel.querySelector('.ai-scroll')?.scrollTop||0;
     }
-    aiRunning.set(r.key,run);aiMarkRunning();if(!manualCompact)r.draft='';aiRender();
+    aiRunning.set(r.key,run);aiMarkRunning();if(!manualCompact)r.draft='';
+    if(aiView?.record===r)aiRender();
     const live=()=>session===epoch&&aiRunning.get(r.key)===run;
     const check=()=>{if(!live())throw Error('Запрос отменён');};
     const checkRunning=()=>{check();abort.signal.throwIfAborted();};
@@ -5467,7 +5476,10 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                 return data;
             },true);checkRunning();
             let records=selection;
-            if(r.autoEnrich)try{records=await addRelated(selection,aiRelatedTasks(selection),true);}
+            if(r.autoEnrich)try{
+                run.enrichmentAttempted=true;
+                records=await addRelated(selection,aiRelatedTasks(selection),true);
+            }
             catch(error){
                 checkRunning();
                 note('Упомянутые задачи загрузить не удалось. Продолжаю с исходной выборкой.');
@@ -5649,7 +5661,10 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     }
     finally{
         clearInterval(timer);
-        if(live()&&(run.answerReady||run.failed)){
+        const enrichAfter=live()&&run.enrichAfter&&r.autoEnrich&&!run.enrichmentAttempted&&!enrich&&!manualCompact
+            &&!abort.signal.aborted&&!run.failed&&run.answerReady&&r.pendingPart==null
+            &&aiRelatedTasks(r.messages[0]?.records).length>0;
+        if(!enrichAfter&&live()&&(run.answerReady||run.failed)){
             r.readyAt=Date.now();
             r.readyStatus=run.failed?'error':'ready';
             r.readyRequestId=run.requestId;
@@ -5658,8 +5673,12 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             if(live())aiUnread.set(r.key,aiUnreadInfo(r));
         }
         if(aiRunning.get(r.key)===run)aiRunning.delete(r.key);
-        if(session===epoch&&aiView?.record===r)aiRender();
-        aiMarkRunning();
+        if(enrichAfter){
+            void aiAnalyze(r,provider,model,thought,context,'',0,{enrich:true,consented:true,background:true,pinId:run.pinId});
+        }else{
+            if(session===epoch&&aiView?.record===r)aiRender();
+            aiMarkRunning();
+        }
     }
 }
 function aiRender(){
@@ -5794,11 +5813,12 @@ function aiRender(){
     const scroll=div('ai-scroll stack',!model?b('Настроить провайдера и выбрать модель',()=>{aiClose();aiSettings();}):null,!started&&!locked?details:!locked&&r.error&&r.pendingPart===0?aiField('Окно контекста, токенов',context):null,messages,run?liveThinking.node:null,partial,r.error?div('error',r.error):null);
     status.classList.add('ai-status');
     const scopeLabel=aiScopeDescription(r);
-    const autoEnrich=h('input',{type:'checkbox',checked:r.autoEnrich??config.autoEnrich,disabled:locked,onchange:event=>{
+    const autoEnrich=h('input',{type:'checkbox',checked:r.autoEnrich??config.autoEnrich,onchange:event=>{
         r.autoEnrich=event.currentTarget.checked;
         config.autoEnrich=r.autoEnrich;
+        if(run)run.enrichAfter=r.autoEnrich;
         persistPreferences(true);
-        if(r.messages.length)void aiDisk('put',r.key,r).catch(error=>toast(errText(error)));
+        if(!run&&r.messages.length)void aiDisk('put',r.key,r).catch(error=>toast(errText(error)));
     }});
     replace(panel,p(scopeLabel,'ai-scope muted'),controls,h('label',{class:'choice ai-enrich'},autoEnrich,'Автонасыщение контекста дополнительными задачами'),
         scroll,status,div('ai-composer',composer,send));

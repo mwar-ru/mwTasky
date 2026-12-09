@@ -173,16 +173,20 @@ with sync_playwright() as pw:
     expect(page.locator('#app')).not_to_have_class(re.compile('side-layout'))
     expect(dock).to_have_attribute('data-task-id','5513')
     assert page.evaluate('Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)<=document.documentElement.clientWidth+1')
-    # Reset is visible at the top of each filter panel and restores the actual
-    # default, not just the visible search field. The fixed form footer can
-    # perform the same action without scrolling to the last input.
+    # Reset is accessible from the first row even with the filters collapsed.
     def nav(name):
         page.get_by_role('navigation',name='Разделы').get_by_role('button',name=name,exact=True).click()
     def open_filters():
         if toggle.get_attribute('aria-expanded')=='false':toggle.click()
         expect(panel).to_be_visible()
     def reset_panel():
-        open_filters();panel.locator('.filter-panel-head .filter-reset').click()
+        if toggle.get_attribute('aria-expanded')=='true':toggle.click()
+        expect(panel).to_be_hidden()
+        expect(panel.locator('.filter-reset')).to_have_count(0)
+        first_row=page.locator('.content > :first-child')
+        reset=first_row.get_by_role('button',name='Сбросить фильтры',exact=True)
+        expect(reset).to_be_visible()
+        reset.click()
     def check_header():
         # Exercise the shared header for each route, including those with Back.
         if toggle.get_attribute('aria-expanded')=='true':toggle.click()
@@ -199,13 +203,18 @@ with sync_playwright() as pw:
     page.get_by_label('Вид задач',exact=True).select_option('all')
     expect(page.locator('.current-filter')).to_have_text('Все задачи')
     panel.get_by_role('button',name='Фильтры',exact=True).click()
-    reset=page.locator('.sheet-actions .filter-reset')
-    expect(reset).to_be_visible()
-    assert reset.evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
-    reset.click();expect(page.locator('.overlay')).to_have_count(0)
+    expect(page.locator('.overlay .filter-reset')).to_have_count(0)
+    button('Отмена').click()
+    expect(page.locator('.overlay')).to_have_count(0)
+    reset_panel()
     expect(page.locator('.current-filter')).to_have_text('Мои активные')
     page.wait_for_function("()=>{const t=window.__taskyFixture.preferences().tasks;return t?.mine===true&&t.preset==='mine_active'&&t.query===''&&Object.keys(t.filters||{}).length===1&&t.filters['state[]']?.join()==='open'}")
     nav('Лента');expect(button('На устройстве')).to_have_count(0)
+    feed_actions=page.locator('.content > .header-actions')
+    expect(feed_actions.locator('.filter-reset + .header-create')).to_have_text('Новая задача')
+    feed_actions.get_by_role('button',name='Новая задача',exact=True).click()
+    expect(page.locator('.overlay').get_by_role('heading',name='Новая задача',exact=True)).to_be_visible()
+    button('Отмена').click()
     check_header();open_filters();panel.get_by_role('button',name='Архив',exact=True).click()
     expect(page.locator('.current-filter')).to_contain_text('Архив')
     panel.get_by_role('button',name='Непрочитанные',exact=True).click()

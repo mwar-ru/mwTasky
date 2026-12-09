@@ -69,6 +69,12 @@ with sync_playwright() as pw:
                         document.documentElement.dataset.heldAnswer='1';
                     });
                     const last=JSON.parse(p.bodyText).messages.at(-1).content;
+                    if(last.startsWith('Включить во время генерации')&&!last.includes('context_source=related')){
+                        await new Promise(resolve=>{
+                            window.__finishEnrichmentOriginal=resolve;
+                            document.documentElement.dataset.enrichment='waiting';
+                        });
+                    }
                     if(last==='Запрос для остановки'){
                         heldStreams.set(p.job,id);
                         window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{content:'Часть ответа'}})});
@@ -518,5 +524,20 @@ with sync_playwright() as pw:
     button('Проанализировать').click()
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
     assert page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content').count('"context_source":"related"') >= 2
+    expect(button('Отправить сообщение')).to_be_enabled()
+    auto_enrich.uncheck()
+    button('Сброс').click()
+    button('Подтвердить').click()
+    expect(auto_enrich).not_to_be_checked()
+    page.get_by_label('Лимит событий · 0 без ограничения').fill('1')
+    composer.fill('Включить во время генерации')
+    button('Проанализировать').click()
+    expect(page.locator('html')).to_have_attribute('data-enrichment','waiting')
+    expect(button('STOP')).to_be_enabled()
+    auto_enrich.check()
+    page.evaluate('() => window.__finishEnrichmentOriginal()')
+    expect(page.locator('.ai-message[data-final=true]')).to_have_count(2)
+    expect(button('Отправить сообщение')).to_be_enabled()
+    assert '"context_source":"related"' in page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
     assert not errors, errors
     browser.close()
