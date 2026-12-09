@@ -75,6 +75,10 @@ with sync_playwright() as pw:
                             document.documentElement.dataset.enrichment='waiting';
                         });
                     }
+                    if(last==='Проверка переподключения'&&window.__networkFailures>0){
+                        window.__networkFailures--;
+                        return window.taskyReply(id,false,'Ошибка сети (ECONNRESET)');
+                    }
                     if(last==='Запрос для остановки'){
                         heldStreams.set(p.job,id);
                         window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{content:'Часть ответа'}})});
@@ -106,6 +110,11 @@ with sync_playwright() as pw:
     """)
     page.goto('https://fixture.test/index.html')
     button = lambda name: page.get_by_role('button', name=name, exact=True)
+    def open_chat_menu():
+        menu = page.locator('.ai-chat-options')
+        if menu.count() and menu.get_attribute('open') is None:
+            menu.locator('summary').click()
+
     expect(page.get_by_role('heading', name='История обновлений')).to_be_visible()
     expect(page.locator('.update-history .markdown strong')).to_have_text('Новые функции')
     page.locator('.update-history summary').filter(has_text='9.8.6').click()
@@ -202,6 +211,7 @@ with sync_playwright() as pw:
     button('AI-анализ').click()
     button('AI-анализ').click()
     expect(page.locator('.ai-message')).to_have_count(4)
+    open_chat_menu()
     button('Сброс').click()
     button('Подтвердить').click()
     expect(button('Проанализировать')).to_be_visible()
@@ -263,6 +273,7 @@ with sync_playwright() as pw:
             if kind == 'f5conversation':
                 assert body['conversation'] == 'c123'
                 assert page.evaluate("window.__cloudCalls.at(-1).remove")
+        open_chat_menu()
         button('Сброс').click()
         button('Подтвердить').click()
         expect(button('Проанализировать')).to_be_visible()
@@ -382,6 +393,7 @@ with sync_playwright() as pw:
     expect(button('Отправить сообщение')).to_be_enabled()
     assert page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content') == 'Без автоматического сжатия'
     message_count = page.locator('.ai-message').count()
+    open_chat_menu()
     button('Сжать контекст').click()
     expect(page.locator('.ai-status')).to_contain_text('Контекст сжат')
     expect(page.locator('.ai-message')).to_have_count(message_count)
@@ -397,6 +409,7 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-status')).to_contain_text('Контекст сжат')
     assert page.evaluate("window.__modelBodies.at(-1).messages.at(-1).content.startsWith('Сожми предыдущий контекст')")
     set_compaction(False, split=False)
+    open_chat_menu()
     button('Сброс').click()
     button('Подтвердить').click()
     expect(page.locator('.ai-event')).to_have_count(0)
@@ -465,20 +478,19 @@ with sync_playwright() as pw:
     page.get_by_role('button', name='ИИ и промпты', exact=False).click()
     page.get_by_label('Предпочтительный провайдер').select_option(label='Ollama')
     page.get_by_label('Предпочтительная модель').select_option('missing')
-    replay_row = page.locator('.ai-history-entry').filter(has=page.get_by_text('Уточни этапы', exact=True)).filter(has=button('Удалить'))
+    replay_row = page.locator('.ai-history-entry').filter(has=page.get_by_text('Проанализируй ленту сразу', exact=True)).filter(has=button('Удалить'))
     replay_row.get_by_role('button', name='Закрепить', exact=True).click()
     page.get_by_label('Название', exact=True).fill('Проверка этапов')
     button('Сохранить').click()
     pinned = page.locator('.ai-history-entry').filter(has=page.get_by_text('Проверка этапов', exact=True))
     expect(pinned).to_have_count(1)
-    replay_row.get_by_role('button', name='Удалить', exact=True).click()
     expect(replay_row).to_have_count(0)
     pinned.get_by_role('button', name='Перезапустить').click()
     expect(page.locator('html')).to_have_attribute('data-replay','waiting')
     rerun = page.evaluate('window.__modelBodies.at(-1)')
     assert rerun['model'] == 'missing' and rerun['options']['num_ctx'] == 65536
     assert [message['role'] for message in rerun['messages']] == ['system','user']
-    assert rerun['messages'][-1]['content'].startswith('Уточни этапы\n')
+    assert rerun['messages'][-1]['content'].startswith('Проанализируй ленту сразу\n')
     assert '"notification":' in rerun['messages'][-1]['content']
     page.keyboard.press('Escape')
     expect(pinned.locator('.ai-history-state')).to_have_attribute('data-state','running')
@@ -531,7 +543,9 @@ with sync_playwright() as pw:
     records=[json.loads(line) for line in enriched.splitlines() if line.startswith('{')]
     assert {item['task']['id'] for item in records if 'task' in item and item.get('context_source')=='related'} == {5514}
     expect(button('Добавить в контекст найденные задачи')).to_have_count(0)
+    open_chat_menu()
     auto_enrich.check()
+    open_chat_menu()
     button('Сброс').click()
     button('Подтвердить').click()
     expect(auto_enrich).to_be_checked()
@@ -541,7 +555,9 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
     assert page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content').count('"context_source":"related"') >= 2
     expect(button('Отправить сообщение')).to_be_enabled()
+    open_chat_menu()
     auto_enrich.uncheck()
+    open_chat_menu()
     button('Сброс').click()
     button('Подтвердить').click()
     expect(auto_enrich).not_to_be_checked()
@@ -550,6 +566,7 @@ with sync_playwright() as pw:
     button('Проанализировать').click()
     expect(page.locator('html')).to_have_attribute('data-enrichment','waiting')
     expect(button('STOP')).to_be_enabled()
+    open_chat_menu()
     auto_enrich.check()
     expect(page.locator('.ai-status')).to_contain_text('Автонасыщение: проверю упомянутые задачи после ответа')
     page.evaluate('() => {window.__reportHighUsage=true;window.__failEnrichmentCompaction=true;}')
@@ -557,5 +574,27 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(2)
     expect(button('Отправить сообщение')).to_be_enabled()
     assert '"context_source":"related"' in page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
+    open_chat_menu()
+    refresh = button('Дополнить контекст актуальными данными по фильтру')
+    calls = page.evaluate('window.__modelBodies.length')
+    refresh.click()
+    expect(page.get_by_text('Новых или изменённых данных по фильтру нет.', exact=True)).to_be_visible()
+    assert page.evaluate('window.__modelBodies.length') == calls
+    page.evaluate("window.__taskyFixture.remoteEditTask(5513,{body_markdown:'Обновление выборки из CI'})")
+    open_chat_menu()
+    refresh.click()
+    expect(page.locator('.ai-message[data-final=true]')).to_have_count(3)
+    latest = page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
+    assert 'Обновление выборки из CI' in latest and '"notification":' not in latest
+    page.evaluate('window.__networkFailures=3')
+    composer.fill('Проверка переподключения')
+    button('Отправить сообщение').click()
+    expect(page.locator('.ai-scroll .error')).to_contain_text('ECONNRESET',timeout=12000)
+    count = page.evaluate("window.__modelBodies.filter(b=>b.messages.at(-1).content==='Проверка переподключения').length")
+    assert count == 3
+    button('Повторить попытку').click()
+    expect(page.locator('.ai-scroll .error')).to_have_count(0)
+    expect(button('Отправить сообщение')).to_be_enabled()
+    expect(page.locator('.ai-message[data-role=user]').filter(has_text='Проверка переподключения')).to_have_count(1)
     assert not errors, errors
     browser.close()

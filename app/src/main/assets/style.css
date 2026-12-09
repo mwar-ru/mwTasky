@@ -1387,3 +1387,10 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .reply-banner > .reply-quote {flex:1}
 .comment-composer:not(.expanded) .comment-composer-fields > .reply-banner:not([hidden]) {display:flex}
 .reply-banner[hidden] {display:none}
+
+.ai-chat-options {flex:none;min-width:0}
+.ai-chat-options > summary {display:flex;align-items:center;justify-content:center;cursor:pointer;margin-inline-start:auto;width:36px;height:32px;background:var(--surface2);border-radius:6px;list-style:none}
+.ai-chat-options > summary::-webkit-details-marker {display:none}
+.ai-chat-options[open] > :not(summary) {margin-block:4px}
+.ai-chat-options .row {flex-wrap:wrap}
+.ai-chat-options select {min-width:0;max-width:100%}

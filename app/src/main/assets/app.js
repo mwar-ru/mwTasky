@@ -4980,7 +4980,7 @@ function aiSettingsScreen(host,alive){
                 b(item.pin?'Переименовать':'Закрепить',()=>form(item.pin?'Переименовать запрос':'Закрепить запрос',
                     [textField('title','Название',item.title||prompt.slice(0,80),{required:true})],async value=>{
                         if(!value.title.trim())throw Error('Введите название');
-                        await aiDisk('put',null,{...item,id:item.pin?item.id:aiId(),pin:true,title:value.title.trim().slice(0,160)},'pins');
+                        await aiDisk('put',null,{...item,id:item.pin?item.id:item.key,pin:true,title:value.title.trim().slice(0,160)},'pins');
                         await refreshHistory();
                     }), 'quiet'),
                 b(item.pin?'Открепить':'Удалить',()=>change(()=>item.pin?aiDisk('delete',item.id,null,'pins'):aiDeleteRequest(item)),'quiet')));
@@ -4991,8 +4991,12 @@ function aiSettingsScreen(host,alive){
                 const [history,pins]=await Promise.all([aiHistory(),aiDisk('list',null,null,'pins')]);
                 if(!alive()||!entries.isConnected)return;
                 const saved=pins.filter(item=>item.key.startsWith(prefix)).sort((a,b)=>b.sort-a.sort);
+                const pinnedKeys=new Set(saved.map(item=>item.key));
+                const regular=history.filter(item=>!pinnedKeys.has(item.key));
+                const byKey=new Map(history.map(item=>[item.key,item]));
+                for(const item of saved)if(byKey.has(item.key))item.at=byKey.get(item.key).at;
                 replace(entries,saved.length?stack(H('Закреплённые',3),saved.map(historyCard)):null,
-                    history.length?history.map(historyCard):empty('История запросов пуста'));
+                    regular.length?regular.map(historyCard):history.length?null:empty('История запросов пуста'));
                 aiMarkRunning();
             }catch(error){if(alive()&&entries.isConnected)replace(entries,p(errText(error),'error'));}
         }
@@ -5252,15 +5256,11 @@ async function aiHistory(unreadOnly=false){
 }
 function aiRequestRows(record){
     const common={key:record.key,scope:record.scope,filterLabel:record.filterLabel,scopeLabel:aiScopeDescription(record),limit:record.selectionLimit??Number(record.limit??100)};
-    const items=(record.requestArchive||[]).map(item=>({...common,...item}));
-    items.push(...record.messages.flatMap((message,index)=>message.role==='user'&&!message.historyHidden?[{
-        ...common,id:message.id||'legacy:'+index,at:message.postedAt,sort:message.postedAt??record.updated,prompt:message.content
-    }]:[]));
-    if(record.lastRequest&&!record.lastRequest.historyHidden&&!record.messages.some(message=>message.id===record.lastRequest.id)){
-        const {id,at,prompt}=record.lastRequest;
-        items.push({...common,id,at,sort:at,prompt});
-    }
-    return items;
+    const first=record.messages.find(message=>message.role==='user');
+    const prompt=first?.content||record.lastRequest?.prompt;
+    if(!prompt)return [];
+    const at=first?.postedAt??record.lastRequest?.at??record.updated;
+    return [{...common,id:first?.id||record.lastRequest?.id||'legacy:0',prompt,at,sort:at}];
 }
 function aiCancel(key){
     aiRunning.get(key)?.abort.abort(Error('Генерация остановлена'));
@@ -5269,16 +5269,7 @@ function aiCancel(key){
 async function aiDeleteRequest(item){
     const record=aiRunning.get(item.key)?.record||await aiDisk('get',item.key);
     if(!record)return;
-    record.requestArchive=record.requestArchive?.filter(request=>request.id!==item.id);
-    const message=record.messages.find((entry,index)=>(entry.id||'legacy:'+index)===item.id);
-    if(message)message.historyHidden=true;
-    if(record.lastRequest?.id===item.id)record.lastRequest.historyHidden=true;
-    if(!aiRequestRows(record).length){
-        aiCancel(item.key);await aiDisk('delete',item.key);
-    }else{
-        if(record.readyRequestId===item.id){delete record.readyRequestId;aiUnread.delete(item.key);delete record.readyAt;aiMarkRunning();}
-        await aiDisk('put',item.key,record);
-    }
+    aiCancel(item.key);await aiDisk('delete',item.key);
 }
 async function aiClearHistory(){
     const prefix=aiProfilePrefix(),db=await aiStore();
@@ -5295,14 +5286,9 @@ async function aiRerun(item){
     const epoch=session,{provider,model}=aiPreferred();
     if(provider&&model&&(aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
     if(epoch!==session)return;
-    const previous=aiRunning.get(item.key)?.record||await aiDisk('get',item.key);
-    if(epoch!==session)return;
-    const requestArchive=previous?aiRequestRows(previous).map(({id,at,sort,prompt,limit})=>({
-        id:id.startsWith('legacy:')?aiId():id,at,sort,prompt,limit
-    })):[];
     aiCancel(item.key);
     const context=provider?.context||P.defaultAIContext;
-    const record={key:item.key,scope:item.scope,filterLabel:item.filterLabel,requestArchive,
+    const record={key:item.key,scope:item.scope,filterLabel:item.filterLabel,
         limit:item.limit,provider:provider?.id,model,context,messages:[],memory:[],updated:Date.now()};
     await aiDisk('put',item.key,record);
     if(epoch!==session)return;
@@ -5337,11 +5323,10 @@ const aiStates={running:'Анализ выполняется',ready:'Ответ 
 function aiHistoryState(item){
     const run=aiRunning.get(item.key),state=aiUnread.get(item.key);
     if(item.pin){
-        if(run?.pinId===item.id)return 'running';
-        return state?.pinId===item.id?state.status:'';
+        if(run)return 'running';
+        return state?.status||'';
     }
-    if(run?.requestId===item.id)return 'running';
-    return state?.requestId===item.id?state.status:'';
+    return run?'running':state?.status||'';
 }
 function aiMarkRunning(host=app){
     for(const dot of host.querySelectorAll('.ai-history-state')){
@@ -5536,7 +5521,9 @@ async function aiStream(provider,model,thought,context,messages,onUpdate,request
             if(stream)signal.throwIfAborted();
             if(reply.raw!==undefined)receipt.text=reply.raw;
             if(reply.status>=400){
-                const error=Error('HTTP '+reply.status);
+                let detail='';
+                try{const parsed=JSON.parse(receipt.text);detail=parsed.error?.message||parsed.message||(typeof parsed.error==='string'?parsed.error:'');}catch{}
+                const error=Error('HTTP '+reply.status+(detail?' · '+String(detail).slice(0,400):''));
                 error.status=reply.status;
                 error.contextLimit=aiContextLimit(receipt.text);
                 throw error;
@@ -5805,17 +5792,47 @@ function aiConsent(url){
         if(!node)resolve(false);
     });
 }
-async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCompact=false,consented=false,pinId=null,enrich=false,background=false}={}){
+const aiRecordCache=new WeakMap();
+function aiChatRecords(record){
+    const groups=record.messages.map(m=>m.records).filter(Boolean);
+    if(groups.length<2)return groups[0];
+    const cached=aiRecordCache.get(record);
+    if(cached&&groups.length===cached.groups.length&&groups.every((g,i)=>g===cached.groups[i]))return cached.records;
+    const records=groups.flat();
+    aiRecordCache.set(record,{groups,records});return records;
+}
+function aiSelectionDelta(messages,fresh){
+    const known=new Map();
+    const canonical=(key,value)=>value&&typeof value==='object'&&!Array.isArray(value)
+        ?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value;
+    function identify(record){
+        const {context_source,...data}=record;
+        const kind=['task','comment','event','notification'].find(key=>data[key]);
+        const value=JSON.stringify(data,canonical);
+        const key=kind&&data[kind].id!=null?JSON.stringify([kind,data.task_id??null,data[kind].id]):value;
+        return {key,value};
+    }
+    for(const message of messages)for(const record of message.records||[]){
+        const {key,value}=identify(record);known.set(key,value);
+    }
+    return fresh.filter(record=>{
+        const {key,value}=identify(record);
+        if(known.get(key)===value)return false;
+        known.set(key,value);return true;
+    });
+}
+async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCompact=false,consented=false,pinId=null,enrich=false,background=false,refresh=false,retry=false}={}){
     if(aiRunning.has(r.key))return;
     if(!consented&&provider&&model&&(aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
     if((!background&&aiView?.record!==r)||aiRunning.has(r.key))return;
     const epoch=session,abort=new AbortController(),run={record:r,abort,status:'Подготовка выборки…',current:null,start:Date.now(),answerReady:background,isEnrichment:enrich||manualCompact};
     const initial=!r.messages.length;
     r.autoEnrich??=preferences.ai.autoEnrich;
-    if(!manualCompact&&!enrich&&r.pendingPart==null){
+    if(!manualCompact&&!enrich&&!refresh&&!retry&&r.pendingPart==null){
         r.lastRequest={id:aiId(),at:run.start,prompt};
     }
     if(initial)r.selectionLimit=limit;
+    if(!retry)delete r.retryAction;
     run.requestId=enrich||r.pendingPart!=null?(r.messages[0]?.id||'legacy:0'):r.lastRequest?.id;
     run.pinId=pinId||(r.pendingPart!=null?r.lastRequest?.pinId:null);
     if(run.pinId&&r.lastRequest)r.lastRequest.pinId=run.pinId;
@@ -5882,9 +5899,19 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                     post({role:'analysis-thinking',thinking:output.thinking,thinkingAt:output.thinkingAt});
                 }
                 let output;
-                try{
-                    output=await aiStream(provider,model,thought,context,[aiSystem,...messages],o=>{if(live())run.current=o;},user?(user.wire||=[]):[],label,abort.signal,step.exchanges);
-                }catch(error){saveThinking(error.output);throw error;}
+                for(let attempt=1;;attempt++){
+                    checkRunning();
+                    try{
+                        output=await aiStream(provider,model,thought,context,[aiSystem,...messages],o=>{if(live())run.current=o;},user?(user.wire||=[]):[],label,abort.signal,step.exchanges);
+                        break;
+                    }catch(error){
+                        const temporary=[408,429,502,503,504,500].includes(error.status)||/ошибка сети|поток ответа|socket|network|timeout|fetch failed|ECONN|соединени|не ответил вовремя/i.test(errText(error));
+                        if(!temporary||error.contextLimit||abort.signal.aborted||attempt>=3){saveThinking(error.output);throw error;}
+                        const info='Повтор подключения '+(attempt+1)+' из 3 · '+errText(error);
+                        step.details.push(info);status(info);run.current=null;
+                        await new Promise(resolve=>setTimeout(resolve,attempt*1000));
+                    }
+                }
                 saveThinking(output);
                 checkRunning();run.current=null;
                 r.windowUsage={used:(output.input??run.inputEstimate)+(output.output??aiEstimate(output.content+output.thinking)),estimated:output.input==null||output.output==null,limit:context};
@@ -5929,20 +5956,34 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             await compact('Запрошено ручное сжатие.');await save();
             return;
         }
-        if(enrich){
+        if(refresh&&r.pendingPart==null){
+            const fresh=await timed('Обновление данных фильтра',()=>aiCollect(r.scope,r.selectionLimit??100,()=>live()&&!abort.signal.aborted,status));
+            checkRunning();
+            const records=aiSelectionDelta(r.messages,fresh);
+            if(!records.length){note('Новых или изменённых данных по фильтру нет.');await save();return;}
+            prompt='Обнови предыдущий итог по запросу «'+r.messages[0].content+'». Ниже новые и изменённые записи по тому же фильтру. Сохрани актуальные выводы из предыдущего ответа.';
+            user={role:'user',id:aiId(),postedAt:run.start,scope:r.scope,content:prompt,records};
+            r.messages.push(user);r.pendingUserId=user.id;r.pendingPart=0;
+            delete r.analysisMode;delete r.packetBudget;
+        }else if(enrich){
             user=r.messages[0];prompt=user.content;
             if(background)note('Автонасыщение: загружаю упомянутые задачи для уточнения ответа.');
-            const existing=user.records;
+            const existing=aiChatRecords(r);
             const records=await addRelated(existing,aiRelatedCandidates(r,existing),false);
             if(records===existing){
                 note('Упомянутые задачи пока недоступны. Предыдущий ответ сохранён.');
                 await save();return;
             }
-            user.baseRecordCount??=existing.length;
-            user.records=records;
+            if(existing!==user.records){
+                user={role:'user',id:aiId(),postedAt:run.start,scope:r.scope,content:prompt,records:records.slice(existing.length),baseRecordCount:0};
+                r.messages.push(user);r.pendingUserId=user.id;
+            }else{
+                user.baseRecordCount??=existing.length;
+                user.records=records;
+                memory.length=0;
+            }
             r.enriching=true;r.pendingPart=0;
             delete r.analysisMode;delete r.packetBudget;
-            memory.length=0;
         }else if(initial){
             const selection=await timed('Сбор данных для анализа',async step=>{
                 const data=await aiCollect(r.scope,limit,()=>live()&&!abort.signal.aborted,status);
@@ -5960,7 +6001,9 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             }
             r.pendingPart=0;
             user={role:'user',id:run.requestId,historyHidden:!!r.lastRequest?.historyHidden,content:prompt,postedAt:run.start,scope:r.scope,records,baseRecordCount:selection.length};r.messages.unshift(user);aiRememberPrompt(r.scope.page,prompt);
-        }else if(r.pendingPart!=null){user=r.messages[0];prompt=user.content;}else{user={role:'user',id:run.requestId,content:prompt,postedAt:run.start};r.messages.push(user);}
+        }else if(r.pendingPart!=null){user=r.messages.find(m=>r.pendingUserId&&m.id===r.pendingUserId)||r.messages[0];prompt=user.content;}
+        else if(retry&&r.retryAction?.userId){user=r.messages.find(m=>m.id===r.retryAction.userId);prompt=user.content;}
+        else{user={role:'user',id:run.requestId,content:prompt,postedAt:run.start};r.messages.push(user);}
         if(user.records)user.inputDataEstimate=aiEstimate(prompt)+user.records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0);
         r.provider=provider.id;r.model=model;r.context=context;r.thought=thought;delete r.compactNext;await save();
         if(aiView?.record===r)aiRender();
@@ -5978,7 +6021,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         const selectionHeader=reading?'\n\nВыборка '+JSON.stringify(r.scope)+relatedGuide+'\n':'';
         const standardBudget=Math.max(128,Math.floor(max*.48)-aiEstimate(prompt));
         let mode=reading?(r.pendingPart>0?r.analysisMode||'parts':autoSplit?'parts':'direct'):'chat';
-        const packets=budget=>aiPackets(user.records,budget,aiTaskIndex(user.records));
+        const packets=budget=>aiPackets(user.records,budget,aiTaskIndex(aiChatRecords(r)));
         let budget=mode==='parts'||mode==='summaries'?r.packetBudget||standardBudget:standardBudget;
         let segments=mode==='parts'||mode==='summaries'?await timed('Разбиение выборки',step=>{
             const result=packets(budget);
@@ -6107,7 +6150,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             }
             if(reading){
                 r.pendingPart=index+1<steps()?index+1:null;
-                if(r.pendingPart==null)delete r.enriching;
+                if(r.pendingPart==null){delete r.enriching;delete r.pendingUserId;}
                 r.analysisMode=mode;
                 if(split())r.packetBudget=budget;
             }
@@ -6131,6 +6174,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             }else{
                 run.failed=true;
                 r.error=errText(e);
+                r.retryAction={prompt,limit,manualCompact,enrich,refresh,userId:user?.id};
                 if(!manualCompact&&!e.compaction&&e.output)post({...e.output,label:model+' · ошибка'});
             }
             try{await save();}catch(storeError){r.error=[r.error,errText(storeError)].filter(Boolean).join(' · ');}
@@ -6140,7 +6184,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         clearInterval(timer);
         const enrichAfter=live()&&r.autoEnrich&&!run.enrichmentAttempted&&!run.isEnrichment
             &&!abort.signal.aborted&&run.receivedAnswer&&r.pendingPart==null
-            &&aiRelatedCandidates(r,r.messages[0]?.records).length>0;
+            &&aiRelatedCandidates(r,aiChatRecords(r)).length>0;
         if(!enrichAfter&&live()&&(run.answerReady||run.failed)){
             r.readyAt=Date.now();
             r.readyStatus=run.failed?'error':'ready';
@@ -6183,7 +6227,7 @@ function aiRender(){
         aiRunning.delete(r.key);await aiDisk('delete',r.key);aiUnread.delete(r.key);aiMarkRunning();closeModal();
         if(aiView?.record===r){aiView.record={key:r.key,scope:r.scope,filterLabel:r.filterLabel,messages:[],memory:[],updated:Date.now()};aiRender();}
     }),'quiet'));
-    const records=r.messages[0]?.records,tasks=aiTaskIndex(records);
+    const records=aiChatRecords(r),tasks=aiTaskIndex(records);
     const latestFinal=r.messages.findLast(message=>message.final);
     const related=latestFinal?aiRelatedCandidates(r,records):[];
     function renderMessage(message){
@@ -6294,7 +6338,7 @@ function aiRender(){
         const prompt=composer.value.trim();
         void aiAnalyze(r,provider,model,r.thought,Number(context.value)||P.defaultAIContext,prompt,Number(inputLimit.value)||0);
 
-    },(locked?'danger':'primary')+' ai-send',{'aria-label':sendLabel,title:locked?'Остановить генерацию':sendLabel,disabled:run?run.abort.signal.aborted:!model});
+    },'primary ai-send',{'aria-label':sendLabel,title:locked?'Остановить генерацию':sendLabel,disabled:run?run.abort.signal.aborted:!model});
     composer.disabled=locked;composer.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();send.click();}};
     const oldScroll=panel.querySelector('.ai-scroll');
     const previousTop=oldScroll?.scrollTop||0;
@@ -6312,7 +6356,7 @@ function aiRender(){
             }
         });
     });
-    const scroll=div('ai-scroll stack',!model?b('Настроить провайдера и выбрать модель',()=>{aiClose();aiSettings();}):null,!started&&!locked?details:!locked&&r.error&&r.pendingPart===0?aiField('Окно контекста, токенов',context):null,messages,run?liveThinking.node:null,partial,r.error?div('error',r.error):null);
+    const scroll=div('ai-scroll stack',!model?b('Настроить провайдера и выбрать модель',()=>{aiClose();aiSettings();}):null,!started&&!locked?details:!locked&&r.error&&r.pendingPart===0?aiField('Окно контекста, токенов',context):null,messages,run?liveThinking.node:null,partial,r.error?div('error',r.error,r.retryAction&&!locked?b('Повторить попытку',()=>{const a=r.retryAction;void aiAnalyze(r,provider,model,r.thought,r.context||P.defaultAIContext,a.prompt,a.limit,{...a,retry:true,enrich:a.enrich&&r.pendingPart==null});},'secondary'):null):null);
     status.classList.add('ai-status');
     const scopeLabel=aiScopeDescription(r);
     const autoEnrich=h('input',{type:'checkbox',checked:r.autoEnrich??config.autoEnrich,onchange:event=>{
@@ -6328,7 +6372,16 @@ function aiRender(){
             }
         }
     }});
-    replace(panel,p(scopeLabel,'ai-scope muted'),controls,h('label',{class:'choice ai-enrich'},autoEnrich,'Автонасыщение контекста дополнительными задачами'),
+    const enrichment=h('label',{class:'choice ai-enrich'},autoEnrich,'Автонасыщение контекста дополнительными задачами');
+    let header=controls;
+    if(started||locked){
+        const menu=h('details',{class:'ai-chat-options',open:!!view.optionsOpen},
+            h('summary',{'aria-label':'Меню ИИ',title:'Меню ИИ'},ico('more')),controls,enrichment,
+            b('Дополнить контекст актуальными данными по фильтру',()=>aiAnalyze(r,provider,model,r.thought,r.context||P.defaultAIContext,'',r.selectionLimit??100,{refresh:true}),'secondary',{disabled:locked||r.pendingPart!=null||!model||!started}));
+        menu.ontoggle=()=>{if(menu.isConnected)view.optionsOpen=menu.open;};
+        header=menu;
+    }
+    replace(panel,p(scopeLabel,'ai-scope muted'),header,started||locked?null:enrichment,
         scroll,status,div('ai-composer',composer,send));
     function positionLatest(){
         if(!view.followLatest)return;

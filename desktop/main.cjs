@@ -351,6 +351,13 @@ function run(options={}){
                 return await require('./ai-provider.cjs').request(p,profile,requestSignal,
                     (key,value)=>vault.transaction(()=>{const q=vault.get(id);q.aiSecrets||={};if(value)q.aiSecrets[key]=value;else delete q.aiSecrets[key];}),
                     chunk=>{if(!requestSignal.aborted&&generation===epoch&&vault.active()?.id===id)signal('aiChunk',{job:p.job,chunk});});
+            }catch(error){
+                const code=error.cause?.code||error.code||error.cause?.errors?.[0]?.code;
+                if(typeof code==='string'&&/^[A-Z][A-Z0-9_]{1,60}$/.test(code))
+                    throw Error('Ошибка сети ('+code+')');
+                if(error instanceof TypeError&&/fetch failed|terminated/i.test(error.message))
+                    throw Error('Ошибка сети: соединение с провайдером прервано');
+                throw error;
             }finally{
                 if(request&&aiRequests.get(p.job)===request)aiRequests.delete(p.job);
             }

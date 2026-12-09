@@ -251,7 +251,17 @@ public final class MainActivity extends Activity {
                             replyForEpoch(id,true,obj("done",true),epoch);break;
                         }
                         case "timerHistory":replyForScope(id,true,timerHistory(p,scope),scope);break;
-                        case "aiProvider":replyForScope(id,true,aiProvider(p,scope),scope);break;
+                        case "aiProvider":
+                            try{replyForScope(id,true,aiProvider(p,scope),scope);}
+                            catch(IOException e){
+                                String message=e instanceof java.net.UnknownHostException?"не удалось определить адрес провайдера":
+                                    e instanceof java.net.ConnectException?"не удалось подключиться к провайдеру":
+                                    e instanceof java.net.SocketTimeoutException?"истекло время ожидания ответа":
+                                    e instanceof javax.net.ssl.SSLException?"ошибка TLS":
+                                    e instanceof java.io.EOFException?"провайдер закрыл поток":"сбой соединения";
+                                replyForScope(id,false,"Ошибка сети: "+message+" ("+e.getClass().getSimpleName()+")",scope);
+                            }
+                            break;
                         case "uiState":replyForScope(id,true,uiState(p,scope),scope);break;
                         case "previewImage":replyForScope(id,true,previewImage(p,scope),scope);break;
                         case "projectIconImport":{JSONObject out;synchronized(sessionLock){requireCurrent(scope,false);out=LocalExtras.icons(MainActivity.this,scope.profileId,p);}replyForScope(id,true,out,scope);break;}
