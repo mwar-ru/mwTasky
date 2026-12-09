@@ -881,8 +881,8 @@ function back() {
 }
 window.taskyBack=back;
 document.addEventListener('keydown',event=>{
-    if(!event.defaultPrevented&&event.key==='Escape'&&(aiPanel||route.name==='aiSettings')){
-        event.preventDefault();back();
+    if(!event.defaultPrevented&&event.key==='Escape'&&me&&(desktop||aiPanel||route.name==='aiSettings')){
+        event.preventDefault();if(!event.repeat)back();
     }
 });
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
@@ -1047,7 +1047,7 @@ function header(){
         if(event.composedPath().some(node=>node instanceof Element&&node!==head&&node.matches('button,a,input,select,textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=button],.pull-indicator')))return;
         setFilters(!filtersOpen());
     });
-    head.append(b('AI',()=>aiToggle().catch(e=>toast(errText(e))),'ai-toggle',{'aria-label':'AI-анализ'}));
+    head.append(b(aiGlyph(),()=>aiToggle().catch(e=>toast(errText(e))),'ai-toggle',{'aria-label':'AI-анализ'}));
     aiMarkRunning(head);
     void aiRestoreUnread();
     return head;
@@ -4189,7 +4189,7 @@ async function updateSettings(){
 }
 function settingsMenu(title,description,action,icon='gear'){
     return b([
-        div('menu-icon',ico(icon)),
+        div('menu-icon',icon==='ai'?aiGlyph():ico(icon)),
         div('grow',h('strong',{text:title}),description?p(description,'muted'):null),
         ico('chevron')
     ],action,'menu-item',{'data-settings-entry':title});
@@ -4252,7 +4252,7 @@ function moreScreen(host) {
             p(me.account.name + ' · ' + (me.user.role === 'admin' ? 'Администратор' : 'Сотрудник'), 'muted')))),
         menu('Подключения', 'Сохранённые рабочие пространства и ключи', () => go('connections'), 'user'),
         div('eyebrow', 'ИНСТРУМЕНТЫ'),
-        menu('ИИ и промпты','Провайдеры, модели и шаблоны для анализа',aiSettings,'tasks'),
+        menu('ИИ и промпты','Провайдеры, модели и шаблоны для анализа',aiSettings,'ai'),
         can('tasks:read') ? menu('Трекер времени', 'Активный таймер и последняя задача устройства', () => go('timer'), 'clock') : null,
         can('tasks:read') ? menu('Недавно завершённые задачи','Период в списке «Мои активные»: '+recentDoneLabel(preferences.recentDoneHours),recentDoneSettings,'tasks') : null,
         can('account:read') ? menu('Сотрудники', 'Команда и отделы', () => go('people'), 'user') : null,
@@ -4328,6 +4328,7 @@ if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='aiChunk')aiRec
 let aiPanel=null, aiView=null, aiOpening=0, aiDatabase=null, aiRestoredProfile=null;
 const aiJobs=new Map(), aiRunning=new Map();
 const aiUnread=new Map();
+const aiGlyph=()=>h('span',{class:'ai-glyph','aria-hidden':'true',text:'AI'});
 const aiPages={tasks:'Список задач',notifications:'Лента событий',task:'Карточка задачи'};
 const ticketPrompt='Проверь завершённые задачи из выборки. Найди в описаниях и комментариях номера обращений клиентов: T12345, Т12345 или номер без префикса, если из контекста ясно, что это тикет. Для каждого тикета дай краткое резюме решения и обсуждения, приложи ссылки на задачи. Отдельно укажи, если результата решения в данных нет.';
 const aiBuiltin=page=>({id:'tickets',name:'Решенные задачи по тикетам',body:ticketPrompt,page});
@@ -4353,6 +4354,10 @@ function aiRequest(provider,action,args={}){
     return native('aiProvider',{url:provider.url,provider:provider.id,action,...args});
 }
 function aiSettings(){go('aiSettings');}
+function aiPreferred(config=preferences.ai){
+    const provider=config.providers.find(item=>item.id===config.preferred)||config.providers[0];
+    return {provider,model:config.preferredModel||provider?.model||provider?.models[0]||''};
+}
 function aiSettingsScreen(host,alive){
     const config=preferences.ai, panel=stack(),epoch=session,view=currentView;
     const save=()=>persistPreferences(true);
@@ -4469,19 +4474,59 @@ function aiSettingsScreen(host,alive){
     }
     function root(){
         const entries=stack(p('Загружаем историю…','muted'));
+        const {provider,model}=aiPreferred(config);
+        const models=[...new Set([model,...(provider?.models||[]),...(provider?.favorites||[])].filter(Boolean))];
+        const preferredModel=aiSelect('Предпочтительная модель',[['','Модель провайдера по умолчанию'],...models.map(name=>[name,name])],
+            config.preferredModel||'',value=>{config.preferredModel=value;save();});
+        preferredModel.disabled=!provider;
         replace(panel,info('Для анализа данных рекомендуются локальные модели. Выбранный сервер получит промпт, задачи, комментарии и историю из выборки.'),
-            aiField('Предпочтительный провайдер',aiSelect('Предпочтительный провайдер',config.providers.map(x=>[x.id,x.name]),config.preferred,v=>{config.preferred=v;save();})),
-            ...config.providers.map(x=>row(b(x.name,()=>providerEditor(x),'secondary grow'),b('Удалить',async()=>{try{await aiRequest(x,'secret',{token:''});config.providers=config.providers.filter(v=>v.id!==x.id);if(config.preferred===x.id)config.preferred=config.providers[0]?.id||'';save();root();}catch(e){toast(errText(e));}},'quiet'))),
+            aiField('Предпочтительный провайдер',aiSelect('Предпочтительный провайдер',config.providers.map(x=>[x.id,x.name]),config.preferred,v=>{config.preferred=v;config.preferredModel='';save();root();})),
+            aiField('Предпочтительная модель',preferredModel),
+            ...config.providers.map(x=>row(b(x.name,()=>providerEditor(x),'secondary grow'),b('Удалить',async()=>{try{await aiRequest(x,'secret',{token:''});config.providers=config.providers.filter(v=>v.id!==x.id);if(config.preferred===x.id){config.preferred=config.providers[0]?.id||'';config.preferredModel='';}save();root();}catch(e){toast(errText(e));}},'quiet'))),
             b('Добавить провайдера',()=>providerEditor()),b('Настроить промпты',()=>prompts()),
-            b('Системный промпт',systemPromptSettings),b('Сжатие контекста',compactionSettings),card(H('История запросов'),entries));
+            b('Системный промпт',systemPromptSettings),b('Сжатие контекста',compactionSettings),
+            card(row(H('История запросов'),b('Очистить историю',()=>confirmAction('Очистить историю ИИ?',
+                'Диалоги текущего подключения будут удалены, активные запуски остановятся. Закреплённые запросы останутся.',
+                async()=>{await aiClearHistory();await refreshHistory();}),'quiet')),entries));
         show('ИИ и промпты',panel);
-        void aiHistory().then(rows=>{
-            if(!alive()||!entries.isConnected)return;
-            replace(entries,rows.length?rows.map(item=>b([
-                row(h('strong',{text:item.scope}),aiMessageTime(item.at)),
-                p(item.prompt,'muted')
-            ],()=>aiOpen(item.key).catch(e=>toast(errText(e))),'secondary ai-history-item')):empty('История запросов пуста'));
-        }).catch(error=>{if(alive())replace(entries,p(errText(error),'error'));});
+        let historyMutation=false;
+        const change=async(action)=>{
+            if(historyMutation)return;
+            historyMutation=true;
+            try{await action();if(alive()&&entries.isConnected)await refreshHistory();}
+            catch(error){toast(errText(error));}
+            finally{historyMutation=false;}
+        };
+        function historyCard(item){
+            const dot=h('span',{class:'ai-history-state',role:'img',hidden:true});dot.aiItem=item;
+            const prompt=item.prompt.replace(/\s+/g,' ').trim();
+            return div('ai-history-entry',b([
+                row(dot,h('strong',{text:item.title||item.scopeLabel}),aiMessageTime(item.at)),
+                item.title?p(item.scopeLabel,'muted'):null,
+                p(prompt.length>180?prompt.slice(0,177)+'…':prompt,'muted')
+            ],()=>aiOpen(item.key,item.pin?{scope:item.scope,filterLabel:item.filterLabel,draft:item.prompt,limit:item.limit}:undefined).catch(e=>toast(errText(e))),'secondary ai-history-item'),
+            row(b('Перезапустить',()=>change(()=>aiRerun(item)),'quiet'),
+                b(item.pin?'Переименовать':'Закрепить',()=>form(item.pin?'Переименовать запрос':'Закрепить запрос',
+                    [textField('title','Название',item.title||prompt.slice(0,80),{required:true})],async value=>{
+                        if(!value.title.trim())throw Error('Введите название');
+                        await aiDisk('put',null,{...item,id:item.pin?item.id:aiId(),pin:true,title:value.title.trim().slice(0,160)},'pins');
+                        await refreshHistory();
+                    }), 'quiet'),
+                b(item.pin?'Открепить':'Удалить',()=>change(()=>item.pin?aiDisk('delete',item.id,null,'pins'):aiDeleteRequest(item)),'quiet')));
+        }
+        async function refreshHistory(){
+            try{
+                const prefix=aiProfilePrefix();
+                const [history,pins]=await Promise.all([aiHistory(),aiDisk('list',null,null,'pins')]);
+                if(!alive()||!entries.isConnected)return;
+                const saved=pins.filter(item=>item.key.startsWith(prefix)).sort((a,b)=>b.sort-a.sort);
+                replace(entries,saved.length?stack(H('Закреплённые',3),saved.map(historyCard)):null,
+                    history.length?history.map(historyCard):empty('История запросов пуста'));
+                aiMarkRunning();
+            }catch(error){if(alive()&&entries.isConnected)replace(entries,p(errText(error),'error'));}
+        }
+        view.aiHistoryRefresh=refreshHistory;
+        void refreshHistory();
     }
     root();
 }
@@ -4516,11 +4561,11 @@ async function* aiRows(op,path,query,field,live,backoff){
         query=next;
     }
 }
-async function aiCollect(scope,limit,live,status){
-    const ids=new Set(),alerts=[],created=new Map(),backoff={until:0};
+async function aiCollect(scope,limit,live,status,related){
+    const ids=new Set(related?.ids),alerts=[],created=new Map(),backoff={until:0};
     const full=()=>limit>0&&(scope.page==='notifications'?alerts.length:ids.size)>=limit;
-    if(scope.page==='task')ids.add(scope.id);
-    else if(scope.page==='notifications'){
+    if(!related&&scope.page==='task')ids.add(scope.id);
+    else if(!related&&scope.page==='notifications'){
         const seen=new Set();
         for await(const e of aiRows('listNotifications',{},scope.filter,'events',live)){
             if(e.id!=null){
@@ -4533,7 +4578,7 @@ async function aiCollect(scope,limit,live,status){
             if(Number.isSafeInteger(id)&&id>0)ids.add(id);
             if(full())break;
         }
-    }else{
+    }else if(!related){
         const f=scope.filter;
         const people=hasDepartmentFilter(f.filters)&&!f.query?(await loadTaskFilterDirectory()).users:[];
         if(!live())throw Error('Запрос отменён');
@@ -4559,23 +4604,22 @@ async function aiCollect(scope,limit,live,status){
     const collecting=()=>!failure&&live();
     status('Собираю задачи: 0 из '+taskIds.length);
 
-    async function readTasks(){
-        while(collecting()&&next<taskIds.length){
-            const index=next++;
-            const id=taskIds[index], path={task_id:Number(id)};
-            const task=(await readSelection('getTask',path,{},collecting,backoff)).task;
-            const people=[task?.resp_id,task?.created_by,...(task?.coworkers||[])].filter(x=>Number(x)>0);
-            const members=Object.fromEntries([...new Set(people)].map(key=>[key,userName(key)]));
-            const projectInfo=(task.projects||[]).map(link=>({
-                id:link.project_id,name:projectName(link.project_id),
-                stage_id:link.stage_id||null,stage_name:stages.get(String(link.stage_id))?.name||null
-            }));
-            const facts={responsible:userName(task.resp_id),creator:task.created_by?userName(task.created_by):null,
-                created_at:task.created_at||null,projects:projectInfo};
-            const records=[{task,people:members,facts,...(workspaceDomain(me.account.domain)?{link:currentTaskUrl(id)}:{})}];
-            for(const [op,field] of [['listComments','comments'],['getTaskFeed','events']]){
-                if(!can(A.operations[op].scope)){records.push({task_id:id,unavailable:field});continue;}
-                const seen=new Set();
+    async function readTask(id){
+        const path={task_id:Number(id)};
+        const task=(await readSelection('getTask',path,{},collecting,backoff)).task;
+        const people=[task?.resp_id,task?.created_by,...(task?.coworkers||[])].filter(x=>Number(x)>0);
+        const members=Object.fromEntries([...new Set(people)].map(key=>[key,userName(key)]));
+        const projectInfo=(task.projects||[]).map(link=>({
+            id:link.project_id,name:projectName(link.project_id),
+            stage_id:link.stage_id||null,stage_name:stages.get(String(link.stage_id))?.name||null
+        }));
+        const facts={responsible:userName(task.resp_id),creator:task.created_by?userName(task.created_by):null,
+            created_at:task.created_at||null,projects:projectInfo};
+        const records=[{task,people:members,facts,...(workspaceDomain(me.account.domain)?{link:currentTaskUrl(id)}:{})}];
+        for(const [op,field] of [['listComments','comments'],['getTaskFeed','events']]){
+            if(!can(A.operations[op].scope)){records.push({task_id:id,unavailable:field});continue;}
+            const seen=new Set();
+            try{
                 for await(const item of aiRows(op,path,{limit:50},field,collecting,backoff)){
                     if(item.id!=null){
                         const key=String(item.id);
@@ -4584,8 +4628,21 @@ async function aiCollect(scope,limit,live,status){
                     }
                     records.push({task_id:id,[field==='comments'?'comment':'event']:item});
                 }
+            }catch(error){
+                if(!related||![403,404].includes(error.status))throw error;
+                records.push({task_id:id,unavailable:field});
             }
-            results[index]=records;
+        }
+        return related?records.map(record=>({...record,context_source:'related'})):records;
+    }
+    async function readTasks(){
+        while(collecting()&&next<taskIds.length){
+            const index=next++,id=taskIds[index];
+            try{results[index]=await readTask(id);}
+            catch(error){
+                if(!related||![403,404].includes(error.status))throw error;
+                related.unavailable.push(id);
+            }
             if(collecting())status('Собираю задачи: '+(++finished)+' из '+taskIds.length);
         }
     }
@@ -4594,7 +4651,35 @@ async function aiCollect(scope,limit,live,status){
     })));
     if(failure)throw failure;
     if(!live())throw Error('Запрос отменён');
-    return alerts.map(notification=>({notification})).concat(results.flat());
+    return alerts.map(notification=>({notification})).concat(results.filter(Boolean).flat());
+}
+const aiRelatedCache=new WeakMap();
+function aiRelatedTasks(records){
+    if(!records?.length)return [];
+    if(aiRelatedCache.has(records))return aiRelatedCache.get(records);
+    const domain=workspaceDomain(me?.account?.domain),known=aiTaskIndex(records),matches=new Map();
+    const pattern=/(?<url>https:\/\/[a-z\d-]+\.tasky\.online\/tasks\/(?<linkId>[1-9]\d*)\/?(?![\p{L}\p{N}_/]))|(?<![\p{L}\p{N}_])(?:задач(?:а|е|и|у|ей)|таск(?:а|е|и|у|ой))\s*(?:#|№|N(?:o\.?)?)\s*(?<taskId>[1-9]\d*)(?![\p{L}\p{N}_])/giu;
+    for(const entry of records){
+        const sourceId=String(entry.task?.id??entry.task_id??'');
+        if(!known.has(sourceId))continue;
+        const event=entry.event?.data;
+        const values=[entry.task?.title,entry.task?.body_markdown||entry.task?.body_text,
+            entry.comment?.text,event?.text,event?.comment?.text,event?.old_val,event?.new_val];
+        for(const value of values){
+            if(typeof value!=='string')continue;
+            for(const match of value.matchAll(pattern)){
+                const {url,linkId,taskId}=match.groups;
+                const id=linkId||taskId;
+                if(!Number.isSafeInteger(Number(id))||known.has(id)||url&&parseTaskLink(url)?.domain!==domain)continue;
+                const at=match.index,start=Math.max(0,at-28),end=Math.min(value.length,at+match[0].length+28);
+                const quote=(start?'…':'')+value.slice(start,end).replace(/\s+/g,' ')+(end<value.length?'…':'');
+                if(!matches.has(id))matches.set(id,{id,quotes:[]});
+                const {quotes}=matches.get(id);
+                if(quotes.length<3&&!quotes.some(item=>item.sourceId===sourceId&&item.quote===quote))quotes.push({sourceId,quote});
+            }
+        }
+    }
+    const result=[...matches.values()];aiRelatedCache.set(records,result);return result;
 }
 function aiSelectionPeriod(page,records){
     const notifications=page==='notifications';
@@ -4616,9 +4701,13 @@ function aiSelectionPeriod(page,records){
 
 function aiStore(){
     if(!aiDatabase)aiDatabase=new Promise((resolve,reject)=>{
-        const req=indexedDB.open('mwtasky-ai-chats',1);
-        req.onupgradeneeded=()=>req.result.createObjectStore('chats',{keyPath:'key'}).createIndex('updated','updated');
+        const req=indexedDB.open('mwtasky-ai-chats',2);
+        req.onupgradeneeded=event=>{
+            if(event.oldVersion<1)req.result.createObjectStore('chats',{keyPath:'key'}).createIndex('updated','updated');
+            req.result.createObjectStore('pins',{keyPath:'id'});
+        };
         req.onsuccess=()=>{const db=req.result;const tx=db.transaction('chats','readwrite');
+            db.onversionchange=()=>{db.close();aiDatabase=null;};
             const cutoff=new Date();cutoff.setMonth(cutoff.getMonth()-3);
             const cursor=tx.objectStore('chats').index('updated').openCursor(IDBKeyRange.upperBound(+cutoff));
             cursor.onsuccess=()=>{const c=cursor.result;if(c){c.delete();c.continue();}};resolve(db);};
@@ -4626,10 +4715,10 @@ function aiStore(){
     });
     return aiDatabase;
 }
-async function aiDisk(action,key,value){
+async function aiDisk(action,key,value,name='chats'){
     const db=await aiStore();
-    return new Promise((resolve,reject)=>{const tx=db.transaction('chats',action==='get'?'readonly':'readwrite'), store=tx.objectStore('chats');
-        const req=action==='put'?store.put(value):action==='delete'?store.delete(key):store.get(key);
+    return new Promise((resolve,reject)=>{const tx=db.transaction(name,['get','list'].includes(action)?'readonly':'readwrite'), store=tx.objectStore(name);
+        const req=action==='put'?store.put(value):action==='delete'?store.delete(key):action==='list'?store.getAll():store.get(key);
         tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error('Не удалось записать чат'));
     });
 }
@@ -4664,28 +4753,91 @@ async function aiHistory(unreadOnly=false){
     const cutoff=new Date();cutoff.setMonth(cutoff.getMonth()-3);
     return new Promise((resolve,reject)=>{
         const tx=db.transaction('chats','readonly'),rows=[];
+        const visited=new Set();
         const request=tx.objectStore('chats').index('updated').openCursor(IDBKeyRange.lowerBound(+cutoff),'prev');
         request.onsuccess=()=>{
             const cursor=request.result;
             if(!cursor)return;
             if(cursor.primaryKey.startsWith(prefix)){
-                const record=cursor.value;
-                if(unreadOnly){
-                    if(record.readyAt)rows.push({key:record.key,at:record.readyAt});
-                }else{
-                    const scope=aiScopeDescription(record);
-                    for(const message of record.messages)if(message.role==='user'){
-                        const prompt=message.content.replace(/\s+/g,' ').trim();
-                        rows.push({key:record.key,scope,at:message.postedAt,sort:message.postedAt??record.updated,
-                            prompt:prompt.length>180?prompt.slice(0,177)+'…':prompt});
-                    }
-                }
+                const record=aiRunning.get(cursor.primaryKey)?.record||cursor.value;
+                visited.add(record.key);
+                if(unreadOnly){if(record.readyAt)rows.push({key:record.key,...aiUnreadInfo(record)});}
+                else rows.push(...aiRequestRows(record));
             }
             cursor.continue();
         };
-        tx.oncomplete=()=>resolve(unreadOnly?rows:rows.sort((a,b)=>b.sort-a.sort));
+        tx.oncomplete=()=>{
+            if(!unreadOnly)for(const {record} of aiRunning.values()){
+                if(record.key.startsWith(prefix)&&!visited.has(record.key))rows.push(...aiRequestRows(record));
+            }
+            resolve(unreadOnly?rows:rows.sort((a,b)=>b.sort-a.sort));
+        };
         tx.onabort=tx.onerror=()=>reject(tx.error||Error('Не удалось открыть историю анализа'));
     });
+}
+function aiRequestRows(record){
+    const common={key:record.key,scope:record.scope,filterLabel:record.filterLabel,scopeLabel:aiScopeDescription(record),limit:record.selectionLimit??Number(record.limit??100)};
+    const items=(record.requestArchive||[]).map(item=>({...common,...item}));
+    items.push(...record.messages.flatMap((message,index)=>message.role==='user'&&!message.historyHidden?[{
+        ...common,id:message.id||'legacy:'+index,at:message.postedAt,sort:message.postedAt??record.updated,prompt:message.content
+    }]:[]));
+    if(record.lastRequest&&!record.lastRequest.historyHidden&&!record.messages.some(message=>message.id===record.lastRequest.id)){
+        const {id,at,prompt}=record.lastRequest;
+        items.push({...common,id,at,sort:at,prompt});
+    }
+    return items;
+}
+function aiCancel(key){
+    aiRunning.get(key)?.abort.abort(Error('Генерация остановлена'));
+    aiRunning.delete(key);aiUnread.delete(key);aiMarkRunning();
+}
+async function aiDeleteRequest(item){
+    const record=aiRunning.get(item.key)?.record||await aiDisk('get',item.key);
+    if(!record)return;
+    record.requestArchive=record.requestArchive?.filter(request=>request.id!==item.id);
+    const message=record.messages.find((entry,index)=>(entry.id||'legacy:'+index)===item.id);
+    if(message)message.historyHidden=true;
+    if(record.lastRequest?.id===item.id)record.lastRequest.historyHidden=true;
+    if(!aiRequestRows(record).length){
+        aiCancel(item.key);await aiDisk('delete',item.key);
+    }else{
+        if(record.readyRequestId===item.id){delete record.readyRequestId;aiUnread.delete(item.key);delete record.readyAt;aiMarkRunning();}
+        await aiDisk('put',item.key,record);
+    }
+}
+async function aiClearHistory(){
+    const prefix=aiProfilePrefix(),db=await aiStore();
+    for(const key of new Set([...aiRunning.keys(),...aiUnread.keys()]))if(key.startsWith(prefix))aiCancel(key);
+    return new Promise((resolve,reject)=>{
+        const tx=db.transaction('chats','readwrite');
+        const request=tx.objectStore('chats').openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff'));
+        request.onsuccess=()=>{const cursor=request.result;if(cursor){cursor.delete();cursor.continue();}};
+        tx.oncomplete=resolve;
+        tx.onabort=tx.onerror=()=>reject(tx.error||Error('Не удалось очистить историю'));
+    });
+}
+async function aiRerun(item){
+    const epoch=session,{provider,model}=aiPreferred();
+    if(provider&&model&&(aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
+    if(epoch!==session)return;
+    const previous=aiRunning.get(item.key)?.record||await aiDisk('get',item.key);
+    if(epoch!==session)return;
+    const requestArchive=previous?aiRequestRows(previous).map(({id,at,sort,prompt,limit})=>({
+        id:id.startsWith('legacy:')?aiId():id,at,sort,prompt,limit
+    })):[];
+    aiCancel(item.key);
+    const context=provider?.context||P.defaultAIContext;
+    const record={key:item.key,scope:item.scope,filterLabel:item.filterLabel,requestArchive,
+        limit:item.limit,provider:provider?.id,model,context,messages:[],memory:[],updated:Date.now()};
+    await aiDisk('put',item.key,record);
+    if(epoch!==session)return;
+    const opened=await aiOpen(item.key,record);
+    if(opened)void aiAnalyze(opened,provider,model,undefined,context,item.prompt,item.limit,{consented:true,pinId:item.pin?item.id:null});
+}
+function aiUnreadInfo(record){
+    const last=record.messages.findLastIndex(message=>message.role==='user');
+    const requestId=record.readyRequestId||(last>=0?record.messages[last].id||'legacy:'+last:null);
+    return {at:record.readyAt,status:record.readyStatus||'ready',requestId,pinId:record.readyPinId};
 }
 async function aiRestoreUnread(){
     const profile=activeProfileId,epoch=session;
@@ -4694,7 +4846,7 @@ async function aiRestoreUnread(){
     try{
         const rows=await aiHistory(true);
         if(session!==epoch)return;
-        for(const row of rows)if(!aiUnread.has(row.key))aiUnread.set(row.key,row.at);
+        for(const row of rows)if(!aiUnread.has(row.key))aiUnread.set(row.key,row);
         aiMarkRunning();
     }catch{if(session===epoch)aiRestoredProfile=null;}
 }
@@ -4704,20 +4856,38 @@ function aiActiveKey(){
 }
 function aiReadyKey(){
     const prefix=aiProfilePrefix();
-    return [...aiUnread].filter(([key])=>key.startsWith(prefix)).sort((a,b)=>b[1]-a[1])[0]?.[0];
+    return [...aiUnread].filter(([key])=>key.startsWith(prefix)).sort((a,b)=>b[1].at-a[1].at)[0]?.[0];
+}
+const aiStates={running:'Анализ выполняется',ready:'Ответ готов',error:'Ошибка анализа'};
+function aiHistoryState(item){
+    const run=aiRunning.get(item.key),state=aiUnread.get(item.key);
+    if(item.pin){
+        if(run?.pinId===item.id)return 'running';
+        return state?.pinId===item.id?state.status:'';
+    }
+    if(run?.requestId===item.id)return 'running';
+    return state?.requestId===item.id?state.status:'';
 }
 function aiMarkRunning(host=app){
+    for(const dot of host.querySelectorAll('.ai-history-state')){
+        const status=aiHistoryState(dot.aiItem);
+        dot.dataset.state=status;dot.hidden=!status;
+        dot.setAttribute('aria-label',aiStates[status]||'');dot.title=aiStates[status]||'';
+    }
     const button=host.querySelector('.ai-toggle');
     if(!button)return;
-    const running=!!aiActiveKey(),ready=!running&&!!aiReadyKey();
-    const available=running||ready||!!aiPanel||Object.hasOwn(aiPages,route.name);
+    const status=aiActiveKey()?'running':aiUnread.get(aiReadyKey())?.status;
+    const available=!!status||!!aiPanel||Object.hasOwn(aiPages,route.name);
     button.hidden=!available;
     button.parentElement.classList.toggle('ai-available',available);
-    button.classList.toggle('ai-running',running);
-    button.classList.toggle('ai-ready',ready);
-    button.title=running?'Анализ выполняется':ready?'Ответ готов':'AI-анализ';
+    for(const key of Object.keys(aiStates))button.classList.toggle('ai-'+key,status===key);
+    button.title=aiStates[status]||'AI-анализ';
 }
-function aiClose(){aiOpening++;aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');aiMarkRunning();schedulePageLoad();}
+function aiClose(){
+    const wasOpen=!!aiPanel;
+    aiOpening++;aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');aiMarkRunning();schedulePageLoad();
+    if(wasOpen&&route.name==='aiSettings')void currentView?.aiHistoryRefresh?.();
+}
 function aiNavigateScope({scope,key}){
     if(Object.hasOwn(aiPages,route.name)&&aiKey(aiScope())===key){aiClose();return;}
     const args=scope.id?{id:scope.id}:scope.hours!=null?{recentDoneHours:scope.hours}:{};
@@ -4759,7 +4929,7 @@ async function aiOpen(key,initial){
     record||={key,...initial,messages:[],memory:[],updated:Date.now()};
     aiClose();
     const panel=div('ai-panel stack');app.querySelector('.topbar').after(panel);aiPanel=panel;app.classList.add('in-ai');
-    aiView={record,panel};aiMarkRunning();aiRender();
+    aiView={record,panel};aiMarkRunning();aiRender();return record;
 }
 const aiCloud={
     openai:['OpenAI','https://api.openai.com/v1'],
@@ -5154,12 +5324,20 @@ function aiConsent(url){
         if(!node)resolve(false);
     });
 }
-async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCompact=false}={}){
+async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCompact=false,consented=false,pinId=null,enrich=false}={}){
     if(aiRunning.has(r.key))return;
-    if((aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
+    if(!consented&&provider&&model&&(aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
     if(aiView?.record!==r||aiRunning.has(r.key))return;
     const epoch=session,abort=new AbortController(),run={record:r,abort,status:'Подготовка выборки…',current:null,start:Date.now()};
     const initial=!r.messages.length;
+    r.autoEnrich??=preferences.ai.autoEnrich;
+    if(!manualCompact&&!enrich&&r.pendingPart==null){
+        r.lastRequest={id:aiId(),at:run.start,prompt};
+    }
+    if(initial)r.selectionLimit=limit;
+    run.requestId=enrich||r.pendingPart!=null?(r.messages[0]?.id||'legacy:0'):r.lastRequest?.id;
+    run.pinId=pinId||(r.pendingPart!=null?r.lastRequest?.pinId:null);
+    if(run.pinId&&r.lastRequest)r.lastRequest.pinId=run.pinId;
     const {autoCompact,autoSplit,compactionThreshold,systemPrompt,systemPromptNotes}=preferences.ai;
     const systemContent=[systemPrompt||aiDefaultSystemPrompt,systemPromptNotes?'Замечания к системному промпту:\n'+systemPromptNotes:''].filter(Boolean).join('\n\n');
     const aiSystem={role:'system',content:systemContent};
@@ -5194,7 +5372,21 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     const timer=setInterval(paint,350);
     let user;
     try{
+        if(!provider||!model)throw Error('Предпочтительный провайдер или модель не настроены.');
         const memory=r.memory, max=Math.floor(context*.72);
+        async function addRelated(source,candidates,preparing){
+            if(!candidates.length)return source;
+            const related={ids:candidates.map(item=>item.id),unavailable:[]};
+            const records=await timed('Загрузка упомянутых задач',async step=>{
+                step.details.push('Упомянутые задачи: '+related.ids.map(id=>'#'+id).join(', ')+'.');
+                const data=await aiCollect(r.scope,0,()=>live()&&!abort.signal.aborted,status,related);
+                step.details.push('Добавлено задач: '+aiTaskIndex(data).size+'.');
+                if(related.unavailable.length)step.details.push('Нет доступа или задачи отсутствуют: '+related.unavailable.map(id=>'#'+id).join(', ')+'.');
+                return data;
+            },preparing);checkRunning();
+            r.relatedUnavailable=related.unavailable;
+            return records.length?source.concat(records):source;
+        }
         async function generate(messages,label){
             return timed(label,async step=>{
                 checkRunning();run.current=null;run.requestStarted=Date.now();run.thinkingExpanded=false;
@@ -5255,15 +5447,35 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             await compact('Запрошено ручное сжатие.');await save();
             return;
         }
-        if(initial){
-            const records=await timed('Сбор данных для анализа',async step=>{
+        if(enrich){
+            user=r.messages[0];prompt=user.content;
+            const existing=user.records;
+            const records=await addRelated(existing,aiRelatedTasks(existing),false);
+            if(records===existing){
+                note('Упомянутые задачи пока недоступны. Предыдущий ответ сохранён.');
+                await save();return;
+            }
+            user.baseRecordCount??=existing.length;
+            user.records=records;
+            r.enriching=true;r.pendingPart=0;
+            delete r.analysisMode;delete r.packetBudget;
+            memory.length=0;
+        }else if(initial){
+            const selection=await timed('Сбор данных для анализа',async step=>{
                 const data=await aiCollect(r.scope,limit,()=>live()&&!abort.signal.aborted,status);
                 step.details.push(aiScopeDescription(r),'Записей в выборке: '+number(data.length)+'.');
                 return data;
             },true);checkRunning();
+            let records=selection;
+            if(r.autoEnrich)try{records=await addRelated(selection,aiRelatedTasks(selection),true);}
+            catch(error){
+                checkRunning();
+                note('Упомянутые задачи загрузить не удалось. Продолжаю с исходной выборкой.');
+            }
             r.pendingPart=0;
-            user={role:'user',content:prompt,postedAt:run.start,scope:r.scope,records,inputDataEstimate:aiEstimate(prompt)+records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0)};r.messages=[user];aiRememberPrompt(r.scope.page,prompt);
-        }else if(r.pendingPart!=null){user=r.messages[0];prompt=user.content;}else{user={role:'user',content:prompt,postedAt:run.start};r.messages.push(user);}
+            user={role:'user',id:run.requestId,historyHidden:!!r.lastRequest?.historyHidden,content:prompt,postedAt:run.start,scope:r.scope,records,baseRecordCount:selection.length};r.messages.unshift(user);aiRememberPrompt(r.scope.page,prompt);
+        }else if(r.pendingPart!=null){user=r.messages[0];prompt=user.content;}else{user={role:'user',id:run.requestId,content:prompt,postedAt:run.start};r.messages.push(user);}
+        if(user.records)user.inputDataEstimate=aiEstimate(prompt)+user.records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0);
         r.provider=provider.id;r.model=model;r.context=context;r.thought=thought;delete r.compactNext;await save();
         if(aiView?.record===r)aiRender();
         if(aiEstimate(prompt)>max*.45)throw Error('Промпт слишком длинный для выбранного контекста.');
@@ -5271,8 +5483,13 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         const threshold=context*compactionThreshold/100;
         const inputLimit=Math.floor(context*.77);
         const estimateInput=entry=>aiEstimate(JSON.stringify([aiSystem,...memory,entry]));
-        const finalInstruction=reading?'\n\nСоставь один итоговый ответ по всей выборке. Объедини результаты всех частей по задачам. Укажи фактический период обработанной выборки.\n'+aiSelectionPeriod(r.scope.page,user.records):'';
-        const selectionHeader=reading?'\n\nВыборка '+JSON.stringify(r.scope)+'\n':'';
+        const baseRecords=reading?user.records.slice(0,user.baseRecordCount??user.records.length):[];
+        const relatedGuide=reading&&baseRecords.length<user.records.length?
+            ' Записи с context_source=related относятся к упомянутым задачам вне исходной выборки. Используй их для уточнения, отдельно от результатов исходного фильтра.':'';
+        const finalInstruction=reading?'\n\nСоставь один итоговый ответ по исходному запросу.'+
+            (r.enriching?' Уточни итоги с учётом добавленных задач.':' Объедини результаты всех частей по задачам.')+
+            relatedGuide+' Укажи фактический период исходной выборки.\n'+aiSelectionPeriod(r.scope.page,baseRecords):'';
+        const selectionHeader=reading?'\n\nВыборка '+JSON.stringify(r.scope)+relatedGuide+'\n':'';
         const standardBudget=Math.max(128,Math.floor(max*.48)-aiEstimate(prompt));
         let mode=reading?(r.pendingPart>0?r.analysisMode||'parts':autoSplit?'parts':'direct'):'chat';
         const packets=budget=>aiPackets(user.records,budget,aiTaskIndex(user.records));
@@ -5401,6 +5618,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             if(!intermediate&&!output.cutShort&&output.content)run.answerReady=true;
             if(reading){
                 r.pendingPart=index+1<steps()?index+1:null;
+                if(r.pendingPart==null)delete r.enriching;
                 r.analysisMode=mode;
                 if(split())r.packetBudget=budget;
             }
@@ -5422,6 +5640,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                     post({...partial,label:model+' · остановлено'});
                 }
             }else{
+                run.failed=true;
                 r.error=errText(e);
                 if(!manualCompact&&!e.compaction&&e.output)post({...e.output,label:model+' · ошибка'});
             }
@@ -5430,10 +5649,13 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     }
     finally{
         clearInterval(timer);
-        if(live()&&run.answerReady){
+        if(live()&&(run.answerReady||run.failed)){
             r.readyAt=Date.now();
+            r.readyStatus=run.failed?'error':'ready';
+            r.readyRequestId=run.requestId;
+            r.readyPinId=run.pinId;
             try{await save();}catch(e){if(live())r.error=errText(e);}
-            if(live())aiUnread.set(r.key,r.readyAt);
+            if(live())aiUnread.set(r.key,aiUnreadInfo(r));
         }
         if(aiRunning.get(r.key)===run)aiRunning.delete(r.key);
         if(session===epoch&&aiView?.record===r)aiRender();
@@ -5443,9 +5665,11 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
 function aiRender(){
     if(!aiView)return;
     const view=aiView,r=view.record,panel=view.panel,config=preferences.ai,run=aiRunning.get(r.key);
-    const provider=config.providers.find(x=>x.id===(r.provider||config.preferred))||config.providers[0];
-    const locked=!!run,started=r.messages.length>0,model=r.model||provider?.model||provider?.models[0]||'';
+    const preferred=aiPreferred(config),provider=config.providers.find(x=>x.id===r.provider)||preferred.provider;
+    const locked=!!run,started=r.messages.length>0;
+    const model=r.model||(provider===preferred.provider?preferred.model:provider?.model||provider?.models[0])||'';
     const choices=config.providers.flatMap(x=>[...new Set([...x.favorites,...x.models])].map(m=>[JSON.stringify([x.id,m]),(x.favorites.includes(m)?'★ ':'')+x.name+' · '+m]));
+    if(provider&&model&&!choices.some(([key])=>key===JSON.stringify([provider.id,model])))choices.push([JSON.stringify([provider.id,model]),provider.name+' · '+model]);
     const pick=aiSelect('Модель',choices,JSON.stringify([provider?.id,model]),v=>{
         [r.provider,r.model]=JSON.parse(v);delete r.thought;if(!started)delete r.context;aiRender();
     });
@@ -5463,11 +5687,30 @@ function aiRender(){
         aiRunning.delete(r.key);await aiDisk('delete',r.key);aiUnread.delete(r.key);aiMarkRunning();closeModal();
         if(aiView?.record===r){aiView.record={key:r.key,scope:r.scope,filterLabel:r.filterLabel,messages:[],memory:[],updated:Date.now()};aiRender();}
     }),'quiet'));
-    const tasks=aiTaskIndex(r.messages[0]?.records);
+    const records=r.messages[0]?.records,tasks=aiTaskIndex(records);
+    const latestFinal=r.messages.findLast(message=>message.final);
+    const related=latestFinal?aiRelatedTasks(records):[];
+    function renderMessage(message){
+        if(message.role==='analysis-thinking')return null;
+        const node=aiMessage(message,tasks);
+        if(message!==latestFinal||!related.length)return node;
+        const unavailable=new Set(r.relatedUnavailable);
+        const details=h('details',{},h('summary',{},'Упомянутые задачи · '+related.length));
+        details.ontoggle=()=>{
+            if(!details.open||details.children.length>1)return;
+            details.append(stack(related.map(item=>div('ai-related-item',
+                row(h('code',{text:'#'+item.id}),unavailable.has(item.id)?p('Недоступна при последней попытке','muted'):null),
+                item.quotes.map(quote=>p('В #'+quote.sourceId+': «'+quote.quote+'»','muted'))))));
+        };
+        node.append(details,b('Добавить в контекст найденные задачи',()=>aiAnalyze(
+            r,provider,model,r.thought,r.context||provider?.context||P.defaultAIContext,'',0,{enrich:true}),
+            'secondary',{'disabled':locked||!model||r.pendingPart!=null}));
+        return node;
+    }
     const transcript=r.preparation?.length?[r.messages[0],...r.preparation,...r.messages.slice(1)].filter(Boolean):r.messages;
     const messages=div('ai-thread',transcript.flatMap(message=>[
         message.thinking&&!message.thinkingLogged?aiSavedThinking(message,tasks):null,
-        message.role==='analysis-thinking'?null:aiMessage(message,tasks)
+        renderMessage(message)
     ])),status=p('','muted'),partial=div('ai-stream');
     const liveThinking=aiThinkingCard(tasks,open=>{
         if(run&&liveThinking.node.isConnected)run.thinkingExpanded=open;
@@ -5551,7 +5794,14 @@ function aiRender(){
     const scroll=div('ai-scroll stack',!model?b('Настроить провайдера и выбрать модель',()=>{aiClose();aiSettings();}):null,!started&&!locked?details:!locked&&r.error&&r.pendingPart===0?aiField('Окно контекста, токенов',context):null,messages,run?liveThinking.node:null,partial,r.error?div('error',r.error):null);
     status.classList.add('ai-status');
     const scopeLabel=aiScopeDescription(r);
-    replace(panel,p(scopeLabel,'ai-scope muted'),controls,scroll,status,div('ai-composer',composer,send));
+    const autoEnrich=h('input',{type:'checkbox',checked:r.autoEnrich??config.autoEnrich,disabled:locked,onchange:event=>{
+        r.autoEnrich=event.currentTarget.checked;
+        config.autoEnrich=r.autoEnrich;
+        persistPreferences(true);
+        if(r.messages.length)void aiDisk('put',r.key,r).catch(error=>toast(errText(error)));
+    }});
+    replace(panel,p(scopeLabel,'ai-scope muted'),controls,h('label',{class:'choice ai-enrich'},autoEnrich,'Автонасыщение контекста дополнительными задачами'),
+        scroll,status,div('ai-composer',composer,send));
     function positionLatest(){
         if(!view.followLatest)return;
         const target=shown?partial:shownThinking?liveThinking.node:messages.lastElementChild;
@@ -5577,7 +5827,7 @@ function aiRender(){
         const readyAt=r.readyAt;delete r.readyAt;aiUnread.delete(r.key);aiMarkRunning();
         void aiDisk('put',r.key,r).catch(error=>{
             if(aiView?.record!==r||aiRunning.has(r.key)||r.readyAt)return;
-            r.readyAt=readyAt;aiUnread.set(r.key,readyAt);aiMarkRunning();toast(errText(error));
+            r.readyAt=readyAt;aiUnread.set(r.key,aiUnreadInfo(r));aiMarkRunning();toast(errText(error));
         });
     }
     scroll.onscroll=()=>{if(scroll.isConnected){syncScrollIntent();markSeen();}};

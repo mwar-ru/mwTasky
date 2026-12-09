@@ -55,6 +55,14 @@ with sync_playwright() as pw:
                 }
                 if(p.action==='ollama'){
                     window.__modelBodies??=[];window.__modelBodies.push(JSON.parse(p.bodyText));
+                    if(window.__modelBodies.at(-1).model==='missing'){
+                        window.__failReplay=()=>{
+                            window.taskyAiChunk({job:p.job,line:JSON.stringify({error:'Модель недоступна'})});
+                            window.taskyReply(id,true,{});
+                        };
+                        document.documentElement.dataset.replay='waiting';
+                        return;
+                    }
                     if(window.__modelBodies.length===1)await new Promise(resolve=>{
                         window.__startFirstThinking=()=>window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{thinking:'Сверяю данные выборки'}})});
                         window.__finishFirstAnswer=resolve;
@@ -80,7 +88,7 @@ with sync_playwright() as pw:
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
                     }
                 }
-                window.taskyReply(id,true,p.action==='models'?{data:[{id:'demo'}]}:{});
+                window.taskyReply(id,true,p.action==='models'?{data:[{id:'demo'},{id:'missing'}]}:{});
             },5);
         };
     """)
@@ -441,5 +449,74 @@ with sync_playwright() as pw:
     assert page.evaluate('window.__modelBodies.at(-1).messages[0].content') == default_prompt
     task_links.last.click()
     expect(page.locator('.ai-panel')).to_have_count(0)
+    button('Настройки').click()
+    page.get_by_role('button', name='ИИ и промпты', exact=False).click()
+    page.get_by_label('Предпочтительный провайдер').select_option(label='Ollama')
+    page.get_by_label('Предпочтительная модель').select_option('missing')
+    replay_row = page.locator('.ai-history-entry').filter(has=page.get_by_text('Уточни этапы', exact=True)).filter(has=button('Удалить'))
+    replay_row.get_by_role('button', name='Закрепить', exact=True).click()
+    page.get_by_label('Название', exact=True).fill('Проверка этапов')
+    button('Сохранить').click()
+    pinned = page.locator('.ai-history-entry').filter(has=page.get_by_text('Проверка этапов', exact=True))
+    expect(pinned).to_have_count(1)
+    replay_row.get_by_role('button', name='Удалить', exact=True).click()
+    expect(replay_row).to_have_count(0)
+    pinned.get_by_role('button', name='Перезапустить').click()
+    expect(page.locator('html')).to_have_attribute('data-replay','waiting')
+    rerun = page.evaluate('window.__modelBodies.at(-1)')
+    assert rerun['model'] == 'missing' and rerun['options']['num_ctx'] == 65536
+    assert [message['role'] for message in rerun['messages']] == ['system','user']
+    assert rerun['messages'][-1]['content'].startswith('Уточни этапы\n')
+    assert '"notification":' in rerun['messages'][-1]['content']
+    page.keyboard.press('Escape')
+    expect(pinned.locator('.ai-history-state')).to_have_attribute('data-state','running')
+    page.evaluate('() => window.__failReplay()')
+    expect(page.locator('.ai-toggle.ai-error')).to_be_visible()
+    expect(pinned.locator('.ai-history-state')).to_have_attribute('data-state','error')
+    button('AI-анализ').click()
+    expect(page.locator('.ai-scroll .error')).to_contain_text('Модель недоступна')
+    page.locator('.ai-scroll').evaluate('el=>el.scrollTop=el.scrollHeight')
+    expect(page.locator('.ai-toggle.ai-error')).to_have_count(0)
+    page.keyboard.press('Escape')
+    button('Очистить историю').click()
+    button('Подтвердить').click()
+    expect(page.get_by_text('История запросов пуста', exact=True)).to_be_visible()
+    expect(pinned).to_have_count(1)
+    page.get_by_label('Предпочтительная модель').select_option('demo')
+    page.evaluate("""() => {
+        window.__rejectDirectContext=false;
+        window.__taskyFixture.remoteEditTask(5513,{body_markdown:
+            'Для проверки нужна задача №5516. См. [связь](https://d2118.tasky.online/tasks/5514). Тикет T5515. https://other.tasky.online/tasks/5515'});
+    }""")
+    button('Лента').click()
+    button('AI-анализ').click()
+    auto_enrich=page.get_by_label('Автонасыщение контекста дополнительными задачами')
+    expect(auto_enrich).not_to_be_checked()
+    page.get_by_label('Лимит событий · 0 без ограничения').fill('1')
+    composer.fill('Уточни связанные задачи')
+    button('Проанализировать').click()
+    expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
+    expect(button('Отправить сообщение')).to_be_enabled()
+    page.get_by_text('Упомянутые задачи · 2',exact=True).click()
+    expect(page.locator('.ai-related-item').filter(has_text='#5516')).to_contain_text('задача №5516')
+    expect(page.locator('.ai-related-item').filter(has_text='#5514')).to_contain_text('https://d2118.tasky.online/tasks/5514')
+    expect(page.locator('.ai-related-item > .row code',has_text='#5515')).to_have_count(0)
+    button('Добавить в контекст найденные задачи').click()
+    expect(page.locator('.ai-message[data-final=true]')).to_have_count(2)
+    expect(button('Отправить сообщение')).to_be_enabled()
+    enriched=page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
+    assert 'Уточни итоги с учётом добавленных задач' in enriched
+    records=[json.loads(line) for line in enriched.splitlines() if line.startswith('{')]
+    assert {item['task']['id'] for item in records if 'task' in item and item.get('context_source')=='related'} == {5514,5516}
+    expect(button('Добавить в контекст найденные задачи')).to_have_count(0)
+    auto_enrich.check()
+    button('Сброс').click()
+    button('Подтвердить').click()
+    expect(auto_enrich).to_be_checked()
+    page.get_by_label('Лимит событий · 0 без ограничения').fill('1')
+    composer.fill('Проверь автонасыщение')
+    button('Проанализировать').click()
+    expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
+    assert page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content').count('"context_source":"related"') >= 2
     assert not errors, errors
     browser.close()

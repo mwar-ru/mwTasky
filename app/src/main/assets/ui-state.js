@@ -48,6 +48,8 @@
         const prompts=(Array.isArray(source.prompts)?source.prompts:[]).filter(x=>x&&['task','tasks','notifications'].includes(x.page)&&typeof x.body==='string').map(x=>({id:text(x.id,100),page:x.page,name:text(x.name,160),body:x.body,auto:x.auto===true}));
         const threshold=Number(source.compactionThreshold);
         return {providers,preferred:providers.some(x=>x.id===source.preferred)?source.preferred:providers[0]?.id||'',prompts,
+            preferredModel:text(source.preferredModel,256),
+            autoEnrich:source.autoEnrich===true,
             ...(typeof source.systemPrompt==='string'&&source.systemPrompt.trim()?{systemPrompt:source.systemPrompt.trim()}:{}),
             ...(typeof source.systemPromptNotes==='string'&&source.systemPromptNotes.trim()?{systemPromptNotes:source.systemPromptNotes.trim()}:{}),
             autoCompact:source.autoCompact!==false,
