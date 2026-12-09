@@ -390,7 +390,10 @@ with sync_playwright() as pw:
     assert legacy.evaluate("window.__requests.filter(r=>r.operation==='getTask'&&r.url.endsWith('/8811')&&r.accountId===2118).length") == 0
     legacy.locator('.overlay').get_by_text('Команда Восток', exact=True).click()
     legacy.get_by_role('heading', name='Провести интервью с клиентами', exact=True).wait_for()
-    expect(legacy.locator('.top-account')).to_have_text('Команда Восток')
+    active_id = legacy.evaluate('window.__taskyFixture.activeProfileId()')
+    active_profile = next(profile for profile in profiles(legacy) if profile['id'] == active_id)
+    assert active_profile['accountId'] == 4317
+    assert legacy.evaluate("window.__requests.some(r=>r.operation==='getTask'&&r.url.endsWith('/8811')&&r.accountId===4317)")
     assert not legacy_errors, legacy_errors
     legacy.close()
     browser.close()
