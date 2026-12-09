@@ -397,11 +397,13 @@ with sync_playwright() as pw:
     page.wait_for_function("n=>window.__requests.filter(r=>r.operation==='updateTask').length===n+1",arg=prior_writes)
     expect(page.locator('.description-actions')).to_be_hidden()
     assert request_body('updateTask') == {'title':'Обновлённый договор'}
-    for stage in ['1205','1204']:
+    for stage, name in [('1205','В работе'),('1204','План')]:
+        writes = page.evaluate("window.__requests.filter(r=>r.operation==='changeTaskProjects').length")
         button('Изменить этап Редизайн сайта').click()
         page.locator(f'.project-choice[data-choice="{stage}"]').click()
         expect(page.locator('.project-choices')).to_have_count(0)
-        expect(page.locator('.task-inline-fields')).to_have_count(0)
+        expect(button('Изменить этап Редизайн сайта')).to_contain_text(name)
+        assert page.evaluate("window.__requests.filter(r=>r.operation==='changeTaskProjects').length") == writes + 1
         assert request_body('changeTaskProjects') == {'add':[{'project_id':301,'stage_id':int(stage)}]}
     expect(page.locator('.task-inline-title')).to_have_text('Обновлённый договор')
 

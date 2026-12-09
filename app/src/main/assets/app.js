@@ -3860,9 +3860,12 @@ function taskFieldDraft(task,host,linkedStages={}){
             },'project-choice',{'data-choice':id,'aria-pressed':String(String(id)===String(selected))}));
         }
         (anchor.closest('.task-project-row,.section-head')||anchor).after(choices);
-        choices.addEventListener('focusout',()=>queueMicrotask(()=>{
-            if(!choices.inert&&!choices.contains(document.activeElement))choices.remove();
-        }));
+        choices.addEventListener('focusout',event=>{
+            if(choices.contains(event.relatedTarget))return;
+            setTimeout(()=>{
+                if(!choices.inert&&!choices.contains(document.activeElement))choices.remove();
+            },0);
+        });
         choices.addEventListener('keydown',e=>{
             if(e.key==='Escape'){e.preventDefault();choices.remove();anchor.focus();}
             if(['ArrowDown','ArrowUp'].includes(e.key)){
