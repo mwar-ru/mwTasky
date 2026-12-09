@@ -15,8 +15,8 @@ android {
         applicationId 'ru.mwar.mwtaskyandroid'
         minSdk 26
         targetSdk 35
-        versionCode 68
-        versionName '0.8.22'
+        versionCode 69
+        versionName '0.8.23'
         buildConfigField 'String', 'UPDATE_REPOSITORY', '"' + updateRepo + '"'
     }
     buildFeatures { buildConfig true }

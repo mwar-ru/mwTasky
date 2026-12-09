@@ -222,6 +222,7 @@ final class UiStatePolicy {
             if (!ProfilePolicy.idKey(entry.getKey())) throw invalid();
             Map<String, Object> board = object(entry.getValue()), clean = new LinkedHashMap<>();
             if (board.containsKey("mode")) clean.put("mode", choice(board.get("mode"), "board", "list"));
+            if (board.containsKey("stageIds")) clean.put("stageIds", ids(board.get("stageIds"), 1000));
             if (board.containsKey("stageId")) clean.put("stageId", board.get("stageId") == null ? null : ProfilePolicy.integer(board.get("stageId"), true));
             if (board.containsKey("states")) clean.put("states", states(board.get("states")));
             out.put(entry.getKey(), clean);

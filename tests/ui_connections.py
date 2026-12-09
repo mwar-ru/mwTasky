@@ -182,7 +182,7 @@ with sync_playwright() as pw:
     btn(page, 'Список').click()
     flush(page)
     board_state = page.evaluate("window.__taskyFixture.preferences().boards['301']")
-    assert board_state['mode'] == 'list' and board_state['stageId'] == 1205
+    assert board_state['mode'] == 'list' and board_state['stageIds'] == [1204,1206]
     no_overflow(page)
     snapshot(page, 'project-list-view')
 

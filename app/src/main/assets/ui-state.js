@@ -149,7 +149,7 @@
             const board = object(entry);
             result.boards[String(id(key))] = {
                 mode:board.mode === 'list' ? 'list' : 'board',
-                stageId:id(board.stageId),
+                ...(Array.isArray(board.stageIds)?{stageIds:ids(board.stageIds,1000)}:{}),
                 states:[...new Set((Array.isArray(board.states) ? board.states : []).filter(value => states.includes(value)))]
             };
         }

@@ -814,14 +814,14 @@ function applyFilterContext(context) {
 function normalizedRoute(name, args) {
     if (name !== 'board') return {name, ...args};
     const saved = preferences.boards[String(args.id)] || {};
-    return {name, mode:saved.mode || 'board', stageId:saved.stageId, states:saved.states || [], ...args};
+    return {name, mode:saved.mode || 'board', stageIds:args.stageId&&Array.isArray(saved.stageIds)?[...new Set([...saved.stageIds,Number(args.stageId)])]:saved.stageIds, states:saved.states || [], ...args};
 }
 function recentDoneHoursFor(value=route){return value.recentDoneHours??preferences.recentDoneHours;}
 function viewKey(value = route) {
     const settings = value.name === 'tasks' ? taskFilters : value.name === 'projects' ? projectFilters :
         value.name === 'notifications' ? notificationFilters : value.name==='reports'?preferences.reports:null;
     return JSON.stringify([value.name, value.id ?? null, value.mode ?? null, value.stageId ?? null,
-        value.states || [], value.query || null, settings, value.name==='tasks'?recentDoneHoursFor(value):value.name==='notifications'?preferences.feedDisplay:null]);
+        value.stageIds ?? null, value.states || [], value.query || null, settings, value.name==='tasks'?recentDoneHoursFor(value):value.name==='notifications'?preferences.feedDisplay:null]);
 }
 function cacheableView(view) {
     return ['tasks','projects','board','notifications','people','reports','reportProject','custom'].includes(view.route.name) &&
@@ -1037,7 +1037,7 @@ function currentFilterSummary(){
         case 'tasks':{const f=taskFilters.filters;return taskFilters.query?'Поиск: '+taskFilters.query:[taskPresets.find(x=>x[0]===taskFilters.preset)?.[1]||'Свой фильтр',taskFilters.mine&&taskFilters.preset!=='mine_active'?'Только мои':null,taskFilters.preset==='custom'&&f['state[]']?.length?f['state[]'].map(x=>stateNames[x]||x).join(', '):null,f['projects[]']?.length?f['projects[]'].map(projectName).join(', '):null,taskFilters.preset==='custom'&&f['resp_id[]']?.length?'Ответственные: '+f['resp_id[]'].length:null].filter(Boolean).join(' · ');}
         case 'projects':return projectFilters.query?'Поиск: '+projectFilters.query:[projectFilters.filters.favorite===1?'Избранные':projectFilters.filters.favorite===0?'Без избранных':'Все проекты',projectFilters.filters.id?projectName(projectFilters.filters.id):null,projectFilters.filters['users[]']?.length?'Участники: '+projectFilters.filters['users[]'].length:null,projectFilters.filters.sort?.created_at==='asc'?'Сначала старые':null].filter(Boolean).join(' · ');
         case 'notifications':return [notificationFilters.category==='archive'?'Архив':'Активные',notificationFilters.readed===0?'Непрочитанные':notificationFilters.readed===1?'Прочитанные':'Все',Object.keys(notificationFilters).some(k=>!['limit','category','readed'].includes(k))?'Свой фильтр':null].filter(Boolean).join(' · ');
-        case 'board':return [route.mode==='list'?'Список':'Доска',route.mode!=='list'&&route.stageId?stages.get(String(route.stageId))?.name:null,route.states?.length?route.states.map(x=>stateNames[x]||x).join(', '):'Все статусы'].filter(Boolean).join(' · ');
+        case 'board':return [route.mode==='list'?'Список':'Доска',route.mode==='list'?null:Array.isArray(route.stageIds)?'Этапов: '+route.stageIds.length:'Все этапы',route.states?.length?route.states.map(x=>stateNames[x]||x).join(', '):'Все статусы'].filter(Boolean).join(' · ');
         case 'people':return 'Все сотрудники';
         case 'reports':return reportPresetLabels.find(x=>x[0]===preferences.reports?.preset)?.[1]||'Активные + закрытые за текущий месяц';
         case 'reportProject':return [projectName(route.id),route.query?.closed_from||route.query?.closed_to?[route.query.closed_from,route.query.closed_to].filter(Boolean).join(' — '):'Все даты'].join(' · ');
@@ -1103,7 +1103,7 @@ function resetCurrentFilters(){
         case 'tasks':Object.assign(taskFilters,defaults.tasks,{filters:{...defaults.tasks.filters,limit:30}});break;
         case 'projects':Object.assign(projectFilters,defaults.projects,{filters:{...defaults.projects.filters,limit:30}});break;
         case 'notifications':for(const key of Object.keys(notificationFilters))delete notificationFilters[key];Object.assign(notificationFilters,defaults.notifications,{limit:30});break;
-        case 'board':route={...route,mode:'board',stageId:null,states:[]};saveBoardChoice(route.id,route);break;
+        case 'board':route={...route,mode:'board',stageId:null,stageIds:undefined,states:[]};saveBoardChoice(route.id,route);break;
         case 'people':break; // The search and department controls belong to the view, not the profile.
         case 'reports':preferences.reports=defaults.reports;break;
         case 'reportProject':route={...route,query:{}};break;
@@ -1263,6 +1263,8 @@ function nearPageEnd(footer){
     const scroll=pageScroller();
     if(!scroll)return false;
     const bounds=scroll.getBoundingClientRect(),rect=footer.getBoundingClientRect();
+    const board=footer.closest('.kanban-board')?.getBoundingClientRect();
+    if(board&&(rect.right<=board.left||rect.left>=board.right))return false;
     return rect.top<=bounds.bottom+Math.min(bounds.height,650)&&rect.bottom>=bounds.top;
 }
 
@@ -2906,7 +2908,7 @@ function taskTimerModel(id, fallback = {}) {
         id:Number(id), task, known, running, work_time:work,
         title:current?.title || task.title || 'Задача #' + id,
         total:Math.max(0, base + (running ? Math.floor(Math.max(0, Date.now() - loaded) / 1000) : 0)),
-        canStart:known && !running && task.state === 'open' && isMyTimerTask(task) && state.blocked !== true,
+        canStart:!running && task.state === 'open' && isMyTimerTask(task) && state.blocked !== true,
         blocked:state.blocked === true
     };
 }
@@ -4550,7 +4552,7 @@ function saveBoardChoice(projectId, choice) {
     const key = String(projectId);
     preferences.boards[key] = {
         mode:choice.mode === 'list' ? 'list' : 'board',
-        stageId:Number.isSafeInteger(Number(choice.stageId)) && Number(choice.stageId) > 0 ? Number(choice.stageId) : null,
+        ...(Array.isArray(choice.stageIds)?{stageIds:choice.stageIds}:{}),
         states:choice.states || []
     };
     const keys = Object.keys(preferences.boards);
@@ -4563,6 +4565,61 @@ function changeBoardChoice(next) {
     route = {...route, ...next};
     draw({restore:true});
 }
+function desktopBoardControls(board){
+    const shift=direction=>{
+        const columns=board.children;
+        if(columns.length<2)return;
+        const step=columns[1].offsetLeft-columns[0].offsetLeft;
+        board.scrollBy({left:step*direction,behavior:'smooth'});
+    };
+    const left=b('←',()=>shift(-1),'quiet',{'aria-label':'Прокрутить доску влево'});
+    const right=b('→',()=>shift(1),'quiet',{'aria-label':'Прокрутить доску вправо'});
+    const controls=div('kanban-controls',left,right);
+    board.before(controls);
+    function sync(){
+        const end=board.scrollWidth-board.clientWidth;
+        controls.hidden=end<=1;
+        left.disabled=board.scrollLeft<=1;
+        right.disabled=board.scrollLeft>=end-1;
+    }
+    board.addEventListener('scroll',sync,{passive:true});
+    const resize=new ResizeObserver(sync);
+    resize.observe(board);
+    sync();
+    board.tabIndex=0;
+    board.setAttribute('aria-label','Доска проекта');
+    board.addEventListener('keydown',e=>{
+        if(e.target!==board||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+        e.preventDefault();shift(e.key==='ArrowRight'?1:-1);
+    });
+    let press=null,dragging=false,ignoreClick=false;
+    board.addEventListener('pointerdown',e=>{
+        if(e.button!==0||e.pointerType!=='mouse'||e.target.closest('input,textarea,select,[contenteditable=true]'))return;
+        ignoreClick=false;
+        press={id:e.pointerId,x:e.clientX,y:e.clientY,left:board.scrollLeft};
+    });
+    board.addEventListener('pointermove',e=>{
+        if(!press||press.id!==e.pointerId)return;
+        if(!(e.buttons&1)){finish();return;}
+        const dx=e.clientX-press.x;
+        if(!dragging){
+            if(Math.abs(dx)<6||Math.abs(dx)<Math.abs(e.clientY-press.y)||board.scrollWidth<=board.clientWidth)return;
+            dragging=true;board.setPointerCapture(e.pointerId);board.classList.add('panning');
+            window.getSelection()?.removeAllRanges();
+        }
+        board.scrollLeft=press.left-dx;
+    });
+    function finish(){
+        if(dragging)ignoreClick=true;
+        press=null;dragging=false;board.classList.remove('panning');
+    }
+    for(const event of ['pointerup','pointercancel','lostpointercapture'])board.addEventListener(event,finish);
+    board.addEventListener('pointerleave',()=>{if(!dragging)press=null;});
+    board.addEventListener('dragstart',e=>{if(press)e.preventDefault();});
+    board.addEventListener('click',e=>{
+        if(ignoreClick&&e.detail){ignoreClick=false;e.preventDefault();e.stopImmediatePropagation();}
+    },true);
+}
 async function boardScreen(host, alive, currentRoute) {
     if (!can('projects:read')) { add(host, info('Нет права projects:read')); return; }
     add(host, busyBox());
@@ -4572,10 +4629,9 @@ async function boardScreen(host, alive, currentRoute) {
     const project = result.projects?.[0];
     if (!project) throw Error('Проект не найден');
     const columns = (project.stages || []).slice().sort((a, b) => (a.sort || 0) - (b.sort || 0));
-    const selected = columns.find(stage => stage.id === currentRoute.stageId) || columns[0];
-    const mode = currentRoute.mode === 'list' ? 'list' : 'board';
-    const choice = {...currentRoute, mode, stageId:selected?.id ?? null};
-    if (currentView?.node === host) { saveBoardChoice(project.id, choice); route = {...route, mode, stageId:selected?.id ?? null}; currentView.route = {...route}; }
+    const mode=currentRoute.mode==='list'?'list':'board';
+    const choice=currentRoute;
+    const visible=Array.isArray(choice.stageIds)?columns.filter(stage=>choice.stageIds.includes(stage.id)):columns;
     replace(host, quickAccess(newTaskAction(project.id)), div('project-banner', div('eyebrow', 'ПРОЕКТ #' + project.id), row(projectIcon(project),H(project.name, 2)),
         project.prev?p(project.prev,'muted'):null, row(chip((project.open_tasks ?? '—') + ' открытых'), project.fav ? chip('★ Избранный') : null),
         can('reports:read') ? b('Статистика', () => go('reportProject', {id:project.id}), 'secondary') : null));
@@ -4583,19 +4639,18 @@ async function boardScreen(host, alive, currentRoute) {
             b('Доска', () => changeBoardChoice({mode:'board'}), 'view-option' + (mode === 'board' ? ' active' : ''), {'aria-pressed':String(mode === 'board')}),
             b('Список', () => changeBoardChoice({mode:'list'}), 'view-option' + (mode === 'list' ? ' active' : ''), {'aria-pressed':String(mode === 'list')})),
         mode === 'board' ? section('Доска') : section('Все задачи проекта'),
-        mode === 'board' && columns.length ? div('stage-tabs', columns.map(stage => b(stageLabel(stage),
-            () => changeBoardChoice({stageId:stage.id}), 'stage-tab ' + (stage.id === selected?.id ? 'selected' : '')))) : null,
-        null);
-    if(mode==='board'&&!columns.length)add(host,empty('У проекта нет этапов'));
-    filterSummary(host,[mode==='board'?'Доска':'Список',mode==='board'&&selected?selected.name:null,choice.states?.length?choice.states.map(x=>stateNames[x]||x).join(', '):'Все статусы'].filter(Boolean).join(' · '));
-    if (!can('tasks:read')) { add(host, info('Для просмотра задач проекта требуется tasks:read.')); return; }
-    if (mode === 'board' && !selected) return;
-    add(panel.querySelector('.filter-controls'), row(mode === 'board' ? h('h2',{},stageLabel(selected)) : null, h('span', {class:'grow'}),
+        mode==='board'&&columns.length?div('stage-tabs',columns.map(stage=>b(stageLabel(stage),()=>{
+            const ids=columns.filter(item=>item.id===stage.id?!visible.includes(item):visible.includes(item)).map(item=>item.id);
+            changeBoardChoice({stageIds:ids.length===columns.length?undefined:ids,stageId:null});
+        },'stage-tab'+(visible.includes(stage)?' selected':''),{'aria-pressed':String(visible.includes(stage))}))):null);
+    filterSummary(host,currentFilterSummary());
+    if(!can('tasks:read')){add(host,info('Для просмотра задач проекта требуется tasks:read.'));return;}
+    add(panel.querySelector('.filter-controls'), row(h('span',{class:'grow'}),
         b('Статусы', () => form('Статусы проекта', [{key:'states', label:'Показывать', type:'multi', options:states, value:choice.states || []}],
             values => changeBoardChoice({states:values.states}), {submit:'Применить'}), 'quiet')));
     const query = {limit:mode === 'board' ? 50 : 30, ...(choice.states?.length ? {'state[]':choice.states} : {}),
         ...(mode === 'list' ? {'projects[]':[project.id]} : {})};
-    const renderTask = task => {
+    const renderTask = (task,selected) => {
         const link = (task.projects || []).find(item => Number(item.project_id) === Number(project.id)) ||
             {project_id:project.id, stage_id:selected?.id};
         return h('div',{class:'board-task'}, taskRow(task), can('tasks:write') ? row(
@@ -4605,9 +4660,21 @@ async function boardScreen(host, alive, currentRoute) {
             mode === 'board' ? b('↓ Вниз', () => confirmAction('Опустить задачу?', 'Задача будет помещена вниз текущей колонки.',
                 () => mutate('moveTaskStage', {path:{task_id:task.id}, body:{project_id:project.id, stage_id:selected.id, position:'bottom'}})), 'quiet') : null) : null);
     };
-    listPage(host, alive, mode === 'board' ? 'listStageTasks' : 'listTasks', {
-        path:mode === 'board' ? {project_id:project.id, stage_id:selected.id} : undefined, query
-    }, 'tasks', renderTask, {empty:mode === 'board' ? 'Колонка пуста' : 'По выбранным условиям задач нет', listClass:'tasks-list'});
+    if(mode==='list'){
+        listPage(host,alive,'listTasks',{query},'tasks',task=>renderTask(task,null),{empty:'По выбранным условиям задач нет',listClass:'tasks-list'});
+        return;
+    }
+    if(!visible.length){add(host,empty(columns.length?'Выберите этапы в фильтре':'У проекта нет этапов'));return;}
+    const board=div('kanban-board');add(host,board);
+    board.addEventListener('scroll',schedulePageLoad,{passive:true});
+    for(const stage of visible){
+        const column=h('section',{class:'kanban-column','data-stage-id':stage.id},h('h2',{},stageLabel(stage)));
+        add(board,column);
+        listPage(column,alive,'listStageTasks',{path:{project_id:project.id,stage_id:stage.id},query},'tasks',
+            task=>renderTask(task,stage),{empty:'Колонка пуста',listClass:'tasks-list'});
+        if(stage.id===currentRoute.stageId)board.scrollLeft=column.offsetLeft-board.firstElementChild.offsetLeft;
+    }
+    if(desktop)desktopBoardControls(board);
 }
 
 function notificationEventBody(event){

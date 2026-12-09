@@ -1454,3 +1454,11 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
   .visual-select::picker(select) {background:var(--surface);color:var(--text);border:1px solid var(--element-line)}
   .visual-select option {display:flex;align-items:center;gap:6px}
 }
+
+.kanban-board {display:flex;align-items:flex-start;gap:10px;width:100%;min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;padding-bottom:8px}
+.kanban-column {box-sizing:border-box;flex:0 0 min(340px,90%);min-width:0;padding:8px;border:1px solid var(--element-line);border-radius:8px;background:var(--element-surface)}
+.kanban-column h2 {margin:0 0 6px;font-size:15px}
+.kanban-controls {display:flex;justify-content:flex-end;gap:4px;position:sticky;top:0;z-index:2;align-self:flex-end;width:fit-content;margin-left:auto;background:var(--surface);border-radius:8px}
+.kanban-controls[hidden] {display:none}
+.kanban-controls button {min-width:34px;min-height:32px}
+.kanban-board.panning,.kanban-board.panning * {cursor:grabbing;user-select:none}
