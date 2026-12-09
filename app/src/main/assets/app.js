@@ -987,6 +987,7 @@ function renderShell(main){
     const scroll=div('page-scroll',main);
     scroll.addEventListener('scroll',schedulePageLoad,{passive:true});
     replace(app,header(),scroll,nav(),companion);
+    for(const tile of main.querySelectorAll('[data-preview-pending]'))observePreview(tile);
     mountPageAction(main);mountTaskHeader(main);syncLayout();syncFilterHeader(main);schedulePageLoad();
     if(companion)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;
 }
@@ -1537,12 +1538,33 @@ function previewData(task,file,url,thumbnail){
 async function resolvedPreview(task,file,url,thumbnail){
     const epoch=session;try{return await previewData(task,file,url,thumbnail);}catch(e){if(epoch!==session||!file||!url||!url.startsWith('https://')||canonicalAttachmentLink(url,task,file))throw e;return previewData(task,null,url,thumbnail);}
 }
-// Start decoding only near the viewport. Scope changes disconnect the observer.
+// An off-DOM redraw leaves previews pending until renderShell mounts the view.
 let mediaObserver=null;
+function startPreview(tile){
+    const load=tile._loadPreview;
+    delete tile._loadPreview;
+    tile.removeAttribute('data-preview-pending');
+    void load?.();
+}
+function observePreview(tile){
+    if(!tile.isConnected||!tile._loadPreview)return;
+    if(typeof IntersectionObserver!=='function'){startPreview(tile);return;}
+    mediaObserver??=new IntersectionObserver((entries,observer)=>{
+        for(const entry of entries){
+            const tile=entry.target;
+            if(!tile.isConnected)observer.unobserve(tile);
+            else if(entry.isIntersecting){
+                observer.unobserve(tile);
+                startPreview(tile);
+            }
+        }
+    },{rootMargin:'160px'});
+    mediaObserver.observe(tile);
+}
 function lazyPreview(tile,load){
-    if(typeof IntersectionObserver!=='function'){Promise.resolve().then(load);return;}
-    if(!mediaObserver)mediaObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(entry.isIntersecting||!entry.target.isConnected){mediaObserver.unobserve(entry.target);const run=entry.target._loadPreview;delete entry.target._loadPreview;if(entry.target.isConnected)run?.();}}},{rootMargin:'160px'});
-    tile._loadPreview=load;Promise.resolve().then(()=>{if(tile.isConnected)mediaObserver.observe(tile);});
+    tile._loadPreview=load;
+    tile.setAttribute('data-preview-pending','');
+    queueMicrotask(()=>observePreview(tile));
 }
 // Viewer uses one coordinate system for the range input, pointer gestures and
 // bounds. Pinching preserves the point under the midpoint of the two fingers.
