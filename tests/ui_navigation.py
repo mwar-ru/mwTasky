@@ -231,6 +231,7 @@ with sync_playwright() as pw:
     form=page.locator('.overlay')
     form.get_by_label('Название',exact=True).fill('Новая задача без учтённого времени')
     form.get_by_role('button',name='Создать',exact=True).click()
+    expect(page.locator('.task-topbar .task-name')).to_have_text('Новая задача без учтённого времени')
     expect(page.locator('.task-topbar').get_by_role('button',name='Старт',exact=True)).to_be_enabled()
     assert page.evaluate("window.__requests.filter(r=>r.operation==='moveTaskStage').some(r=>JSON.parse(r.body.text).stage_id===1205)")
     page.locator('.topbar').get_by_role('button',name='Назад',exact=True).click()

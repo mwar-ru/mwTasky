@@ -37,7 +37,7 @@ comments[0].text+='\n\n![Скриншот](https://api.tasky.online/v2/tasks/551
 const fullFeedCommentId='66f1c0a2b3e4d5f6a7b8c9fa';
 const fullFeedComment='**Проверьте договор**\n\n[mention=17|Анна Смирнова] — подробности события.\n\n'+('Длинный текст уведомления. '.repeat(30))+'\n\n```\nvalue = 1\n```\n\nКонец полного комментария без сокращения.';
 comments.push({id:fullFeedCommentId,owner_id:17,text:fullFeedComment,reactions:{},created_at:'2026-12-04 09:00:00'});
-let timer=null,hasToken=false,nextTask=5520,nextProject=304,nextComment=1;
+let timer=null,hasToken=false,nextTask=Math.max(...taskList.map(task=>task.id))+1,nextProject=304,nextComment=1;
 const importedFiles=new Map();let importedSequence=0,uploadedSequence=9100,nextPickedFiles=null;
 
 window.__requests=[];
@@ -225,7 +225,7 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
   return response({total:search?items.length:Math.max(0,items.length-offset),tasks:items.slice(offset,offset+size).map(listItem),linked:linked(),next_cursor:!search&&offset+size<items.length?'page'+(Math.floor((offset+size)/2)+1):null});
  }
  case 'getTask':return t?response({task:t,access:3.5,linked:linkedTask(t)}):response({error:{code:'not_found',message:'Не найдено'}},404);
- case 'createTask':case 'createSubtask':{const nt={id:nextTask++,title:body.title,body_markdown:body.body||'',state:'open',resp_id:body.resp_id||null,created_by:me.user.id,complete_at:body.complete_at||null,coworkers:body.coworkers||[],projects:(body.projects||[]).map(id=>({project_id:id,stage_id:projects.find(p=>p.id===id)?.stages[0].id})),parent_id:id==='createSubtask'?taskId:body.parent_id,comments:0,subtasks:[],files:{},cfields:body.cfields||{}};taskList.push(nt);if(id==='createSubtask'&&t)t.subtasks.push(nt.id);return response({task:nt},201);}
+ case 'createTask':case 'createSubtask':{while(taskList.some(task=>task.id===nextTask))nextTask++;const nt={id:nextTask++,title:body.title,body_markdown:body.body||'',state:'open',resp_id:body.resp_id||null,created_by:me.user.id,complete_at:body.complete_at||null,coworkers:body.coworkers||[],projects:(body.projects||[]).map(id=>({project_id:id,stage_id:projects.find(p=>p.id===id)?.stages[0].id})),parent_id:id==='createSubtask'?taskId:body.parent_id,comments:0,subtasks:[],files:{},cfields:body.cfields||{}};taskList.push(nt);if(id==='createSubtask'&&t)t.subtasks.push(nt.id);return response({task:nt},201);}
  case 'updateTask':{const before=t.state;Object.assign(t,body);if(body.body!==undefined)t.body_markdown=body.body;if(body.state&&body.state!==before){t.closed_at=body.state==='done'?new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,19).replace('T',' '):null;if(body.state==='done')pauseFixtureTask(t);}return response({task:t,changed:Object.keys(body)});}
  case 'deleteTask':taskList=taskList.filter(t=>t.id!==taskId);return response({task_id:taskId,deleted:true});
  case 'getActiveTimer':
