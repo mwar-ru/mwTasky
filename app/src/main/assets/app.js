@@ -879,7 +879,8 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
     closeImageScreen();
     persistCurrentUi();
     if(root)history=[];
-    else if(!same&&!replaceHistory)history.push({route:{...route},key:currentView?.key,scroll:pageScroller()?.scrollTop||0,context:filterContext()});
+    else if(!same&&!replaceHistory)history.push({route:{...route},key:currentView?.key,feedEvents:route.name==='notifications'&&next.fromFeed?
+        [...currentView.node.querySelectorAll('.notification-card')].map(node=>node.feedEntry).filter(Boolean):undefined,scroll:pageScroller()?.scrollTop||0,context:filterContext()});
     leaveView();
     applyViewState?.();
     route=next;
@@ -1003,7 +1004,38 @@ function nav(){
         div('sidebar-bottom',div('sidebar-timer-slot'),b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Рабочие пространства',title:me.user.name+' · '+me.account.name})));
 }
 function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
+function feedCompanion(){
+    const recent=route.name==='notifications';
+    const list=div('desktop-companion-list');
+    const panel=h('aside',{class:'desktop-companion feed-companion','aria-label':recent?'Недавние задачи':'Лента'},
+        div('desktop-companion-head',H(recent?'Недавние задачи':'Лента'),recent?null:b('К ленте',back,'quiet')),list);
+    const open=(id,replace)=>go('task',{id,fromFeed:true},replace);
+    if(recent){
+        const ids=[...preferences.recentTaskIds],epoch=session;
+        const show=tasks=>replace(list,...(tasks.length?tasks.map(task=>b([h('strong',{text:task.title}),status(task.state)],
+            ()=>open(task.id,false),'desktop-task-link')):[empty('Недавних задач нет.')]));
+        const cached=ids.map(id=>timerTasks.get(String(id))).filter(Boolean);
+        show(cached);
+        if(cached.length<ids.length){
+            const load=()=>loadRecentTasks(ids,()=>epoch===session&&panel.isConnected)
+                .then(tasks=>{if(epoch===session&&panel.isConnected)show(tasks);})
+                .catch(error=>{if(panel.isConnected)replace(list,p(errText(error),'error'),b('Повторить',load,'quiet'));});
+            // Only hydrate a visible rail, including after rotating the device.
+            const observer=new IntersectionObserver(entries=>{
+                if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();void load();}
+            });
+            observer.observe(panel);
+        }
+    }else{
+        const events=history.at(-1)?.feedEvents||[];
+        for(const e of events)add(list,b([h('strong',{text:e.title}),p(e.summary,'feed-rail-summary'),p(e.date,'muted')],
+            ()=>e.id?open(e.id,true):modal('Уведомление',p(e.summary||e.title)),
+            'desktop-task-link'+(e.id&&Number(e.id)===Number(route.id)?' active':'')));
+    }
+    return panel;
+}
 function desktopCompanion(){
+    if(can('tasks:read')&&(route.name==='notifications'||(route.name==='task'&&route.fromFeed&&history.at(-1)?.feedEvents)))return feedCompanion();
     if(!desktop||route.name!=='task'||!can('tasks:read'))return null;
     const previous=desktopPreviousList(),ids=previous?[...previous.snapshot.node.querySelectorAll('[data-task-row-id]')].map(n=>Number(n.dataset.taskRowId)):preferences.recentTaskIds;
     const selected=[...new Set(ids)].filter(id=>timerTasks.has(String(id))).slice(0,300);
@@ -1019,7 +1051,7 @@ function desktopCompanion(){
     if(!selected.length)add(list,empty('Откройте список задач, чтобы переключаться между ними здесь.'));
     return panel;
 }
-function refreshDesktopCompanion(){if(!desktop||route.name!=='task')return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;if(old)old.replaceWith(next);else app.append(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
+function refreshDesktopCompanion(){if(!desktop||route.name!=='task'||app.querySelector('.feed-companion'))return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;if(old)old.replaceWith(next);else app.append(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
 function renderShell(main){
     aiClose();
     const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;
@@ -1268,10 +1300,14 @@ if(desktop){
         g.carryX+=g.horizontal?velocity(g.x-g.anchorX)*seconds:0;
         const x=Math.trunc(g.carryX),y=Math.trunc(g.carry);
         g.carryX-=x;g.carry-=y;
-        if(x)g.target.scrollLeft+=x;
-        if(y&&g.vertical)g.vertical.scrollTop+=y;
-        if(x||y)schedulePageLoad();
-        g.marker.dataset.direction=dy>0?'down':dy<0?'up':'neutral';
+        if(g.target===g.vertical){
+            if(x||y)g.target.scrollBy({left:x,top:y,behavior:'instant'});
+        }else{
+            if(x)g.target.scrollBy({left:x,behavior:'instant'});
+            if(y&&g.vertical)g.vertical.scrollBy({top:y,behavior:'instant'});
+        }
+        const direction=dy>0?'down':dy<0?'up':'neutral';
+        if(g.marker.dataset.direction!==direction)g.marker.dataset.direction=direction;
         raf=requestAnimationFrame(frame);
     }
     document.addEventListener('mousedown',e=>{if(scrollGesture){stop();if(e.button===1){e.preventDefault();e.stopPropagation();suppressAux=Date.now()+400;return;}}if(e.button!==1||profileBusy||e.target.closest?.('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only],a,.image-viewer,.desktop-menubar,.desktop-menu-popup'))return;const board=e.target.closest('.kanban-board');const horizontal=board&&board.scrollWidth>board.clientWidth+1;const vertical=nearest(e.target),target=horizontal?board:vertical;if(!target)return;e.preventDefault();e.stopPropagation();suppressAux=Date.now()+400;const marker=div('mouse-autoscroll-marker',ico('up'),ico('down'));if(horizontal){
@@ -3500,6 +3536,21 @@ function quickAccess(create){
 function newTaskAction(projectId){
     return can('tasks:write')?b([ico('plus'),'Новая задача'],()=>taskForm(null,null,projectId),'primary header-create'):null;
 }
+async function loadRecentTasks(ids, alive) {
+    const available = new Map(), cursors = new Set(), requested = new Set(ids);
+    let query = {'id[]':ids, 'state[]':['open','done','review','deferred'], limit:ids.length};
+    let pages = 0;
+    while (query && available.size < ids.length) {
+        const result = await call('listTasks', {query}, true);
+        if (!alive()) return [];
+        for (const task of result.tasks || []) if (requested.has(Number(task.id))) available.set(Number(task.id), task);
+        if (!result.next_cursor) break;
+        if (cursors.has(result.next_cursor) || ++pages >= 12) throw Error('Не удалось дочитать недавние задачи: сервер повторяет страницы.');
+        cursors.add(result.next_cursor);
+        query = {...query, cursor:result.next_cursor};
+    }
+    return ids.map(id => available.get(id)).filter(Boolean);
+}
 async function recentTasks() {
     const epoch = session, ids = [...preferences.recentTaskIds];
     const content = div('stack', ids.length ? busyBox() : empty('Откройте задачу — она появится здесь.'));
@@ -3507,19 +3558,8 @@ async function recentTasks() {
     const dialog = activeModal;
     if (!ids.length) return;
     try {
-        const available = new Map(), cursors = new Set(), requested = new Set(ids);
-        let query = {'id[]':ids, 'state[]':['open','done','review','deferred'], limit:ids.length};
-        let pages = 0;
-        while (query && available.size < ids.length) {
-            const result = await call('listTasks', {query}, true);
-            if (epoch !== session || activeModal !== dialog) return;
-            for (const task of result.tasks || []) if (requested.has(Number(task.id))) available.set(Number(task.id), task);
-            if (!result.next_cursor) break;
-            if (cursors.has(result.next_cursor) || ++pages >= 12) throw Error('Не удалось дочитать недавние задачи: сервер повторяет страницы.');
-            cursors.add(result.next_cursor);
-            query = {...query, cursor:result.next_cursor};
-        }
-        const tasks = ids.map(id => available.get(id)).filter(Boolean);
+        const tasks = await loadRecentTasks(ids, () => epoch === session && activeModal === dialog);
+        if (epoch !== session || activeModal !== dialog) return;
         replace(content, tasks.length ? tasks.map(task => b([
             status(task.state), div('grow', h('strong', {text:task.title}), h('div', {class:'muted'}, userBadge(task.resp_id))), ico('chevron')
         ], () => go('task', {id:task.id}), 'recent-task')) : empty('Эти задачи сейчас недоступны.'));
@@ -4784,7 +4824,14 @@ async function boardScreen(host, alive, currentRoute) {
     }
     if(!visible.length){add(host,empty(columns.length?'Выберите этапы в фильтре':'У проекта нет этапов'));return;}
     const board=div('kanban-board');add(host,div('kanban-viewport',board));
-    board.addEventListener('scroll',schedulePageLoad,{passive:true});
+    let paginationTimer=0;
+    board.addEventListener('scroll',()=>{
+        if(paginationTimer)return;
+        paginationTimer=setTimeout(()=>{
+            paginationTimer=0;
+            if(alive())schedulePageLoad();
+        },100);
+    },{passive:true});
     for(const stage of visible){
         const column=h('section',{class:'kanban-column','data-stage-id':stage.id},h('h2',{},stageLabel(stage),can('tasks:write')?b(ico('plus'),()=>taskForm(null,null,project.id,stage),'quiet stage-create',{'aria-label':'Новая задача в этапе «'+stage.name+'»'}):null));
         const tint=taskyColor(stage.color);
@@ -4850,13 +4897,15 @@ function notificationsScreen(host,alive){
             void resolveNotificationComment(e,text).then(full=>{
                 if(!alive())return;
                 if(full!==null){resolved=true;text=full;replace(detail,markdown(full,true,context()));replace(fullState);V.refresh();}
-                else{resolved=true;replace(fullState,p('Полный комментарий не найден. Показан текст уведомления.','muted'),can('tasks:read')?b('Открыть комментарии',()=>go('task',{id:e.task_id,panel:'comments'}),'quiet'):null);}
+                else{resolved=true;replace(fullState,p('Полный комментарий не найден. Показан текст уведомления.','muted'),can('tasks:read')?b('Открыть комментарии',()=>go('task',{id:e.task_id,fromFeed:true,panel:'comments'}),'quiet'):null);}
             }).catch(error=>{if(alive())replace(fullState,p('Не удалось загрузить полный комментарий: '+errText(error),'muted'),b('Повторить',loadFull,'quiet'));}).finally(()=>{loading=false;});
         }
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
-        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id});else modal('Уведомление',stack(p(e.title||eventLabel(e.type)),text?markdown(text,true):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
+        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,fromFeed:true});else modal('Уведомление',stack(p(e.title||eventLabel(e.type)),text?markdown(text,true):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
+        node.feedEntry={id:e.task_id,title:node.querySelector('strong').textContent,
+            summary:[e.task_id?notificationTaskText(e.task_id):'',text].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
     },{empty:'Уведомлений нет'});
