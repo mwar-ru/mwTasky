@@ -885,7 +885,7 @@ function back() {
 }
 window.taskyBack=back;
 document.addEventListener('keydown',event=>{
-    if(!event.defaultPrevented&&event.key==='Escape'&&me&&(activeImageScreen||desktop||aiPanel||route.name==='aiSettings')){
+    if(!event.defaultPrevented&&event.key==='Escape'&&me&&(activeModal||activeImageScreen||desktop||aiPanel||route.name==='aiSettings')){
         event.preventDefault();if(!event.repeat)back();
     }
 });

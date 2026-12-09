@@ -260,10 +260,17 @@ const deadline=Date.now()+60000;
  assert.equal(await js('document.querySelector(".sidebar-project").textContent'), 'CI favorite project');
  await js('document.querySelector(".sidebar-toggle").click()');
  assert.equal(await js('document.querySelector("#app").classList.contains("side-compact")'),false);
- await js('document.querySelector(".task-history-toggle input").click()');
+ async function toggleTaskHistory(){
+    await js('document.querySelector(".task-topbar > .task-more-control").click()');
+    await wait(`!!document.querySelector('.task-actions-menu input[aria-label="События"]')`);
+    await js(`document.querySelector('.task-actions-menu input[aria-label="События"]').click()`);
+    await js(`document.querySelector('.task-actions-menu button[aria-label="Закрыть"]').click()`);
+    await wait('!document.querySelector(".overlay")');
+ }
+ await toggleTaskHistory();
  await wait('!!document.querySelector(".comment-list .task-history-event[data-list-key]")');
  assert.equal(await js('document.querySelector(".comment-list").textContent.includes("Latest CI comment")'),true);
- await js('document.querySelector(".task-history-toggle input").click()');
+ await toggleTaskHistory();
  await wait('!document.querySelector(".comment-list .task-history-event[data-list-key]")');
  await js(`(()=>{const title=document.querySelector('.task-inline-title');title.textContent='Desktop Ctrl+S fixture';title.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  assert.equal(task.title,'Desktop fixture task');
