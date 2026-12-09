@@ -192,13 +192,14 @@ with sync_playwright() as pw:
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title(page, 'Подготовить договор для клиента').click()
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
-    page.get_by_label('Написать комментарий', exact=True).click()
+    page.get_by_label('Комментарий', exact=True).click()
     draft = 'Черновик первого рабочего пространства — сохранить после перезапуска.'
     page.get_by_label('Комментарий', exact=True).fill(draft)
-    btn(page, 'Свернуть').click()
+    page.locator('.task-topbar .task-number').click()
+    expect(page.locator('.comment-composer.expanded')).to_have_count(0)
     flush(page)
     assert page.evaluate("window.__taskyFixture.preferences().drafts['5513'].text") == draft
-    page.get_by_label('Написать комментарий', exact=True).click()
+    page.get_by_label('Комментарий', exact=True).click()
     expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
     page.evaluate('window.__taskyFixture.failNextCommentWrite()')
     btn(page, 'Отправить').click()
@@ -207,7 +208,8 @@ with sync_playwright() as pw:
     flush(page)
     assert page.evaluate("window.__taskyFixture.preferences().drafts['5513'].text") == draft
     snapshot(page, 'comment-draft-after-error')
-    btn(page, 'Свернуть').click()
+    page.locator('.task-topbar .task-number').click()
+    expect(page.locator('.comment-composer.expanded')).to_have_count(0)
 
     # Keep a distinct remembered task filter for the first connection.
     nav(page, 'Задачи')
@@ -284,7 +286,7 @@ with sync_playwright() as pw:
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title(page, 'Подготовить договор для клиента').click()
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
-    page.get_by_label('Написать комментарий', exact=True).click()
+    page.get_by_label('Комментарий', exact=True).click()
     expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
     btn(page, 'Отправить').click()
     page.locator('.comment-composer.expanded').wait_for(state='detached')

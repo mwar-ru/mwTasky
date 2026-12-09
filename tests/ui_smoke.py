@@ -491,8 +491,14 @@ with sync_playwright() as pw:
     assert page.evaluate('window.taskyBack()') is True
     expect(image_screen).to_have_count(0)
     snapshot('comments')
-    page.get_by_label('Написать комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
+    send = page.locator('.comment-composer').get_by_role('button', name='Отправить', exact=True)
+    expect(editor).to_be_visible()
+    expect(send.locator('svg')).to_be_visible()
+    assert send.bounding_box()['x'] >= editor.bounding_box()['x'] + editor.bounding_box()['width']
+    expect(button('Жирный')).to_be_hidden()
+    editor.click()
+    expect(button('Жирный')).to_be_visible()
     sample_url = 'https://123.12312.любойтекстпохожийнассылку'
     editor.fill(sample_url)
     editor.press('End')
@@ -505,9 +511,15 @@ with sync_playwright() as pw:
     editor.press('Backspace')
     editor.press('Space')
     expect(editor.get_by_role('link', name=sample_url, exact=True)).to_be_visible()
+    editor.fill('Курсив')
+    editor.select_text()
+    editor.press('Control+i')
+    expect(editor.locator('em,i')).to_have_text('Курсив')
+    editor.press('Control+z')
+    expect(editor.locator('em,i')).to_have_count(0)
     editor.fill('Проверено')
     editor.select_text()
-    button('Жирный').click()
+    editor.press('Control+b')
     expect(editor.locator('strong,b')).to_have_text('Проверено')
     expect(editor.locator('..').locator('textarea.markdown-storage')).to_have_value('**Проверено**')
     expect(editor.locator('..').locator('textarea.markdown-storage')).not_to_be_visible()
@@ -515,17 +527,22 @@ with sync_playwright() as pw:
     button('Выбрать файлы').click()
     page.get_by_text('тест.pdf', exact=True).wait_for()
     page.get_by_text('данные.txt', exact=True).wait_for()
-    assert page.locator('.comment-composer-actions').get_by_role('button',name='Отправить',exact=True).evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
+    assert send.evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
     button('Отправить').click()
     expect(page.locator('.content .markdown strong').filter(has_text='Проверено')).to_be_visible()
     expect(page.locator('.comment-list > [data-list-key]').last).to_contain_text('Проверено')
     request = last_req('addComment')
     assert request['body']['type'] == 'multipart/form-data'
     assert [field['name'] for field in request['body']['fields']].count('files[]') == 2
-    button('История').click()
+    history_toggle = page.get_by_role('checkbox', name='События', exact=True)
+    expect(history_toggle).not_to_be_checked()
+    history_toggle.check()
     page.get_by_text('Ответственный изменён', exact=True).wait_for()
     expect(page.get_by_text('Поля удалены',exact=True)).to_be_visible()
     expect(page.get_by_text('Таймер приостановлен',exact=True)).to_be_visible()
+    expect(page.locator('.comment-list').get_by_text('Проверено', exact=True)).to_be_visible()
+    history_toggle.uncheck()
+    expect(page.locator('.comment-list > .task-history-event[data-list-key]')).to_have_count(0)
     avatar_loaded(page.locator('.content'), 17)
     button('Карточка').click()
     button('+ Файл').click()
@@ -541,7 +558,7 @@ with sync_playwright() as pw:
     # Paste a screenshot and drop a document into the comment editor; text paste
     # stays text, queued files are not sent until submission, removal works.
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
-    page.get_by_label('Написать комментарий', exact=True).click()
+    page.get_by_label('Комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('Текст перед первой картинкойТекст между картинками')
     editor.evaluate("el=>{el.focus();const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);const n=w.nextNode(),r=document.createRange();r.setStart(n,'Текст перед первой картинкой'.length);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r)}")
@@ -586,7 +603,7 @@ with sync_playwright() as pw:
     expect(button('Скачать capture.png')).to_have_count(0)
 
     # Even when the separate upload endpoint omits the CDN URL, native PNG upload works.
-    page.get_by_label('Написать комментарий', exact=True).click()
+    page.get_by_label('Комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('НачалоКонец')
     editor.evaluate("el=>{el.focus();const n=document.createTreeWalker(el,NodeFilter.SHOW_TEXT).nextNode(),r=document.createRange();r.setStart(n,6);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'protected.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
@@ -600,7 +617,7 @@ with sync_playwright() as pw:
     expect(button('Просмотр protected.png')).to_have_count(1)
     # Non-native image formats still use the separate endpoint. A protected link is
     # allowed without blocking submission; the registered file remains accessible.
-    page.get_by_label('Написать комментарий', exact=True).click()
+    page.get_by_label('Комментарий', exact=True).click()
     editor=page.get_by_label('Комментарий',exact=True)
     editor.fill('Другой формат')
     editor.evaluate("el=>{el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'fallback.webp',{type:'image/webp'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
@@ -612,7 +629,7 @@ with sync_playwright() as pw:
     expect(button('Просмотр fallback.webp')).to_have_count(1)
     page.evaluate('window.__taskyFixture.omitImageUrl(false)')
     # Native tail upload uses the server's Markdown instead of constructing a protected link.
-    page.get_by_label('Написать комментарий', exact=True).click()
+    page.get_by_label('Комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('Картинка в конце')
     editor.evaluate("el=>{el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'tail.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
@@ -623,7 +640,7 @@ with sync_playwright() as pw:
     expect(button('Просмотр tail.png')).to_have_count(1)
 
     # The paperclip must preserve a PNG as a downloadable document, not a second preview.
-    page.get_by_label('Написать комментарий', exact=True).click()
+    page.get_by_label('Комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('Документ через выбор файла')
     page.evaluate("window.__taskyFixture.nextPick([{name:'paperclip.png',mime:'image/png'}])")

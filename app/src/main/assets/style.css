@@ -512,12 +512,18 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 .comment-draft-state { padding: 8px 10px; border-left: 2px solid var(--line); border-radius: 4px; background: var(--surface2); color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
 .comment-draft-state:empty { display: none; }
 .comment-draft-state.is-error, .comment-draft-state[data-status="error"] { border-left-color: var(--red); color: var(--red); }
-.page-scroll:has(.task-comments) {overflow-anchor:none}
+.page-scroll:has(.task-workspace[data-panel=comments]) {overflow-anchor:none}
 .comment-composer {position:sticky;bottom:0;z-index:5;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px;display:grid;gap:6px}
-.comment-composer > input {width:100%;margin:0;cursor:text}
-.comment-composer-fields {max-height:min(48dvh,460px);min-height:0;overflow:auto;overscroll-behavior:contain}
-.comment-composer-actions {justify-content:flex-end}
-.comment-composer-actions .full {width:auto}
+.comment-composer-fields {max-height:min(54dvh,500px);min-height:0;overflow:auto;overscroll-behavior:contain}
+.comment-composer .field > .label {display:none}
+.comment-composer .comment-editor {display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:6px;align-items:end}
+.comment-editor > :is(.format-toolbar,.format-insert) {grid-column:1/-1}
+.comment-editor .markdown.rich-editor {min-height:40px;max-height:70px;overflow:auto;padding:7px 10px}
+.comment-editor .rich-editor[data-empty=true]::before {content:attr(data-placeholder);color:var(--muted);pointer-events:none}
+.comment-composer.expanded .comment-editor .rich-editor {min-height:72px;max-height:25dvh}
+.comment-composer:not(.expanded) :is(.format-toolbar,.format-insert),
+.comment-composer:not(.expanded) .comment-composer-fields > :not(.field,.error) {display:none}
+.comment-send {align-self:stretch;width:40px;min-height:40px;display:grid;place-items:center;padding:0}
 
 /* No title truncation: only the toolbar chips scroll horizontally. */
 @media (max-width: 359px) {
@@ -1010,7 +1016,6 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 #app button[data-timer-control]:hover:not(:disabled) { background:var(--primary-fill,var(--accent2)); filter:brightness(.94); }
 #app button[data-timer-control]:disabled { opacity:.55; }
 .content.task-detail { gap:8px; container-type:inline-size; }
-.content.task-detail .task-header { position:sticky; top:0; z-index:8; gap:5px; padding:6px 8px; border:1px solid var(--element-line,var(--line)); border-radius:8px; background:var(--surface); }
 .task-control-row,.task-status-group,.task-main-actions,.task-extra-actions { display:flex; align-items:center; gap:4px; min-width:0; }
 .task-control-row { flex-wrap:wrap; justify-content:space-between; }
 .task-status-group { flex:0 1 auto; }
@@ -1026,7 +1031,6 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 .task-control-row .task-inline-timer > .icon-svg { display:none; }
 .task-control-row .task-inline-timer .timer-digits { font-size:14px; color:var(--text); white-space:nowrap; }
 .task-control-row .task-inline-timer > button { width:34px; min-width:34px; height:34px; min-height:34px; margin:0; }
-.content.task-detail .task-header h2 { font-size:18px; line-height:1.28; }
 .task-title-row { align-items:center; gap:5px; }
 .task-parent-link { min-height:28px; padding:2px 4px; align-self:flex-start; }
 .content.task-detail .segmented { flex-wrap:wrap; gap:2px; padding:0; }
@@ -1261,3 +1265,68 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 }
 #app.page-shell .page-scroll > .content {padding-bottom:20px}
 #app.page-shell.has-timer-dock .page-scroll > .content {padding-bottom:calc(var(--timer-dock-height) + 22px)}
+
+/* Task controls stay in the application header while either pane scrolls. */
+#app.page-shell > .task-topbar {
+  height:auto;
+  min-height:calc(58px + env(safe-area-inset-top));
+}
+.task-topbar .topbar-main {gap:6px}
+.task-topbar .task-header {display:grid;gap:2px;min-width:0}
+.task-topbar .task-title-row {flex-wrap:nowrap}
+.task-topbar .task-name {font-size:16px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-topbar .task-inline-title:focus {text-overflow:clip}
+.task-topbar .task-control-row {justify-content:flex-start;column-gap:5px}
+.task-topbar :is(.task-main-actions,.task-extra-actions) {margin:0}
+.task-topbar .task-extra-actions {margin-inline-start:auto}
+.task-topbar .task-control-row button,.task-topbar .task-inline-timer > button,
+.task-topbar .task-parent-link {min-height:27px;height:27px}
+.task-topbar :is(.task-state-control,.task-edit-control,.task-inline-timer > button,.task-parent-link) {min-width:27px;width:27px}
+.task-topbar .task-inline-timer .timer-digits {font-size:12px}
+.task-history-toggle {display:inline-flex;align-items:center;gap:3px;white-space:nowrap;font-size:11px;cursor:pointer}
+.task-history-toggle input {width:15px;height:15px;margin:0;accent-color:var(--accent)}
+.task-topbar .description-actions {grid-column:1/-1;padding-top:2px}
+.task-topbar .description-actions button {min-height:29px}
+@media (min-width:1250px) {
+  .task-topbar .task-header {grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+}
+@media (max-width:479px) {
+  .task-topbar .topbar-main > :is(.icon-btn,.brand-mark) {position:absolute;top:calc(4px + env(safe-area-inset-top));left:8px;width:28px;height:26px;min-height:26px}
+  .task-topbar .task-title-row {padding-inline-start:31px}
+  .task-topbar .task-control-row {column-gap:3px}
+  .task-topbar .task-status-group,.task-topbar .task-main-actions,.task-topbar .task-extra-actions {gap:2px}
+  .task-topbar .task-control-row button {padding-inline:2px}
+  .task-topbar .task-number,.task-history-toggle {font-size:10px}
+  .task-topbar .task-inline-timer .timer-digits {font-size:11px}
+}
+
+.page-scroll:has(> .task-detail) {container:task-page / inline-size}
+.task-workspace,.task-details-pane,.task-thread-pane,.task-thread-scroll {min-width:0;min-height:0}
+.task-details-pane {container-type:inline-size}
+.task-workspace[data-panel=details] > .task-thread-pane,
+.task-workspace[data-panel=comments] > .task-details-pane {display:none}
+.task-thread-scroll > .comment-list {gap:6px}
+.task-thread-scroll .task-history-event {padding-block:5px}
+.task-history-event details > summary {min-height:24px;padding:3px 0;font-size:12px}
+.task-history-event pre {margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+@container task-page (min-width:545px) {
+  #app.page-shell .page-scroll > .task-detail:has(.task-workspace) {height:100%;padding-block:8px}
+  #app.page-shell.has-timer-dock .page-scroll > .task-detail:has(.task-workspace) {padding-bottom:calc(var(--timer-dock-height) + 10px)}
+  .task-detail .task-panel-switch {display:none}
+  .task-workspace {display:grid;grid-template-columns:minmax(0,1.58fr) minmax(0,1fr);gap:10px;flex:1}
+  .task-workspace[data-panel] > .task-details-pane {display:block;overflow:auto;overscroll-behavior:contain}
+  .task-workspace[data-panel] > .task-thread-pane {display:flex;flex-direction:column;border-inline-start:1px solid var(--line);padding-inline-start:9px}
+  .task-thread-scroll {overflow:auto;overscroll-behavior:contain;overflow-anchor:none;flex:1}
+  .task-details-pane,.task-thread-scroll {scrollbar-width:thin;scrollbar-gutter:stable}
+  .task-thread-pane > .comment-composer {position:relative;flex:none}
+}
+@container (min-width:470px) {
+  .task-details-pane .task-detail-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+.sidebar-projects {border-top:1px solid var(--line);margin-top:5px;padding-top:5px}
+#app.side-layout .sidebar-project {width:100%;min-width:0}
+.sidebar-project > span:last-child {min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-toggle {width:31px;height:32px;min-height:32px}
+#app.side-compact .desktop-brand:has(.sidebar-toggle:not([hidden])) > .brand-mark {display:none}
+#app:not(.side-layout) .sidebar-projects {display:none}

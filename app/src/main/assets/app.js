@@ -891,12 +891,57 @@ document.addEventListener('keydown',event=>{
 });
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
 function sideLayout(){return desktop?innerWidth>600:innerWidth>=650&&innerWidth>innerHeight;}
-function compactSidebar(){return sideLayout()&&innerWidth<=900;}
+let sidebarCollapsed=false,showTaskHistory=false;
+try{
+    sidebarCollapsed=localStorage.getItem('sidebar-collapsed')==='true';
+    showTaskHistory=localStorage.getItem('task-history-visible')==='true';
+}catch{}
+function compactSidebar(){return sideLayout()&&(innerWidth<=900||sidebarCollapsed);}
+function paintSidebarToggle(){
+    const toggle=app.querySelector('.sidebar-toggle');
+    if(!toggle)return;
+    const label=sidebarCollapsed?'Развернуть боковую панель':'Свернуть боковую панель';
+    toggle.hidden=innerWidth<=900;
+    toggle.setAttribute('aria-label',label);
+    toggle.setAttribute('aria-expanded',String(!sidebarCollapsed));
+    toggle.title=label;
+    replace(toggle,ico(sidebarCollapsed?'chevron':'back'));
+}
+const sidebarProjectQuery={favorite:1,limit:30};
+async function paintSidebarProjects(box){
+    const epoch=session;
+    try{
+        const favorites=new Map();
+        let query=sidebarProjectQuery;
+        const seen=new Set();
+        while(query){
+            const key=JSON.stringify(query);
+            if(seen.has(key))break;
+            seen.add(key);
+            const result=await call('listProjects',{query});
+            if(epoch!==session||!box.isConnected)return;
+            for(const project of result.projects||[])if(project?.id)favorites.set(String(project.id),project);
+            query=A.nextPage('listProjects',result,query,result.projects?.length||0);
+        }
+        replace(box,[...favorites.values()].map(project=>b(
+            [projectIcon(project,true),h('span',{text:project.name})],
+            ()=>go('board',{id:project.id}),'nav-btn sidebar-project',
+            {'aria-current':route.name==='board'&&String(route.id)===String(project.id)?'page':undefined,'aria-label':'Проект: '+project.name,title:project.name}
+        )));
+        box.hidden=!favorites.size;
+    }catch{}
+}
 function syncLayout(){
     const side=sideLayout(),compact=compactSidebar();
     const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
 
+    paintSidebarToggle();
+    const favorites=app.querySelector('.sidebar-projects');
+    if(side&&favorites&&!favorites.dataset.requested){
+        favorites.dataset.requested='true';
+        void paintSidebarProjects(favorites);
+    }
     if(changed&&me)refreshTimerDock();
     schedulePageLoad();
 }
@@ -906,8 +951,13 @@ function nav(){
     items.push(['more','Настройки',null,'gear']);
     const active=desktop&&['reports','people','timer'].includes(route.name)?route.name:rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},
-        div('desktop-brand',div('brand-mark',ico('tasks')),div('grow',h('strong',{text:'mwTasky'}))),
-        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(['reports','people','timer'].includes(k)?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t}))),
+        div('desktop-brand',b(ico('back'),()=>{
+            sidebarCollapsed=!sidebarCollapsed;
+            try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
+            syncLayout();
+        },'icon-btn sidebar-toggle'),div('brand-mark',ico('tasks')),div('grow',h('strong',{text:'mwTasky'}))),
+        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(['reports','people','timer'].includes(k)?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),
+            can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null),
         div('sidebar-bottom',div('sidebar-timer-slot'),b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Подключения',title:me.user.name+' · '+me.account.name})));
 }
 function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
@@ -937,7 +987,7 @@ function renderShell(main){
     const scroll=div('page-scroll',main);
     scroll.addEventListener('scroll',schedulePageLoad,{passive:true});
     replace(app,header(),scroll,nav(),companion);
-    mountPageAction(main);syncLayout();syncFilterHeader(main);schedulePageLoad();
+    mountPageAction(main);mountTaskHeader(main);syncLayout();syncFilterHeader(main);schedulePageLoad();
     if(companion)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;
 }
 
@@ -1042,11 +1092,16 @@ function mountFilters(host,...controls){
     actions.after(panel);if(host.isConnected)syncFilterHeader(host);return panel;
 }
 function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
+function mountTaskHeader(main){
+    const slot=app.querySelector('.task-header-slot');
+    if(slot&&main.isConnected&&main._taskHeader)replace(slot,main._taskHeader);
+}
 function header(){
     const hasFilters=filterRoutes.has(route.name),open=filtersOpen();
     const toggle=b(ico(open?'up':'down'),event=>{event.stopPropagation();setFilters(!filtersOpen());},'filter-toggle',{'aria-label':open?'Свернуть фильтры':'Развернуть фильтры','aria-expanded':String(open),'aria-controls':'page-filters'});
     toggle.hidden=!hasFilters;
-    const head=div(hasFilters?'topbar has-filters':'topbar',div(history.length?'topbar-main has-back':'topbar-main',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark',ico('tasks')),div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'}),hasFilters?h('p',{class:'current-filter',text:currentFilterSummary(),title:currentFilterSummary()}):null),toggle));
+    const task=route.name==='task';
+    const head=div(task?'topbar task-topbar':hasFilters?'topbar has-filters':'topbar',div(history.length?'topbar-main has-back':'topbar-main',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark',ico('tasks')),task?div('grow task-header-slot'):div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'}),hasFilters?h('p',{class:'current-filter',text:currentFilterSummary(),title:currentFilterSummary()}):null),toggle));
     // The entire header is the touch/mouse disclosure area. Keep the native
     // button for keyboard and assistive technology; independent actions such
     // as Back or Save must never also toggle the filters. Use the event path
@@ -1177,6 +1232,9 @@ function draw(options = {}) {
     const key = options.key || viewKey();
     const previous=currentView, smooth=!!(options.smooth&&previous?.node?.isConnected&&previous.route.name===route.name);
     const previousScroll=smooth?(pageScroller()?.scrollTop||0):0;
+    const taskScrolls=smooth?[...previous.node.querySelectorAll('.task-details-pane,.task-thread-scroll')].map(node=>({
+        top:node.scrollTop,end:node.scrollHeight-node.clientHeight-node.scrollTop<=4
+    })):[];
     if (!options.restore && currentView) invalidateView(currentView);
     let view = options.restore ? viewSnapshots.get(key) : null;
     if (view && (!view.valid || view.session !== session)) { invalidateView(view); view = null; }
@@ -1210,6 +1268,10 @@ function draw(options = {}) {
         const motionKey=n=>(n.parentElement?.dataset.listScope||'')+'|'+n.dataset.listKey;
         const before=new Map([...previous.node.querySelectorAll('[data-list-key]')].map(n=>[motionKey(n),{rect:n.getBoundingClientRect(),fingerprint:n._listFingerprint,node:n,scope:n.parentElement?.dataset.listScope}]));
         renderShell(main);refreshTimerUi();V.refresh();pageScroller()?.scrollTo(0,previousScroll);
+        for(const [index,pane] of [...main.querySelectorAll('.task-details-pane,.task-thread-scroll')].entries()){
+            const old=taskScrolls[index];
+            if(old)pane.scrollTop=index===1&&old.end?pane.scrollHeight:old.top;
+        }
         const viewport=pageScroller().getBoundingClientRect();
         const rows=[...main.querySelectorAll('[data-list-key]')];
         if(rows.length&&before.size){
@@ -1823,12 +1885,13 @@ function markdownEditor(el,contextTask=null){
     // Keep the original exact source while no semantic change has occurred.
     let source=el.value,baseline='',writing=false,remembered=null;
     const root=div('markdown-editor'),insertPanel=div('format-insert hidden');
+    const paintEmpty=()=>{visual.dataset.empty=String(!visual.textContent&&!visual.querySelector('[data-md-atom],img,input'));};
     function render(){
         source=el.value;const parsed=markdown(source,'edit',contextTask);
         replace(visual,...parsed.childNodes);if(!visual.childNodes.length)visual.append(h('p',{},h('br')));
-        baseline=richSerialize(visual,false);remembered=null;el.__renderPendingPreview?.(visual);
+        baseline=richSerialize(visual,false);remembered=null;el.__renderPendingPreview?.(visual);paintEmpty();
     }
-    function sync(){if(writing||el.readOnly||busy)return false;
+    function sync(){if(writing||el.readOnly||busy)return false;paintEmpty();
         const semantic=richSerialize(visual,false),value=semantic===baseline?source:richSerialize(visual,true);
         if(el.maxLength>0&&value.length>el.maxLength){toast('Достигнут лимит текста');el.dataset.richTooLong='true';el.dispatchEvent(new Event('richlimit'));return false;}
         const wasLimited=el.dataset.richTooLong==='true';delete el.dataset.richTooLong;if(el.value!==value){writing=true;el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));writing=false;}else if(wasLimited){writing=true;el.dispatchEvent(new Event('input',{bubbles:true}));writing=false;}return true;
@@ -1857,16 +1920,40 @@ function markdownEditor(el,contextTask=null){
     let linking=false;
     function linkAfterSpace(event){
         if(linking||event.inputType!=='insertText'||![' ','\u00a0'].includes(event.data)||event.isComposing)return;
-        const caret=currentRange(),node=caret?.startContainer;
-        if(!caret?.collapsed||node?.nodeType!==Node.TEXT_NODE||node.parentElement.closest('a,code,pre,[data-md-atom]'))return;
-        const match=/(?:^|\s)(https?:\/\/[^\s<>`]+)[ \u00a0]$/i.exec(node.data.slice(0,caret.startOffset));
+        const caret=currentRange();
+        if(!caret?.collapsed)return;
+        const container=caret.startContainer;
+        const element=container.nodeType===Node.TEXT_NODE?container.parentElement:container;
+        const ignored='a,code,pre,[data-md-atom]';
+        if(element.closest(ignored))return;
+        const block=element.closest('p,div,li,td,th,h1,h2,h3,h4,h5,h6')||visual;
+        const before=document.createRange(),nodes=[];
+        before.selectNodeContents(block);before.setEnd(container,caret.startOffset);
+        const walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+        let text='';
+        for(let node=walker.nextNode();node;node=walker.nextNode()){
+            if(before.comparePoint(node,0)>0)break;
+            if(node.nodeType===Node.ELEMENT_NODE){
+                if(node.matches(ignored+',br')){nodes.length=0;text='';}
+            }else if(!node.parentElement.closest(ignored)){
+                nodes.push(node);text+=node===container?node.data.slice(0,caret.startOffset):node.data;
+            }
+        }
+        const match=/(?:^|\s)(https?:\/\/[^\s<>`]+)[ \u00a0]$/i.exec(text);
         if(!match)return;
         const raw=match[1].replace(/[.,!?;:]+$/,'');
         const url=safeWebLink(raw);
         if(!url)return;
-        const range=document.createRange(),start=caret.startOffset-1-match[1].length;
-        range.setStart(node,start);range.setEnd(node,start+raw.length);
-        const selection=window.getSelection(),block=node.parentElement;
+        const range=document.createRange(),start=text.length-1-match[1].length;
+        function position(index){
+            for(const part of nodes){
+                if(index<=part.length)return [part,index];
+                index-=part.length;
+            }
+            return [container,caret.startOffset];
+        }
+        range.setStart(...position(start));range.setEnd(...position(start+raw.length));
+        const selection=window.getSelection();
         const anchors=new Set(block.querySelectorAll('a'));
         const end=caret.cloneRange();
         selection.removeAllRanges();selection.addRange(range);
@@ -1907,6 +1994,19 @@ function markdownEditor(el,contextTask=null){
         replace(insertPanel,picker.node,row(b('Вставить',()=>{let id;try{id=picker.read();}catch(e){toast(errText(e));return;}const u=users.get(String(id));if(!u)return;const raw='[@'+String(u.name||'Сотрудник').replace(/[\[\]\n]/g,' ')+'](user:'+u.id+')';const parsed=markdown(raw,'edit',contextTask);const node=parsed.querySelector('[data-md-atom]');if(node)insertNode(node);hide();},'secondary'),b('Отмена',hide,'quiet')));insertPanel.classList.remove('hidden');}
     function link(){const url=h('input',{type:'url','aria-label':'Адрес ссылки',placeholder:'https://…'}),title=h('input',{type:'text','aria-label':'Текст ссылки',value:remembered?.toString()||''});replace(insertPanel,title,url,row(b('Вставить',()=>{const safe=safeWebLink(url.value);if(!safe){toast('Введите адрес HTTP или HTTPS');return;}insertNode(h('a',{href:safe,'data-md-url':safe,text:title.value||safe}));hide();},'secondary'),b('Отмена',hide,'quiet')));insertPanel.classList.remove('hidden');}
     function checklist(){focus();const r=currentRange();if(!r)return;const txt=r.toString()||'Пункт';const item=h('li',{},h('input',{type:'checkbox',contenteditable:'false','aria-label':'Выполнено'}),' ',txt);const list=h('ul',{},item);const block=(r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement).closest('p,div');if(block&&block!==visual&&visual.contains(block)){if(r.toString())r.deleteContents();block.after(list);}else r.insertNode(list);const next=document.createRange();next.selectNodeContents(item);next.collapse(false);window.getSelection().removeAllRanges();window.getSelection().addRange(next);sync();remember();}
+    const shortcuts={
+        KeyB:()=>command('bold'),KeyI:()=>command('italic'),KeyK:link,
+        'Shift+KeyM':mention,'Shift+KeyX':()=>command('strikeThrough'),
+        'Shift+Digit7':()=>command('insertOrderedList'),'Shift+Digit8':()=>command('insertUnorderedList'),
+        'Shift+Digit9':()=>command('formatBlock','blockquote')
+    };
+    visual.addEventListener('keydown',event=>{
+        if(!(event.ctrlKey||event.metaKey)||event.altKey||event.isComposing||el.readOnly||busy)return;
+        const action=shortcuts[(event.shiftKey?'Shift+':'')+event.code];
+        if(!action)return;
+        event.preventDefault();event.stopPropagation();
+        if(!event.repeat){remember();action();}
+    });
     visual.addEventListener('change',e=>{if(e.target.matches('input[type=checkbox]'))sync();});
     visual.addEventListener('click',e=>{const a=e.target.closest('a');if(a){e.preventDefault();if(e.ctrlKey||e.metaKey)openMarkdownLink(a.dataset.mdUrl||a.href);}});
     const toolbar=div('format-toolbar',tool('B','Жирный',()=>command('bold')),tool('I','Курсив',()=>command('italic')),tool('S','Зачёркнутый',()=>command('strikeThrough')),tool('H1','Заголовок 1',()=>command('formatBlock','h1')),tool('H2','Заголовок 2',()=>command('formatBlock','h2')),tool('•','Список',()=>command('insertUnorderedList')),tool('1.','Нумерованный список',()=>command('insertOrderedList')),tool('☑','Чек-лист',checklist),tool('❯','Цитата',()=>command('formatBlock','blockquote')),tool('</>','Код',inlineCode),tool('{ }','Блок кода',blockCode),tool('—','Разделитель',()=>command('insertHorizontalRule')),tool(ico('link'),'Гиперссылка',link),tool('@','Упомянуть сотрудника',mention),tool('↶','Отменить действие',()=>command('undo')),tool('↷','Повторить действие',()=>command('redo')));
@@ -2133,7 +2233,7 @@ function control(f) {
         return value;
     }};
 }
-function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));const err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(!opts.inline&&result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');const cancel=b(opts.inline?'Свернуть':'Отмена',()=>{if(!busy){if(opts.inline)opts.inline.collapse();else closeModal();}},'quiet');if(opts.inline)opts.inline.mount(content,row(cancel,submit),opts.cleanup);else modal(title,content,opts.cleanup,[cancel,submit]);return {controls,content,submit};}
+function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));const err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(!opts.inline&&result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');if(opts.inline)opts.inline.mount(content,submit,opts.cleanup);else modal(title,content,opts.cleanup,[b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit]);return {controls,content,submit};}
 function picker({multiple=false,photo=false,accumulate=false}={}){
     let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
@@ -2260,7 +2360,8 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
     const old = new Map([...list.children].filter(n=>n.dataset.listKey!==undefined).map(n=>[n.dataset.listKey,n]));
     const motion=motionAllowed()&&list.isConnected;
     const positions=new Map(motion?[...old].map(([key,node])=>[key,node.getBoundingClientRect()]):[]);
-    const scroller=list.closest('.page-scroll'),bounds=scroller?.getBoundingClientRect();
+    const thread=list.closest('.task-thread-scroll');
+    const scroller=thread&&getComputedStyle(thread).overflowY==='auto'?thread:list.closest('.page-scroll'),bounds=scroller?.getBoundingClientRect();
     const scroll=scroller?.scrollTop||0,headerBottom=bounds?.top||0,viewportBottom=bounds?.bottom??window.innerHeight;
     const incoming=new Map(entries.map(entry=>[entry.key,entry]));
     const anchor=preserveScroll&&scroll>0?[...old].find(([key,node])=>key.startsWith('item:')&&incoming.get(key)?.fingerprint===node._listFingerprint&&node.getBoundingClientRect().bottom>headerBottom&&node.getBoundingClientRect().top<viewportBottom):null;
@@ -2282,7 +2383,7 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
     const desired=entries.map(e=>{
         const prev=old.get(e.key);
         if(prev&&prev._listFingerprint===e.fingerprint)return prev;
-        const node=e.node?e.node():renderItem(e.item,e.result);
+        const node=e.node?e.node():(e.render||renderItem)(e.item,e.result);
         node.dataset.listKey=e.key;node._listFingerprint=e.fingerprint;
         (prev?changed:fresh).add(e.key);
         return node;
@@ -2319,16 +2420,16 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
 function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     const owner=allViews().find(view=>view.valid&&view.node.contains(host)), owned=!!owner;
     const firstQuery=()=>opts.queryFactory?opts.queryFactory():{...(args.query||{})};
-    const configs=[{name:'main',query:firstQuery,accept:opts.accept},...(opts.extra?[opts.extra]:[])];
+    const configs=[{name:'main',id,key,query:firstQuery,accept:opts.accept},...(opts.extra?[{id,key,...opts.extra}]:[])];
     let streams=configs.map(config=>({config,pages:[],depth:0,query:config.query(),total:null}));
     let pending=null,autoFailed=false,initializing=true;
     const auto=owned&&!window.__fixtureManualPagination;
     const list=div('list animated-list'+(opts.listClass?' '+opts.listClass:'')),footer=div('page-footer'),summary=div('list-summary');
     list.dataset.listScope=id+':'+key;
     add(host,summary,opts.oldestFirst?footer:list,opts.oldestFirst?list:footer);
-    function pageEntry(result,query){
-        const items=Array.isArray(result[key])?result[key]:[];
-        return {result,items,next:A.nextPage(id,result,query,items.length)};
+    function pageEntry(config,result,query){
+        const items=Array.isArray(result[config.key])?result[config.key]:[];
+        return {result,items,next:A.nextPage(config.id,result,query,items.length)};
     }
     function fingerprint(item){
         const related=[];
@@ -2352,11 +2453,11 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                 for(const [index,item] of page.items.entries()){
                     if(bridging&&recentTransitionBlocks(item,stream.config.name))continue;
                     if(stream.config.accept&&!stream.config.accept(item))continue;
-                    const itemId=item.id==null?null:String(item.id);
+                    const itemId=item.id==null?null:(stream.config.id===id?'':stream.config.id+':')+String(item.id);
                     if(itemId!==null&&seen.has(itemId))continue;
                     if(itemId!==null)seen.add(itemId);
                     section.push({key:itemId===null?stream.config.name+':'+pageIndex+':'+index:'item:'+itemId,
-                        fingerprint:fingerprint(item),item,result:page.result});
+                        fingerprint:fingerprint(item),item,result:page.result,render:stream.config.render});
                 }
             }
             if(bridging){
@@ -2372,17 +2473,17 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         }
         if(opts.oldestFirst)entries.reverse().sort((a,b)=>activityDate(a.item).localeCompare(activityDate(b.item)));
         if(!entries.length)entries.push({key:'empty',fingerprint:'empty:'+String(streams.some(st=>st.query)),node:()=>empty(opts.accept&&streams.some(st=>st.query)?(auto?'Ищем совпадения на следующих страницах…':'На загруженных страницах совпадений нет. Нажмите «Показать ещё».'):opts.empty||'Ничего не найдено')});
-        const scroll=opts.oldestFirst&&currentView===owner?pageScroller():null;
+        const scroll=opts.oldestFirst&&currentView===owner&&list.getClientRects().length?(opts.scroller?.()||pageScroller()):null;
         const height=list.scrollHeight,atBottom=scroll&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<=4;
         reconcileList(list,entries,renderItem,owned&&currentView===owner&&list.isConnected);
         if(scroll&&!initializing){
             if(atBottom)scroll.scrollTop=scroll.scrollHeight;
-            else if(confirmServer===false)scroll.scrollTop+=list.scrollHeight-height;
+            else if(confirmServer===false&&!opts.scroller)scroll.scrollTop+=list.scrollHeight-height;
         }
         const count=entries.filter(e=>e.item).length;
         summary.textContent=allTotals&&!opts.accept?'Найдено: '+total+' · показано: '+count:count?'Загружено: '+count:'';
         const hasMore=streams.some(stream=>stream.query);
-        if(hasMore){if(auto&&!opts.oldestFirst)replace(footer,div('page-sentinel',p('Следующие элементы загрузятся автоматически','muted')));else if(!footer.querySelector('[data-list-more]'))replace(footer,b(opts.oldestFirst?'Загрузить ранние комментарии':'Показать ещё',next,'secondary full',{'data-list-more':'true'}));}
+        if(hasMore){if(auto&&!opts.oldestFirst)replace(footer,div('page-sentinel',p('Следующие элементы загрузятся автоматически','muted')));else if(!footer.querySelector('[data-list-more]'))replace(footer,b(opts.oldestFirst?'Загрузить более ранние записи':'Показать ещё',next,'secondary full',{'data-list-more':'true'}));}
         else if(footer.childElementCount||opts.end)replace(footer,opts.end?p(opts.end,'muted'):null);
         pruneSnapshots();
     }
@@ -2392,19 +2493,27 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         work.finally(()=>{if(pending===work)pending=null;if(auto&&!initializing&&!autoFailed)setTimeout(schedulePageLoad,120);}).catch(()=>{});
         return work;
     }
-    function next(){return run(async()=>{
+    function next(){return loadNext();}
+    function loadNext(only){return run(async()=>{
         autoFailed=false;replace(footer,busyBox());const revision=dataRevision;
         try{
-            const loaded=[];
+            const loaded=[];let sourceError=null;
             for(const stream of streams){
-                if(!stream.query){loaded.push(stream);continue;}
-                const query=stream.query,result=await call(id,{...args,query});
+                if(!stream.query||only&&stream.config.name!==only){loaded.push(stream);continue;}
+                const query=stream.query;
+                let result;
+                try{result=await call(stream.config.id,{...args,query});}
+                catch(error){
+                    if(!opts.oldestFirst||streams.length===1)throw error;
+                    loaded.push(stream);sourceError??=error;continue;
+                }
                 if(!alive())return;if(dataRevision!==revision){if(streams.some(st=>st.pages.length))show();else{autoFailed=true;replace(footer,b('Повторить',next,'secondary full'));}return;}
-                const page=pageEntry(result,query), previous=stream.pages.map(p=>JSON.stringify(p.next));
+                const page=pageEntry(stream.config,result,query), previous=stream.pages.map(p=>JSON.stringify(p.next));
                 if(page.next&&(JSON.stringify(page.next)===JSON.stringify(query)||previous.includes(JSON.stringify(page.next))))page.next=null;
                 loaded.push({...stream,pages:[...stream.pages,page],depth:Math.max(stream.depth,stream.pages.length+1),query:page.next,total:stream.total??(typeof result.total==='number'?result.total:null)});
             }
             if(!alive())return;streams=loaded;if(owned)owner.listDepth=Math.max(...streams.map(st=>st.depth));show(!opts.oldestFirst);
+            if(sourceError){autoFailed=true;replace(footer,div('error',errText(sourceError)),b('Повторить',next,'secondary full'));}
         }catch(error){autoFailed=true;if(owned&&!owner.node.isConnected)owner.stageFailed=true;if(alive())replace(footer,div('error',errText(error)),b('Повторить',next,'secondary full'));}
     });}
     async function refresh(force=false){
@@ -2416,10 +2525,10 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                 let query=stream.config.query(),pages=[],total=null,seen=new Set();
                 for(let i=0;i<Math.max(1,stream.depth)&&query;i++){
                     const marker=JSON.stringify(query);if(seen.has(marker)){query=null;break;}seen.add(marker);
-                    const result=await call(id,{...args,query},true);
+                    const result=await call(stream.config.id,{...args,query},true);
                     if(!alive()||currentView!==owner||dataRevision!==revision||!force&&!canRefresh())return;
                     if(i===0&&typeof result.total==='number')total=result.total;
-                    const page=pageEntry(result,query);pages.push(page);query=page.next;
+                    const page=pageEntry(stream.config,result,query);pages.push(page);query=page.next;
                     if(query&&seen.has(JSON.stringify(query)))query=null;
                 }
                 updated.push({...stream,pages,query,total,depth:Math.max(1,stream.depth)});
@@ -2432,14 +2541,27 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     }
     if(owned){owner.refreshers.push(refresh);if(!owner.initialLoads)owner.initialLoads=[];if(opts.extra?.name==='recent')owner.renderRecentState=()=>show(false);}
     const depth=owned?Math.max(1,owner.listDepth||1):1;
-    if(auto){owner.autoPages??=[];owner.autoPages.push(()=>{if(!initializing&&!pending&&!autoFailed&&alive()&&currentView===owner&&streams.some(st=>st.query)&&(opts.oldestFirst?pageScroller()?.scrollTop<120:nearPageEnd(footer)))void next();});}
+    if(auto){owner.autoPages??=[];owner.autoPages.push(()=>{if(!initializing&&!pending&&!autoFailed&&alive()&&currentView===owner&&streams.some(st=>st.query)&&(opts.oldestFirst?list.getClientRects().length&&(opts.scroller?.()||pageScroller())?.scrollTop<120:nearPageEnd(footer)))void next();});}
     const initial=(async()=>{try{for(let i=0;i<depth&&streams.some(st=>st.query);i++){await next();if(!alive()||!streams.some(st=>st.pages.length>i))break;}}finally{
         initializing=false;
-        if(opts.oldestFirst&&alive()&&currentView===owner){const scroll=pageScroller();if(scroll)scroll.scrollTop=scroll.scrollHeight;}
+        if(!streams.some(stream=>stream.pages.length||stream.query))show();
+        if(opts.oldestFirst&&alive()&&currentView===owner&&list.getClientRects().length){const scroll=opts.scroller?.()||pageScroller();if(scroll)scroll.scrollTop=scroll.scrollHeight;}
         schedulePageLoad();
     }})();
     if(owned)owner.initialLoads.push(initial);
-    return next;
+    return {async updateSources(){
+        if(pending)await pending;
+        if(!alive())return;
+        for(const stream of streams){
+            const enabled=stream.config.query();
+            if(!enabled){stream.pages=[];stream.query=null;stream.depth=0;stream.total=null;}
+            else if(!stream.pages.length)stream.query=enabled;
+        }
+        autoFailed=false;
+        show();
+        const newlyEnabled=streams.find(stream=>stream.query&&!stream.pages.length);
+        if(newlyEnabled)await loadNext(newlyEnabled.config.name);
+    }};
 }
 function localPagedList(host,name,renderItem,emptyText='Ничего не найдено'){
     const owner=allViews().find(view=>view.valid&&view.node.contains(host)),list=div('list animated-list'),footer=div('page-footer');list.dataset.listScope=name;add(host,list,footer);
@@ -3491,7 +3613,7 @@ function taskFieldDraft(task,host,linkedStages={}){
         panel.setAttribute('role','group');
         panel.setAttribute('aria-label','Редактирование поля «'+title+'»');
         const row=anchor.closest('.linked-row,h2,.section-head,.task-control-row')||anchor;
-        row.after(panel);
+        if(row.closest('.task-header'))host.querySelector('.task-details-pane').prepend(panel);else row.after(panel);
         let pending=null;
         function close(){openEditor=null;panel.remove();}
         function finish(){
@@ -3607,7 +3729,7 @@ function taskFieldDraft(task,host,linkedStages={}){
     return {get,set,edit,title,property,projectPanel,payload,check,editing:()=>!!openEditor,finish:()=>openEditor?.finish(),hasChanges:()=>record.changes.size>0,changed:field=>record.changes.has(field),listen:fn=>listeners.push(fn),onChange:fn=>{notify=fn;},clear:()=>{record.changes.clear();record.base.clear();taskFieldDrafts.delete(key);},lock:value=>{locked=value;host.querySelector('[data-task-title-edit]')?.setAttribute('contenteditable',value?'false':'plaintext-only');}};
 }
 // Ctrl+S is global for a task details screen, never for an unrelated modal.
-document.addEventListener('keydown',event=>{if(!desktop||event.key.toLowerCase()!=='s'||!(event.ctrlKey||event.metaKey)||event.altKey||event.isComposing||activeModal||route.name!=='task')return;const save=currentView?.node.querySelector('.description-actions:not([hidden]) .primary');if(!currentView?.node.querySelector('.task-inline-title'))return;event.preventDefault();event.stopPropagation();if(save&&!save.disabled&&!event.repeat)save.click();},true);
+document.addEventListener('keydown',event=>{if(!desktop||event.key.toLowerCase()!=='s'||!(event.ctrlKey||event.metaKey)||event.altKey||event.isComposing||activeModal||route.name!=='task')return;const save=app.querySelector('.task-header .description-actions:not([hidden]) .primary');if(!app.querySelector('.task-header .task-inline-title'))return;event.preventDefault();event.stopPropagation();if(save&&!save.disabled&&!event.repeat)save.click();},true);
 // Store local description drafts in the same protected profile state as comment
 // drafts. The base fingerprint detects stale edits, not identity/authentication.
 const volatileDescriptionDrafts=new Map();
@@ -3648,7 +3770,7 @@ function taskDescription(task,writable,owner,draft){
         if(busy||writing||epoch!==session||disposed)return;
         if(field.dataset.richTooLong==='true'){toast('Достигнут лимит описания');return;}
         let saved=false;
-        busy=true;writing=true;owner.node.inert=true;draft.lock(true);field.readOnly=true;save.disabled=true;cancel.disabled=true;error.classList.add('hidden');
+        busy=true;writing=true;owner.node.inert=true;if(owner.node._taskHeader)owner.node._taskHeader.inert=true;draft.lock(true);field.readOnly=true;save.disabled=true;cancel.disabled=true;error.classList.add('hidden');
         try{
             const queued=pick.get().slice(),template=field.value,patch=draft.payload();
             if(queued.some(f=>f.uploadUncertain))throw Error('Проверьте вложения задачи. Удалите неопределённый файл из очереди перед повторной отправкой.');
@@ -3669,7 +3791,7 @@ function taskDescription(task,writable,owner,draft){
             if(!afterSave&&!pendingNavigation)draw({smooth:true});
             return true;
         }catch(e){if(epoch===session&&!disposed){const message=errText(e);error.textContent=message;error.classList.remove('hidden');if(e instanceof TaskEditConflict)showConflict(e.conflicts);else toast(message);}}
-        finally{clearTimeout(autosaveTimer);writing=false;busy=false;if(!disposed){owner.node.inert=false;draft.lock(false);field.readOnly=false;save.disabled=false;cancel.disabled=false;if(!saved)update();}
+        finally{clearTimeout(autosaveTimer);writing=false;busy=false;if(!disposed){owner.node.inert=false;if(owner.node._taskHeader)owner.node._taskHeader.inert=false;draft.lock(false);field.readOnly=false;save.disabled=false;cancel.disabled=false;if(!saved)update();}
             const next=pendingNavigation;pendingNavigation=null;
             if(saved&&next&&!disposed&&epoch===session)next();
         }
@@ -3723,36 +3845,69 @@ async function taskScreen(host, alive, currentRoute) {
     if(desktop&&currentView?.node===host&&host.isConnected)refreshDesktopCompanion();
     const owner=currentView;if(owner&&owner.node===host)owner.watches.push({id:'getTask',args:{path:{task_id:currentRoute.id}},value:JSON.stringify(result)});
     rememberRecentTask(task.id);
-    const panel = currentRoute.panel || 'details', writable = can('tasks:write'), draft=writable&&panel==='details'?taskFieldDraft(task,host,result.linked?.stages||{}):null;
-    const reviewAllowed = task.state !== 'review' || canReviewTask(task);
-    const completeLabel = task.state === 'done' ? 'Открыть заново' : task.state === 'review' ? 'Принять' : 'Завершить';
-    replace(host,
-        div('task-header',
-            div('task-control-row',
-                div('task-status-group',writable?b([status(draft?draft.get('state'):task.state),ico('down')],e=>draft?draft.edit('state',e.currentTarget):taskStateForm(task),'task-status-control',{'aria-label':'Статус',title:'Изменить статус'}):status(task.state),h('span',{class:'muted task-number',text:'#'+task.id})),
-                div('task-main-actions',
-                    writable&&reviewAllowed?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>host.querySelector('[data-description-dirty=true]')?toast('Сначала сохраните или отмените изменения задачи.'):quickState(task.id,task.state==='done'?'open':'done'),'task-state-control',{'aria-label':completeLabel,title:completeLabel}):null,
-                    writable&&task.state==='review'&&canReviewTask(task)?b(ico('back'),()=>host.querySelector('[data-description-dirty=true]')?toast('Сначала сохраните или отмените изменения задачи.'):quickState(task.id,'open'),'task-state-control',{'aria-label':'Вернуть в работу',title:'Вернуть в работу'}):null,
-                    inlineTaskTimer(task)),
-                div('task-extra-actions',b(ico('more'),()=>taskActions(task,true),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'}))),
-            task.parent_id ? b('↑ Родительская задача #' + task.parent_id, () => go('task', {id:task.parent_id}), 'quiet task-parent-link') : null,
-            div('task-title-row row',draft?draft.title():h('h2',{class:'task-name grow',text:task.title||'Без названия'}))),
-        div('segmented', [['details','Карточка'], ['comments','Комментарии' + (task.comments ? ' · ' + task.comments : '')], ['feed','История']]
-            .filter(([id]) => id !== 'comments' || can('comments:read') || can('comments:write'))
-            .map(([id, title]) => b(title, () => { const switchPanel=()=>{route={...currentRoute,panel:id};draw();};if(!owner?.beforeLeave?.(switchPanel))switchPanel(); }, 'segment ' + (panel === id ? 'active' : '')))));
-    if (panel === 'comments') { host.classList.add('task-comments');commentsPanel(host, alive, task); return; }
-    if (panel === 'feed') { feedPanel(host, alive, task); return; }
-
-    if(draft)draft.listen(field=>{if(field==='state'){replace(host.querySelector('.task-status-control'),status(draft.get('state')),ico('down'));for(const n of host.querySelectorAll('[data-deadline]')){n.dataset.deadlineTaskState=draft.get('state');paintDeadline(n);}}});
-    const main = div('task-detail-main stack'), side = div('task-detail-side stack');
-    add(host, div('task-detail-grid', main, side));
+    const writable=can('tasks:write'),draft=writable?taskFieldDraft(task,host,result.linked?.stages||{}):null;
+    const reviewAllowed=task.state!=='review'||canReviewTask(task);
+    const completeLabel=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
+    const initial=currentRoute.panel==='comments'||currentRoute.panel==='feed'?'comments':'details';
+    const historyToggle=h('input',{type:'checkbox',checked:showTaskHistory||currentRoute.panel==='feed','aria-label':'События'});
+    const statusControl=writable?b([status(draft.get('state')),ico('down')],e=>{switchPanel('details',false);draft.edit('state',e.currentTarget);},'task-status-control',{'aria-label':'Статус',title:'Изменить статус'}):status(task.state);
+    const changeState=state=>host.querySelector('[data-description-dirty=true]')?toast('Сначала сохраните или отмените изменения задачи.'):quickState(task.id,state);
+    const titleNode=draft?draft.title():h('h2',{class:'task-name grow',text:task.title||'Без названия'});
+    const taskHeader=div('task-header',
+        div('task-title-row row',titleNode,task.parent_id?b(ico('up'),()=>go('task',{id:task.parent_id}),'icon-btn task-parent-link',
+            {'aria-label':'Родительская задача #'+task.parent_id,title:'Родительская задача #'+task.parent_id}):null),
+        div('task-control-row',
+            div('task-status-group',statusControl,h('span',{class:'muted task-number',text:'#'+task.id})),
+            div('task-main-actions',
+                writable&&reviewAllowed?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>changeState(task.state==='done'?'open':'done'),'task-state-control',{'aria-label':completeLabel,title:completeLabel}):null,
+                writable&&task.state==='review'&&canReviewTask(task)?b(ico('back'),()=>changeState('open'),'task-state-control',{'aria-label':'Вернуть в работу',title:'Вернуть в работу'}):null,
+                inlineTaskTimer(task)),
+            div('task-extra-actions',h('label',{class:'task-history-toggle',title:'Показывать события в комментариях'},historyToggle,'События'),
+                b(ico('more'),()=>taskActions(task,true),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'}))));
+    host._taskHeader=taskHeader;
+    mountTaskHeader(host);
+    const main=div('task-detail-main stack'),side=div('task-detail-side stack');
+    const details=div('task-details-pane',task.parent_id?b('↑ Родительская задача #'+task.parent_id,()=>go('task',{id:task.parent_id}),'quiet task-parent-link'):null,
+        div('task-detail-grid',main,side));
+    const thread=div('task-thread-scroll'),timeline=div('task-thread-pane',thread);
+    const workspace=div('task-workspace',details,timeline);
+    workspace.dataset.panel=initial;
+    const detailsTab=b('Карточка',()=>switchPanel('details'),'segment');
+    const commentsTab=b('Комментарии'+(task.comments?' · '+task.comments:''),()=>switchPanel('comments'),'segment');
+    function switchPanel(panel,reset=true){
+        workspace.dataset.panel=panel;
+        for(const [key,button] of [['details',detailsTab],['comments',commentsTab]]){
+            button.classList.toggle('active',key===panel);
+            button.setAttribute('aria-pressed',String(key===panel));
+        }
+        if(reset){
+            currentRoute.panel=panel;
+            if(currentView===owner)route.panel=panel;
+            const scroll=pageScroller();
+            if(scroll&&getComputedStyle(thread).overflowY!=='auto')scroll.scrollTo(0,panel==='comments'?scroll.scrollHeight:0);
+            schedulePageLoad();
+        }
+    }
+    switchPanel(initial,false);
+    replace(host,div('task-panel-switch segmented',detailsTab,commentsTab),workspace);
+    if(draft)draft.listen(field=>{if(field==='state'){
+        replace(statusControl,status(draft.get('state')),ico('down'));
+        for(const n of host.querySelectorAll('[data-deadline]')){n.dataset.deadlineTaskState=draft.get('state');paintDeadline(n);}
+    }});
     const summary=div('task-detail-summary stack');main.parentElement.insertBefore(summary,main);
     const due=(from,to)=>to?deadlineLabel(to,draft?draft.get('state'):task.state,from):'Без срока';
     add(summary,div('card task-properties',
         draft?draft.property('Ответственный',['resp_id'],()=>userBadge(draft.get('resp_id')),'resp_id'):taskProperty('Ответственный',userBadge(task.resp_id)),
         draft?draft.property('Срок выполнения',['complete_from','complete_at'],()=>due(draft.get('complete_from'),draft.get('complete_at')),'dates'):taskProperty('Срок выполнения',due(task.complete_from,task.complete_at))));
     add(summary,draft?draft.projectPanel():card(H('Проекты'),(task.projects||[]).length?task.projects.map(link=>div('linked-row',div('grow',projectBadge(link)),can('projects:read')?b('Доска',()=>go('board',{id:link.project_id,stageId:link.stage_id}),'quiet'):null)):p('Нет проектов','muted')));
-    const grid=main.parentElement,description=taskDescription(task,writable,owner?.node===host?owner:null,draft);grid.insertBefore(description,main);const descriptionActions=description.querySelector('.description-actions');if(descriptionActions)host.querySelector('.task-header').append(descriptionActions);
+    const grid=main.parentElement,description=taskDescription(task,writable,owner?.node===host?owner:null,draft);
+    grid.insertBefore(description,summary);
+    const descriptionActions=description.querySelector('.description-actions');
+    if(descriptionActions){
+        taskHeader.append(descriptionActions);
+        titleNode.addEventListener('focusout',()=>host.dispatchEvent(new Event('taskeditend')));
+    }
+    commentsPanel(timeline,thread,alive,task,historyToggle);
     const subtasks = new Map((result.linked?.subtasks || []).map(item => [String(item.id), item]));
     add(main, card(section('Подзадачи', writable ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
         (task.subtasks || []).length ? task.subtasks.map(id => b([
@@ -3914,7 +4069,7 @@ async function moveStageForm(t,link,provided,onMove=null){
 }
 function uploadFile(task_id){const pick=picker();form('Прикрепить файл',[],async()=>{if(pick.get().length!==1)throw Error('Выберите один файл');await mutate('uploadTaskFile',{path:{task_id},files:pick.get()});},{extra:pick.node,cleanup:pick.cleanup,submit:'Загрузить',intro:'Изображения до 15 МБ, другие файлы до 100 МБ. При обрыве связи сначала проверьте список файлов.'});}
 async function downloadFile(task_id,file){if(busy)return;busy=true;toast('Загружаем файл…');try{const r=await call('downloadTaskFile',{path:{task_id,file_id:file.id},filename:file.name});toast(r.saved?'Файл сохранён':'Сохранение отменено');}catch(e){toast(errText(e));}finally{busy=false;}}
-function manageDraftLimit(taskId, reply, composer) {
+function manageDraftLimit(onClear) {
     const entries = Object.entries(preferences.drafts).sort((a, b) => b[1].updatedAt - a[1].updatedAt);
     modal('Сохранено 20 черновиков', stack(
         info('Новый черновик не заменит существующий. Очистите ненужный черновик, затем продолжите.'),
@@ -3926,30 +4081,35 @@ function manageDraftLimit(taskId, reply, composer) {
                     delete preferences.drafts[id];
                     persistPreferences(true);
                     if (!(await P.flush())) throw Error('Не удалось сохранить удаление черновика. Повторите попытку.');
-                    commentForm(taskId, reply, composer);
+                    onClear();
                 }), 'danger-text')))));
 }
-function commentForm(taskId, reply, composer) {
+function commentForm(taskId, reply, composer, focus=false) {
     if(!composer.node.isConnected)return;
     const key = String(taskId), existing = preferences.drafts[key];
     const requestedReply = reply?.id ? String(reply.id).toLowerCase() : null;
-    if (!existing && Object.keys(preferences.drafts).length >= 20) { manageDraftLimit(taskId, reply, composer); return; }
     if (reply && existing?.text && (existing.replyId || null) !== requestedReply) {
         confirmAction('Заменить черновик ответа?', 'Для этой задачи уже сохранён другой черновик. Его текст будет удалён.', async () => {
             delete preferences.drafts[key];
             persistPreferences(true);
             if (!(await P.flush())) throw Error('Не удалось очистить предыдущий черновик.');
-            commentForm(taskId, reply, composer);
+            composer.dispose(false);
+            commentForm(taskId, reply, composer,true);
         });
         return;
     }
+    composer.dispose();
     const epoch = session, replyId = requestedReply || existing?.replyId || null;
     const pick = picker({multiple:true,accumulate:true});
     const draftState = p('', 'comment-draft-state');
+    const manage=b('Освободить место для черновика',()=>manageDraftLimit(()=>saveDraft()),'quiet',{hidden:true});
     let textarea = null, sent = false;
     const saveDraft = () => {
         if (epoch !== session || sent || !textarea) return true;
         const value = pick.draftText(textarea.value);
+        const full=!!value&&!preferences.drafts[key]&&Object.keys(preferences.drafts).length>=20;
+        manage.hidden=!full;
+        if(full){draftState.textContent='Сохранено 20 черновиков. Освободите место для этого текста или отправьте комментарий.';return false;}
         if (value) {
             preferences.drafts[key] = {text:value, replyId, updatedAt:Date.now()};
         } else delete preferences.drafts[key];
@@ -4012,16 +4172,15 @@ function commentForm(taskId, reply, composer) {
         toast(saved ? (protectedFallback?'Комментарий отправлен. У некоторых изображений защищённые ссылки; файлы доступны во вложениях.':'Комментарий отправлен') : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
     }, {
         inline:composer,
-        extra:stack(pick.node, draftState, clearDraft),
-        cleanup:() => {
-            if (!sent) saveDraft();
+        extra:stack(pick.node, draftState, clearDraft, manage),
+        cleanup:(save=true) => {
+            if (save && !sent) saveDraft();
             if (activeDraftSaver === saveDraft) activeDraftSaver = null;
             pick.cleanup();
         },
         submit:'Отправить',
         intro:reply?.owner_id ? div('row muted', h('span', {text:'Ответ для'}), userBadge(reply.owner_id)) :
-            replyId ? 'Ответ на сохранённый комментарий. Текст черновика доступен только в этом подключении.' :
-            'Ctrl+Enter — отправить. JPEG/PNG/GIF Tasky добавляет в конец комментария и во вложения задачи. До 10 файлов. После сбоя проверьте ленту перед повторной отправкой.'
+            replyId ? 'Ответ на сохранённый комментарий' : null
     });
     textarea = editor.content.querySelector('textarea');
     bindEditorAttachments(textarea,pick);
@@ -4032,50 +4191,45 @@ function commentForm(taskId, reply, composer) {
         'Текст сохраняется на устройстве. После перезапуска файлы нужно прикрепить заново.';
     activeDraftSaver = saveDraft;
     composer.beforeCollapse=()=>sent||epoch!==session||saveDraft();
-    composer.focus=()=>textarea.__focusMarkdown?.();
-    composer.focus();
+    if(focus)textarea.__focusMarkdown?.();
 }
 
-function commentsPanel(host,alive,task){
+function commentsPanel(host,thread,alive,task,historyToggle){
     const writable=can('comments:write'),owner=currentView;
     const node=div('comment-composer');
-    const composer={node,mount(content,actions,cleanup){
+    const composer={node,mount(content,send,cleanup){
         composer.cleanup=cleanup;
+        const editor=content.querySelector('.markdown-editor');
+        editor.classList.add('comment-editor');
+        editor.querySelector('.rich-editor').dataset.placeholder='Написать комментарий…';
+        send.className='primary comment-send';send.setAttribute('aria-label','Отправить');
+        send.title='Отправить (Ctrl+Enter)';replace(send,ico('send'));
+        send.addEventListener('pointerdown',event=>{
+            if(node.classList.contains('expanded'))event.preventDefault();
+        });
+        editor.append(send);
         content.classList.add('comment-composer-fields');
-        actions.classList.add('comment-composer-actions');
-        replace(node,content,actions);
-        node.classList.add('expanded');
-        node.scrollIntoView({block:'nearest'});
-    },collapse(){
-        if(composer.beforeCollapse?.()===false)return false;
-        dispose();
-        showInput();
-        return true;
-    }};
-    function dispose(){
-        composer.cleanup?.();
+        replace(node,content);
+        node.classList.remove('expanded');
+    },dispose(save=true){
+        composer.cleanup?.(save);
         composer.cleanup=null;
         composer.beforeCollapse=null;
-        composer.focus=null;
-    }
+    }};
     function open(reply){
-        if(!alive()||busy)return;
-        if(!reply&&composer.focus){composer.focus();return;}
-        if(composer.cleanup&&!composer.collapse())return;
-        commentForm(task.id,reply,composer);
+        if(!alive()||busy||composer.beforeCollapse?.()===false)return;
+        commentForm(task.id,reply,composer,true);
     }
-    function showInput(){
-        const draft=preferences.drafts[String(task.id)];
-        const input=h('input',{type:'text','aria-label':'Написать комментарий',
-            placeholder:draft?.text?'Продолжить черновик':'Написать комментарий…',readonly:true,
-            onclick:()=>open(),onkeydown:event=>{
-                if(event.key==='Enter'||event.key===' '){event.preventDefault();open();}
-            }});
-        node.classList.remove('expanded');
-        replace(node,input);
-    }
-    if(can('comments:read')){
-        listPage(host,alive,'listComments',{path:{task_id:task.id},query:{limit:30}},'comments',comment=>card(
+    node.addEventListener('focusin',event=>{
+        if(event.target.closest('.rich-editor'))node.classList.add('expanded');
+    });
+    node.addEventListener('focusout',event=>{
+        if(!node.contains(event.relatedTarget)&&!busy&&!activeModal)node.classList.remove('expanded');
+    });
+    const readable=can('comments:read');
+    const historyQuery=()=>historyToggle.checked?{limit:30}:null;
+    const timeline=listPage(thread,alive,readable?'listComments':'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},readable?'comments':'events',
+        readable?comment=>card(
             row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),p(dateText(comment.created_at),'muted'))),
             comment.reply_id?p('Ответ на комментарий','muted'):null,
             markdown(comment.text,true,task),
@@ -4085,12 +4239,25 @@ function commentsPanel(host,alive,task){
                 String(comment.owner_id)===String(me?.user?.id)?b('Копировать текст',()=>native('copy',{text:markdown(comment.text||'',false).textContent||''}).then(()=>toast('Текст скопирован')).catch(error=>toast(errText(error))),'quiet'):null,
                 can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',
                     ()=>mutate('deleteComment',{path:{task_id:task.id,comment_id:comment.id}})),'danger-text'):null)
-        ),{empty:'Комментариев пока нет',listClass:'comment-list',oldestFirst:true});
-    }else add(host,info('Ключ позволяет писать, но не читать комментарии.'));
+        ):(event=>taskEventCard(event,task)),{
+            empty:readable?'Записей пока нет':'Для просмотра истории включите «События».',
+            listClass:'comment-list',oldestFirst:true,
+            scroller:()=>getComputedStyle(thread).overflowY==='auto'?thread:null,
+            queryFactory:readable?null:historyQuery,accept:readable?null:()=>historyToggle.checked,
+            extra:readable?{name:'history',id:'getTaskFeed',key:'events',query:historyQuery,accept:()=>historyToggle.checked,render:event=>taskEventCard(event,task)}:null
+        });
+    if(!readable&&!historyToggle.checked)add(thread,p('Ключ не позволяет читать комментарии.','muted'));
+    thread.addEventListener('scroll',schedulePageLoad,{passive:true});
+    historyToggle.addEventListener('change',()=>{
+        showTaskHistory=historyToggle.checked;
+        try{localStorage.setItem('task-history-visible',String(showTaskHistory));}catch{}
+        void timeline.updateSources();
+    });
     if(writable){
-        add(host,node);showInput();
-        owner.dispose=dispose;
-        owner.beforeLeave=()=>!!composer.cleanup&&(busy||composer.beforeCollapse?.()===false);
+        add(host,node);commentForm(task.id,null,composer);
+        const disposeDetails=owner.dispose,beforeLeaveDetails=owner.beforeLeave;
+        owner.dispose=()=>{composer.dispose();disposeDetails?.();};
+        owner.beforeLeave=next=>!!composer.cleanup&&(busy||composer.beforeCollapse?.()===false)||beforeLeaveDetails?.(next);
     }
 }
 
@@ -4110,14 +4277,16 @@ const eventNames=Object.freeze({
     verifiable_changed:'Контроль завершения изменён',rotate_changed:'Повторение изменено',parent_changed:'Родительская задача изменена'
 });
 function eventLabel(type){const key=String(type||'').toLowerCase();if(Object.hasOwn(eventNames,key))return eventNames[key];const short=key.replace(/^task_/,'');return Object.hasOwn(eventNames,short)?eventNames[short]:'Изменение задачи';}
-function feedPanel(host,alive,task){
-    listPage(host,alive,'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},'events',event=>card(
+function taskEventCard(event,task){
+    const node=card(
         row(userAvatar(event.owner_id),div('grow',h('strong',{text:eventLabel(event.type)}),
             h('p',{class:'muted'},userLabel(event.owner_id),' · ',dateText(event.created_at)))),
         event.type==='resp_changed' && event.data ? div('row user-change',userBadge(event.data.old_val),h('span',{text:'→'}),userBadge(event.data.new_val)) : null,
         event.type!=='resp_changed'&&notificationEventBody(event)?markdown(notificationEventBody(event),true,task):null,
         h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify({type:event.type,data:event.data||{}},null,2)}))
-    ),{empty:'История пуста'});
+    );
+    node.classList.add('task-history-event');
+    return node;
 }
 function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card');}
 function projectsScreen(host, alive) {

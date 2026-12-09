@@ -45,7 +45,7 @@ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-desktop-ci-'));app.setPath
 const me={account:{id:123,name:'CI Workspace',domain:'ci'},user:{id:10,name:'CI User',role:'admin',group_id:3},apikey:{id:'ci-key',scopes:['tasks:read','tasks:write','account:read','comments:read','projects:read','projects:write','reports:read','notifications:read']}};
 const task={id:5513,title:'Desktop fixture task',state:'open',resp_id:10,created_by:10,projects:[],body_markdown:'**Desktop fixture description**',files:{},work_time:600,coworkers:[],subtasks:[],comments:0};
 const wrap=data=>({status:200,text:JSON.stringify(data),ms:1,retryAfter:''});
-const transport=async request=>{switch(request.operation){case 'getMe':return wrap(me);case 'listTasks':return wrap({total:request.url.includes('done')?0:1,tasks:request.url.includes('done')?[]:[task],linked:{projects:[],stages:{}}});case 'getTask':return wrap({task,linked:{projects:[],stages:{},subtasks:[]}});case 'updateTask':{const body=JSON.parse(request.body.text);Object.assign(task,body);return wrap({task,changed:Object.keys(body)});}case 'listUsers':return wrap({users:[me.user],groups:[{id:3,name:'CI Dept'}]});case 'listProjects':return wrap({projects:[],total:0});case 'listCustomFields':return wrap({custom_fields:[]});case 'getActiveTimer':return wrap({timer:null});case 'listNotifications':return wrap({events:[],linked:{}});case 'getTaskFeed':return wrap({events:[{id:'66f1c0a2b3e4d5f6a7b8c9d1',type:'resp_changed',owner_id:10,created_at:'2026-12-01 09:00:00'}]});case 'listComments':return wrap({comments:[{id:'66f1c0a2b3e4d5f6a7b8c9d2',owner_id:10,created_at:'2026-12-02 09:00:00',text:'Latest CI comment'}]});default:return wrap({});}};
+const transport=async request=>{switch(request.operation){case 'getMe':return wrap(me);case 'listTasks':return wrap({total:request.url.includes('done')?0:1,tasks:request.url.includes('done')?[]:[task],linked:{projects:[],stages:{}}});case 'getTask':return wrap({task,linked:{projects:[],stages:{},subtasks:[]}});case 'updateTask':{const body=JSON.parse(request.body.text);Object.assign(task,body);return wrap({task,changed:Object.keys(body)});}case 'listUsers':return wrap({users:[me.user],groups:[{id:3,name:'CI Dept'}]});case 'listProjects':return wrap({projects:request.url.includes('favorite=1')?[{id:301,name:'CI favorite project',fav:1}]:[],total:request.url.includes('favorite=1')?1:0});case 'listCustomFields':return wrap({custom_fields:[]});case 'getActiveTimer':return wrap({timer:null});case 'listNotifications':return wrap({events:[],linked:{}});case 'getTaskFeed':return wrap({events:[{id:'66f1c0a2b3e4d5f6a7b8c9d1',type:'resp_changed',owner_id:10,created_at:'2026-12-01 09:00:00'}]});case 'listComments':return wrap({comments:[{id:'66f1c0a2b3e4d5f6a7b8c9d2',owner_id:10,created_at:'2026-12-02 09:00:00',text:'Latest CI comment'}]});default:return wrap({});}};
 // The injected encryption adapter is test-only and cannot be selected in a packaged app.
 const key=crypto.randomBytes(32),safeStorage={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=> 'gnome_libsecret',encryptString(text){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',key,iv),bytes=Buffer.concat([cipher.update(text),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),bytes]);},decryptString(bytes){const d=crypto.createDecipheriv('aes-256-gcm',key,bytes.subarray(0,12));d.setAuthTag(bytes.subarray(12,28));return Buffer.concat([d.update(bytes.subarray(28)),d.final()]).toString();}};
 // An inactive, already configured connection from an older installed build.
@@ -245,7 +245,26 @@ const deadline=Date.now()+60000;
  await narrowWidths('Task details');
  win.setContentSize(1380,840);await delay(400);
  assert.equal(await js('document.querySelector(".task-description .rich-editor")?.isContentEditable'),true);
- assert.equal(await js('getComputedStyle(document.querySelector(".task-header")).position'), 'sticky');
+ const layout=await js(`(()=>{
+    const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+    const details=rect('.task-details-pane'),thread=rect('.task-thread-pane');
+    const header=rect('.task-header'),ai=rect('.task-topbar .ai-toggle');
+    return {columns:details.width>thread.width&&thread.width>0&&details.right<=thread.left,
+        controls:document.querySelector('.task-topbar .task-header')!==null&&header.right<=ai.left,
+        tabsHidden:getComputedStyle(document.querySelector('.task-panel-switch')).display==='none'};
+ })()`);
+ assert.deepEqual(layout,{columns:true,controls:true,tabsHidden:true});
+ await wait('!!document.querySelector(".sidebar-projects .sidebar-project")');
+ await js('document.querySelector(".sidebar-toggle").click()');
+ assert.equal(await js('document.querySelector("#app").classList.contains("side-compact")'),true);
+ assert.equal(await js('document.querySelector(".sidebar-project").textContent'), 'CI favorite project');
+ await js('document.querySelector(".sidebar-toggle").click()');
+ assert.equal(await js('document.querySelector("#app").classList.contains("side-compact")'),false);
+ await js('document.querySelector(".task-history-toggle input").click()');
+ await wait('!!document.querySelector(".comment-list .task-history-event[data-list-key]")');
+ assert.equal(await js('document.querySelector(".comment-list").textContent.includes("Latest CI comment")'),true);
+ await js('document.querySelector(".task-history-toggle input").click()');
+ await wait('!document.querySelector(".comment-list .task-history-event[data-list-key]")');
  await js(`(()=>{const title=document.querySelector('.task-inline-title');title.textContent='Desktop Ctrl+S fixture';title.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  assert.equal(task.title,'Desktop fixture task');
  await js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}))`);
