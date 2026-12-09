@@ -41,6 +41,8 @@ public final class MainActivity extends Activity {
     private final Object sessionLock = new Object();
     private volatile long session = 0;
     private final Set<Call> activeCalls = new HashSet<>();
+    private final Map<String,Call> aiCalls = new HashMap<>();
+    private final Set<String> stoppedAiJobs = new LinkedHashSet<>();
     private final Map<String,SelectedFile> files = new ConcurrentHashMap<>();
     private final Map<String,ImportFile> imports = new HashMap<>();
     private final Set<String> profilePhotoJobs = new HashSet<>();
@@ -112,7 +114,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.taskyBack && window.taskyBack()",v->{if(!"true".equals(v))super.onBackPressed();});else super.onBackPressed();}
     private void resetSession(){
         synchronized(sessionLock){
-            session++;runOnUiThread(()->{if(revealDialog!=null)revealDialog.dismiss();if(pendingReveal!=null){reply(pendingReveal.requestId,false,"Подключение изменено");pendingReveal=null;}});for(Call call:activeCalls)call.cancel();releaseFiles();avatars.reset();profilePhotoJobs.clear();
+            session++;runOnUiThread(()->{if(revealDialog!=null)revealDialog.dismiss();if(pendingReveal!=null){reply(pendingReveal.requestId,false,"Подключение изменено");pendingReveal=null;}});for(Call call:activeCalls)call.cancel();aiCalls.clear();stoppedAiJobs.clear();releaseFiles();avatars.reset();profilePhotoJobs.clear();
             if(timerHistory!=null)timerHistory.deactivate();
             String oldPicker=pickerId,oldExport=exportId;int oldPickerRequest=pickerRequest,oldExportRequest=exportRequest;
             File oldFile=exportFile;pickerId=null;exportId=null;exportFile=null;
@@ -202,9 +204,28 @@ public final class MainActivity extends Activity {
                     runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));reply(id,true,obj("done",true));}catch(Exception e){reply(id,false,"Не удалось открыть ссылку");}});
                 }catch(Exception e){reply(id,false,"Недопустимая ссылка");}return;
             }
-            if("updates".equals(command)){final String action;final JSONObject updateParams;try{updateParams=new JSONObject(payload);action=updateParams.optString("action","check");}catch(Exception e){reply(id,false,"Некорректный запрос обновления");return;}runOnUiThread(()->{if("status".equals(action))reply(id,true,updater.status());else if("settings".equals(action))reply(id,true,updater.settings());else if("configure".equals(action)){boolean previously=updater.settings().optBoolean("autoDownloadUpdates");JSONObject updated=updater.configure(updateParams);reply(id,true,updated);if(!previously&&updated.optBoolean("autoDownloadUpdates"))requestTimerPermission();}else if("install".equals(action)){updater.installReady();reply(id,true,obj("done",true));}else if("check".equals(action)){updater.check(true);reply(id,true,obj("done",true));}else reply(id,false,"Некорректное действие обновления");});return;}
+            if("updates".equals(command)){handleUpdates(id,payload);return;}
             final Scope scope;
             try{scope=captureScope();}catch(Exception error){reply(id,false,bridgeError(error));return;}
+            if("aiStop".equals(command)){
+                try{
+                    JSONObject p=new JSONObject(payload);
+                    String job=aiJob(p);
+                    synchronized(sessionLock){
+                        requireCurrent(scope,false);
+                        expectedProfile(command,p,scope);
+                        Call running=aiCalls.get(job);
+                        if(running!=null)running.cancel();
+                        else{
+                            // Stop can arrive before the pool has registered the HTTP call.
+                            stoppedAiJobs.add(job);
+                            if(stoppedAiJobs.size()>64)stoppedAiJobs.remove(stoppedAiJobs.iterator().next());
+                        }
+                    }
+                    replyForScope(id,true,new JSONObject(),scope);
+                }catch(Exception error){replyForScope(id,false,bridgeError(error),scope);}
+                return;
+            }
             if("avatar".equals(command)){
                 if(payload.length()>256){replyForScope(id,false,"Некорректный запрос фото",scope);return;}
                 try{synchronized(sessionLock){requireCurrent(scope,true);expectedProfile("avatar",new JSONObject(payload),scope);}}
@@ -220,8 +241,7 @@ public final class MainActivity extends Activity {
                         synchronized(sessionLock){requireCurrent(scope,false);expectedProfile(command,p,scope);}
                     }
                     switch(command){
-                        case "updates":runOnUiThread(()->updater.check(true));reply(id,true,obj("done",true));break;
-                        case "boot":replyForEpoch(id,true,vault.snapshot(),scope.epoch);break;
+                        case "boot":replyForEpoch(id,true,vault.snapshot().put("appVersion",BuildConfig.VERSION_NAME).put("openUpdateHistory",updater.openHistoryAfterUpdate()),scope.epoch);break;
                         case "login":authenticate(id,p.getString("token").trim(),null,scope);break;
                         case "profiles":profiles(id,p,scope);break;
                         case "logout":{
@@ -338,6 +358,39 @@ public final class MainActivity extends Activity {
             }
         }
     }
+    private void handleUpdates(String id,String payload){
+        final JSONObject values;
+        try{values=new JSONObject(payload);}catch(JSONException error){reply(id,false,"Некорректный запрос обновления");return;}
+        String action=values.optString("action","check");
+        if("history".equals(action)){
+            try{pool.execute(()->{
+                try(InputStream input=getAssets().open("CHANGELOG.md")){
+                    reply(id,true,obj("markdown",new String(readLimited(input,JSON_LIMIT),StandardCharsets.UTF_8)));
+                }catch(Exception error){reply(id,false,"Не удалось открыть историю обновлений");}
+            });}catch(RejectedExecutionException error){reply(id,false,"История обновлений недоступна");}
+            return;
+        }
+        runOnUiThread(()->{
+            switch(action){
+                case "status":reply(id,true,updater.status());break;
+                case "settings":reply(id,true,updater.settings());break;
+                case "historySeen":updater.markHistorySeen();reply(id,true,obj("done",true));break;
+                case "configure":
+                    boolean previously=updater.settings().optBoolean("autoDownloadUpdates");
+                    JSONObject settings=updater.configure(values);
+                    if(!previously&&settings.optBoolean("autoDownloadUpdates"))requestTimerPermission();
+                    reply(id,true,settings);break;
+                case "install":updater.installReady();reply(id,true,obj("done",true));break;
+                case "check":updater.check(true);reply(id,true,obj("done",true));break;
+                default:reply(id,false,"Некорректное действие обновления");
+            }
+        });
+    }
+    private static String aiJob(JSONObject p)throws JSONException{
+        String job=p.getString("job");
+        if(!job.matches("[a-f0-9-]{36}"))throw new IllegalArgumentException();
+        return job;
+    }
     private JSONObject aiProvider(JSONObject p,Scope scope)throws Exception{
         HttpUrl url=HttpUrl.parse(p.getString("url"));
         if(url==null||!url.username().isEmpty()||!url.password().isEmpty()||url.query()!=null||url.fragment()!=null)throw new IllegalArgumentException();
@@ -372,7 +425,16 @@ public final class MainActivity extends Activity {
         if(action.equals("cloud")&&p.optBoolean("remove"))request.delete();
         else if(p.has("bodyText")||p.has("body"))request.post(RequestBody.create(MediaType.parse("application/json"),p.has("bodyText")?p.getString("bodyText"):p.getJSONObject("body").toString()));
         Call call=http.newBuilder().callTimeout(0,TimeUnit.SECONDS).readTimeout(5,TimeUnit.MINUTES).build().newCall(request.build());
-        synchronized(sessionLock){requireCurrent(scope,false);activeCalls.add(call);}
+        String job=p.optBoolean("stream")?aiJob(p):null;
+        synchronized(sessionLock){
+            requireCurrent(scope,false);
+            if(job!=null){
+                if(stoppedAiJobs.remove(job))throw new IOException("AI job cancelled");
+                if(aiCalls.containsKey(job))throw new IllegalArgumentException();
+                aiCalls.put(job,call);
+            }
+            activeCalls.add(call);
+        }
         try(Response r=call.execute()){
             if(!p.optBoolean("capture")){
                 if(!r.isSuccessful())throw new IOException("HTTP "+r.code());
@@ -380,7 +442,6 @@ public final class MainActivity extends Activity {
             }
             JSONObject receipt=new JSONObject().put("status",r.code());
             if(!r.isSuccessful()||!p.optBoolean("stream"))return receipt.put("raw",r.body().string());
-            String job=p.getString("job");
             Reader reader=r.body().charStream();
             char[] chars=new char[8193];
             int count;
@@ -389,10 +450,13 @@ public final class MainActivity extends Activity {
                     int next=reader.read();if(next!=-1)chars[count++]=(char)next;
                 }
                 String event=new JSONObject().put("job",job).put("chunk",new String(chars,0,count)).toString();
-                runOnUiThread(()->{if(!destroyed&&session==scope.epoch&&web!=null)web.evaluateJavascript("window.taskyAiChunk("+event+")",null);});
+                runOnUiThread(()->{if(!destroyed&&!call.isCanceled()&&session==scope.epoch&&web!=null)web.evaluateJavascript("window.taskyAiChunk("+event+")",null);});
             }
             return receipt;
-        }finally{synchronized(sessionLock){activeCalls.remove(call);}}
+        }finally{synchronized(sessionLock){
+            activeCalls.remove(call);
+            if(job!=null&&aiCalls.get(job)==call)aiCalls.remove(job);
+        }}
     }
     private JSONObject uiState(JSONObject request,Scope scope)throws Exception{
         synchronized(sessionLock){

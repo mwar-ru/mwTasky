@@ -2,15 +2,21 @@ plugins { id 'com.android.application' }
 
 def ciStore = System.getenv('ANDROID_KEYSTORE_PATH')
 def updateRepo = 'mwar-ru/mwTasky'
+def updateHistoryAssets = layout.buildDirectory.dir('generated/updateHistoryAssets')
+def copyUpdateHistory = tasks.register('copyUpdateHistory', Copy) {
+    from(rootProject.file('CHANGELOG.md'))
+    into(updateHistoryAssets)
+}
 android {
+    sourceSets.main.assets.srcDir(updateHistoryAssets)
     namespace 'online.tasky.client'
     compileSdk 35
     defaultConfig {
         applicationId 'ru.mwar.mwtaskyandroid'
         minSdk 26
         targetSdk 35
-        versionCode 48
-        versionName '0.8.2'
+        versionCode 49
+        versionName '0.8.3'
         buildConfigField 'String', 'UPDATE_REPOSITORY', '"' + updateRepo + '"'
     }
     buildFeatures { buildConfig true }
@@ -33,6 +39,8 @@ android {
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+tasks.named('preBuild').configure { dependsOn(copyUpdateHistory) }
+
 dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'androidx.webkit:webkit:1.12.1'

@@ -42,7 +42,7 @@ final class AppUpdater {
     private String phase="idle", statusVersion="", statusError="";
     private int percent=0;
     private long receivedBytes,totalBytes,bytesPerSecond,lastDataAt;
-    private Candidate ready;
+    private Candidate ready,available;
     private boolean restored, installWhenVisible;
     private AlertDialog prompt;
 
@@ -50,6 +50,9 @@ final class AppUpdater {
         this.activity=activity;
         prefs=activity.getSharedPreferences("release_updates",Activity.MODE_PRIVATE);
         folder=new File(activity.getFilesDir(),"updates");
+        long opened=prefs.getLong("openedVersionCode",0);
+        if(opened>0&&opened<BuildConfig.VERSION_CODE)
+            prefs.edit().putLong("pendingHistoryVersion",BuildConfig.VERSION_CODE).apply();
         discardInstalledUpdate(activity);
     }
     // A replaced APK is no longer an available update. Preserve any newer record.
@@ -67,6 +70,8 @@ final class AppUpdater {
             context.getSystemService(NotificationManager.class).cancel(NOTICE);
         }catch(Exception ignored){ /* The existing verified restore path handles malformed records. */ }
     }
+    boolean openHistoryAfterUpdate(){return prefs.getLong("pendingHistoryVersion",0)==BuildConfig.VERSION_CODE;}
+    void markHistorySeen(){prefs.edit().remove("pendingHistoryVersion").apply();}
     JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);if("downloading".equals(phase))result.put("receivedBytes",receivedBytes).put("totalBytes",totalBytes).put("bytesPerSecond",bytesPerSecond).put("lastDataAt",lastDataAt);}catch(JSONException ignored){}return result;}
     private void state(String value,String version,int progress,String error){phase=value;statusVersion=version==null?"":version;percent=progress;statusError=error==null?"":error;}
     JSONObject settings(){JSONObject result=new JSONObject();try{result.put("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true)).put("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false)).put("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));}catch(JSONException ignored){}return result;}
@@ -119,11 +124,10 @@ final class AppUpdater {
     void check(boolean manual){
         if(closed)return;
         if(busy||(prompt!=null&&prompt.isShowing())){if(manual)message("Проверка обновлений уже открыта");return;}
-        if(ready!=null){if(manual)installReady();return;}
+        if(ready!=null){idle();return;}
         CHECK_SCHEDULE.handled(); // A manual network check also satisfies this process launch.
-        busy=true;state("checking",null,0,null);
+        available=null;busy=true;state("checking",null,0,null);
         prefs.edit().putLong("lastAttempt",System.currentTimeMillis()).apply();
-        if(manual)message("Проверяем GitHub Releases…");
         worker.execute(()->{
             try {
                 PackageInfo installed=installedInfo();
@@ -142,12 +146,18 @@ final class AppUpdater {
                 Candidate next=new Candidate(tag,apkUrl,meta,release.isNull("body")?"":release.optString("body",""));
                 if(!UpdatePolicy.validMetadata(meta.getInt("schemaVersion"),meta.getString("applicationId"),activity.getPackageName(),next.code,tag,next.version,meta.getString("apk"),next.size,next.sha,meta.getString("signingCertificateSha256"),cert)||!tag.equals(meta.getString("tag"))||apkAsset.getLong("size")!=next.size)throw new IOException("Метаданные релиза или сертификат не совпадают.");
                 if(!UpdatePolicy.newer(versionCode(installed),next.code)){
-                    ui(()->{busy=false;idle();if(manual)alert("Обновлений нет",UpdatePolicy.noUpdateMessage(installed.versionName,next.version,next.notes));});return;
+                    ui(()->{busy=false;state("current",installed.versionName,0,null);});return;
                 }
-                ui(()->{busy=false;idle();if(manual){if(visible())offer(installed.versionName,next);else notifyUpdate(next,false);}else if(autoDownload())download(next,false);else notifyUpdate(next,false);});
+                ui(()->{
+                    busy=false;available=next;state("available",next.version,0,null);
+                    if(!manual){
+                        if(autoDownload())download(next,false);
+                        else notifyUpdate(next,false);
+                    }
+                });
             }catch(Exception e){
                 String msg=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Не удалось проверить релиз.";
-                ui(()->{busy=false;state("error",null,0,msg);if(manual)alert("Обновление недоступно",msg+"\nРепозиторий: "+REPO);});
+                ui(()->{busy=false;state("error",null,0,msg);});
             }
         });
     }
@@ -157,11 +167,6 @@ final class AppUpdater {
     private static final class Candidate{
         final long code,size;final String version,sha,url,notes,tag;final JSONObject meta;
         Candidate(String tag,String url,JSONObject meta,String notes)throws JSONException{this.tag=tag;this.url=url;this.meta=meta;code=meta.getLong("versionCode");size=meta.getLong("size");version=meta.getString("versionName");sha=meta.getString("sha256");this.notes=notes;}
-    }
-    private void offer(String current,Candidate c){
-        prompt=new AlertDialog.Builder(activity).setTitle("Доступно обновление")
-            .setMessage("Установлена: "+current+"\nНовая версия: "+c.version+"\nРазмер: "+String.format(java.util.Locale.ROOT,"%.1f МБ",c.size/1048576.0)+"\n\n"+UpdatePolicy.releaseNotes(c.notes))
-            .setNegativeButton("Позже",null).setPositiveButton("Скачать и установить",(d,w)->download(c,true)).show();
     }
     private void validateCandidate(Candidate next,PackageInfo current)throws Exception{
         JSONObject m=next.meta;
@@ -212,7 +217,7 @@ final class AppUpdater {
         });
     }
     void installReady(){
-        if(closed||busy||pendingInstall!=null||"installing".equals(phase)||(prompt!=null&&prompt.isShowing()))return;if(ready==null){check(true);return;}final Candidate candidate=ready;File dest=new File(folder,APK);busy=true;state("verifying",candidate.version,100,null);
+        if(closed||busy||pendingInstall!=null||"installing".equals(phase)||(prompt!=null&&prompt.isShowing()))return;if(ready==null){if(available!=null)download(available,true);return;}final Candidate candidate=ready;File dest=new File(folder,APK);busy=true;state("verifying",candidate.version,100,null);
         worker.execute(()->{try{validateFile(dest,candidate);ui(()->{busy=false;idle();if(visible())requestInstall(dest);else installWhenVisible=true;});}catch(Exception e){dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();ui(()->{ready=null;busy=false;cancelNotice();state("error",candidate.version,0,"Файл обновления повреждён или устарел. Скачайте его снова.");message(statusError);});}});
     }
     private void requestInstall(File file){

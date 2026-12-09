@@ -16,11 +16,23 @@ with sync_playwright() as pw:
         path=assets / route.request.url.rsplit('/', 1)[-1]))
     page.add_init_script((root / 'tests/mock-bridge.js').read_text() + """
         window.__taskyFixture.seedProfiles();
+        window.__fixtureJustUpdated=true;
         window.__taskyFixture.setHistory(5513);
         window.__fixtureActivity={5516:[{id:'66ffffff',owner_id:10,type:'timer_pause',created_at:'2099-01-01 10:00:00'}]};
         window.__fixtureDisableAutoRefresh=true;
         const originalCall=window.TaskyNative.call;
+        const heldStreams=new Map();
         window.TaskyNative.call=(id,cmd,json)=>{
+            if(cmd==='aiStop'){
+                const {job}=JSON.parse(json),request=heldStreams.get(job);
+                if(request){
+                    heldStreams.delete(job);
+                    window.taskyReply(request,false,'Запрос остановлен');
+                    // A late frame from the old job must not alter the chat.
+                    window.taskyAiChunk({job,line:JSON.stringify({message:{content:'Запоздавший фрагмент'}})});
+                }
+                return window.taskyReply(id,true,{});
+            }
             if(cmd!=='aiProvider')return originalCall(id,cmd,json);
             const p=JSON.parse(json);
             setTimeout(async()=>{
@@ -44,6 +56,11 @@ with sync_playwright() as pw:
                     window.__modelBodies??=[];window.__modelBodies.push(JSON.parse(p.bodyText));
                     if(window.__modelBodies.length===1)await new Promise(resolve=>{window.__finishFirstAnswer=resolve;document.documentElement.dataset.heldAnswer='1';});
                     const last=JSON.parse(p.bodyText).messages.at(-1).content;
+                    if(last==='Запрос для остановки'){
+                        heldStreams.set(p.job,id);
+                        window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{content:'Часть ответа'}})});
+                        return;
+                    }
                     const answer=window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
                     for(const frame of [{message:{content:answer}},{done:true,prompt_eval_count:42,eval_count:3}]){
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
@@ -55,8 +72,14 @@ with sync_playwright() as pw:
     """)
     page.goto('https://fixture.test/index.html')
     button = lambda name: page.get_by_role('button', name=name, exact=True)
+    expect(page.get_by_role('heading', name='История обновлений')).to_be_visible()
+    expect(page.locator('.update-history .markdown strong')).to_have_text('Новые функции')
+    page.locator('.update-history summary').filter(has_text='9.8.6').click()
+    expect(page.locator('.update-history')).to_contain_text('Исправления')
+    button('Готово').click()
     expect(page.locator('.timer-dock')).to_have_attribute('data-task-id','5516')
     button('Ещё').click()
+    expect(page.locator('.footnote')).to_contain_text('mwTasky 9.8.7')
     page.get_by_role('button', name='ИИ и промпты', exact=False).click()
     button('Ollama').click()
     page.get_by_label('Контекст по умолчанию, токенов').fill('65536')
@@ -221,5 +244,18 @@ with sync_playwright() as pw:
     assert [entry['task']['id'] for entry in feed_records if 'task' in entry] == [5513]
     assert len({entry['event']['id'] for entry in feed_records if 'event' in entry}) == sum(
         'event' in entry for entry in feed_records)
+    composer = page.get_by_label('Сообщение для ИИ')
+    expect(button('Отправить сообщение')).to_be_enabled()
+    composer.fill('Запрос для остановки')
+    button('Отправить сообщение').click()
+    expect(page.locator('.ai-stream')).to_contain_text('Часть ответа')
+    button('STOP').click()
+    expect(button('Отправить сообщение')).to_be_enabled()
+    expect(page.locator('.ai-status')).to_contain_text('Генерация остановлена')
+    expect(page.locator('.ai-message').last).to_contain_text('Часть ответа')
+    expect(page.locator('.ai-thread')).not_to_contain_text('Запоздавший фрагмент')
+    composer.fill('Можно продолжать')
+    button('Отправить сообщение').click()
+    expect(page.locator('.ai-message').last).to_contain_text('Ответ')
     assert not errors, errors
     browser.close()

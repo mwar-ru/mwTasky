@@ -880,8 +880,8 @@ with sync_playwright() as pw:
     expect(page.locator('.update-control .update-eta')).to_have_text('')
     assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
     page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.17',percent:100})")
-    expect(page.locator('.update-control .update-title')).to_have_text('Установить обновление')
-    page.locator('.update-control').click()
+    expect(page.locator('.update-control .update-details')).to_have_text('Версия 0.6.17 скачана')
+    button('Установить обновление').click()
     page.wait_for_function('window.__updateInstalls===1')
     page.evaluate("window.__taskyFixture.updateState({phase:'idle'})")
 
@@ -994,8 +994,13 @@ with sync_playwright() as pw:
 
     # Real task URLs and accessible named controls replace the expert forms.
     nav('Ещё')
-    page.get_by_text('Проверить обновления', exact=True).click()
-    page.wait_for_function('window.__updateChecks === 1')
+    button('Проверить обновления').click()
+    expect(page.locator('.update-control .update-details')).to_have_text('Установлена последняя версия 9.8.7')
+    expect(button('Скачать и установить обновление')).to_be_hidden()
+    button('Проверить обновления').click()
+    expect(page.locator('.update-control .update-details')).to_have_text('Доступна версия 9.8.8')
+    expect(button('Скачать и установить обновление').locator('svg')).to_be_visible()
+    button('Скачать и установить обновление').click()
     page.wait_for_function('window.__updateInstalls === 2')
     expect(page.locator('.update-control .update-title')).to_have_text('Установка обновления…')
     page.evaluate("window.__taskyFixture.updateState({phase:'idle'})")

@@ -16,7 +16,7 @@ const {iconPng}=require('./icon.cjs');
 const A=N.API, HOME='tasky://app/index.html';
 const ASSETS=path.join(__dirname,'../app/src/main/assets');
 const FILES=new Set(['index.html','style.css','desktop.css','spec.js','project-icons.js','api.js','avatars.js','reports.js','ui-state.js','app.js','desktop-menu.js']);
-const SCOPED=new Set(['send','avatar','timerHistory','uiState','pick','importFile','clipboardFiles','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig','aiProvider']);
+const SCOPED=new Set(['send','avatar','timerHistory','uiState','pick','importFile','clipboardFiles','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig','aiProvider','aiStop']);
 const PROTOCOL='mwtaskyandroid';
 function parseIncoming(args){for(const arg of args||[]){try{if(arg.startsWith(PROTOCOL+':')){const u=new URL(arg);if(u.host==='task'&&u.searchParams.get('url')){const link=P.taskLink(u.searchParams.get('url'));if(link)return link;}}const link=P.taskLink(arg);if(link)return link;}catch{}}return null;}
 function validateIcons(catalogue){if(!catalogue||typeof catalogue!=='object'||Array.isArray(catalogue)||Object.keys(catalogue).length>2000||Buffer.byteLength(JSON.stringify(catalogue))>2*1024*1024)throw Error('Invalid project icon catalogue');const out={};for(const [key,item] of Object.entries(catalogue)){if(!/^[1-9]\d{0,3}$/.test(key)||+key>2000||!item)throw Error('Invalid icon');if(item.png){if(!/^icofont-[a-z0-9-]{1,100}$/.test(item.name)||item.png.length>16000||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.png))throw Error('Invalid icon');const bytes=Buffer.from(item.png.slice(22),'base64');if(bytes.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Invalid PNG');const {w,h}=N.boundedImage(bytes);if(w>96||h>96)throw Error('Icon too large');out[key]={png:item.png,name:item.name};}else{if(!Array.isArray(item.viewBox)||item.viewBox.length!==4||!item.viewBox.every((v,i)=>Number.isFinite(v)&&(i<2||v>0))||!Array.isArray(item.paths)||!item.paths.length||item.paths.length>64)throw Error('Invalid vector');out[key]={viewBox:item.viewBox,paths:item.paths.map(v=>{if(typeof v.d!=='string'||v.d.length>65536||!/^\s*[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\s-]*$/.test(v.d))throw Error('Invalid vector path');if(v.stroke&&(!Number.isFinite(v.width)||v.width<=0||v.width>1000))throw Error('Invalid stroke');return v.stroke?{d:v.d,stroke:true,width:v.width}:{d:v.d};})};}}return out;}
@@ -31,6 +31,7 @@ function run(options={}){
     let win=null,tray=null,vault=null,quitting=false,quittingRequested=false,photoSources=new Map(),avatarCache=new Map(),avatarPending=new Map(),files=new Map(),imports=new Map();
     const importRoot=path.join(app.getPath('userData'),'attachment-cache');
     let testNotice=null,uiReadBase=null,lastSharedPoll=0,timerNotification=null,timerRetryAt=0;
+    const aiRequests=new Map();
     let generation=0,controller=new AbortController(),authBusy=false,dialogBusy=false,polling=false,nextPoll=0,pollTimer,notification=null,notificationInbox=false,taskUrl=parseIncoming(process.argv),updateBusy=false,updateTimer=null,updateNotice=null,updateProgress=null,lastUpdateNotice="",lastNetworkError="",wasOnline=true;
     const signal=(kind,value)=>{if(win&&!win.isDestroyed())win.webContents.send('tasky:signal',kind,value);};
     function snapshot(){return vault.snapshot();}
@@ -67,7 +68,7 @@ function run(options={}){
         changed:(scope,taskId)=>{if(timerController.current(scope)){vault.transaction(()=>{(vault.get(scope.id).extras||={}).lastTimerTaskId=taskId;});signal('timerChanged');}}
     });
     function appPrefs(){let autoStart=!!vault.state.appSettings?.autoStart;if(app.isPackaged){try{if(process.platform==='win32')autoStart=app.getLoginItemSettings({path:process.execPath,args:['--hidden']}).openAtLogin;else if(process.platform==='linux')autoStart=fs.existsSync(autostartFile())&&fs.readFileSync(autostartFile(),'utf8').includes('X-mwTaskyAndroid-Owned=true');}catch{}}return {closeToTray:vault.state.appSettings?.closeToTray!==false,autoStart,autoCheckUpdates:vault.state.appSettings?.autoCheckUpdates!==false,autoDownloadUpdates:vault.state.appSettings?.autoDownloadUpdates===true,autoInstallUpdates:vault.state.appSettings?.autoInstallUpdates===true};}
-    function syncTray(){if(!tray||tray.isDestroyed())return;const p=vault.active(),count=(p?.feed?.pending?.length||0)+(p?.feed?.overflow||0),state=timerController.visible,scope=timerScope();tray.setToolTip('mwTasky'+(count?' · '+count:'')+(state?' · '+T.duration(timerController.elapsed()):''));tray.setContextMenu(Menu.buildFromTemplate([{label:'Открыть mwTasky',click:ensureWindow},...(state&&scope?[{label:(state.stamp?'Таймер: ':'На паузе: ')+state.title.slice(0,80),click:()=>openTimerTask(scope,state)},...(scope.scopes.includes('tasks:write')?[{label:state.stamp?'Пауза таймера':'Возобновить таймер',click:()=>runTimerAction(scope,state,state.stamp?'pause':'start')}]:[]),{label:'Показать уведомление таймера',click:()=>{closeTimerNotice();timerRetryAt=0;showTimerNotice(scope,state);}},...(!state.stamp?[{label:'Скрыть таймер на паузе',click:()=>{void timerController.dismiss(scope,state).catch(()=>{});}}]:[])]:[]),{label:'Уведомления'+(count?' ('+count+')':''),click:()=>{notificationInbox=true;ensureWindow();signal('notification');}},{label:updateState.phase==='ready'?'Установить обновление':'Проверить обновления',click:()=>checkUpdates().catch(e=>dialog.showErrorBox('mwTasky',publicError(e)))},{type:'separator'},{label:'Выход',click:()=>requestQuit()}]));}
+    function syncTray(){if(!tray||tray.isDestroyed())return;const p=vault.active(),count=(p?.feed?.pending?.length||0)+(p?.feed?.overflow||0),state=timerController.visible,scope=timerScope();tray.setToolTip('mwTasky'+(count?' · '+count:'')+(state?' · '+T.duration(timerController.elapsed()):''));tray.setContextMenu(Menu.buildFromTemplate([{label:'Открыть mwTasky',click:ensureWindow},...(state&&scope?[{label:(state.stamp?'Таймер: ':'На паузе: ')+state.title.slice(0,80),click:()=>openTimerTask(scope,state)},...(scope.scopes.includes('tasks:write')?[{label:state.stamp?'Пауза таймера':'Возобновить таймер',click:()=>runTimerAction(scope,state,state.stamp?'pause':'start')}]:[]),{label:'Показать уведомление таймера',click:()=>{closeTimerNotice();timerRetryAt=0;showTimerNotice(scope,state);}},...(!state.stamp?[{label:'Скрыть таймер на паузе',click:()=>{void timerController.dismiss(scope,state).catch(()=>{});}}]:[])]:[]),{label:'Уведомления'+(count?' ('+count+')':''),click:()=>{notificationInbox=true;ensureWindow();signal('notification');}},{label:'Обновления',click:openUpdateSettings},{type:'separator'},{label:'Выход',click:()=>requestQuit()}]));}
     function removeFile(id){const pending=imports.get(id),file=files.get(id);imports.delete(id);files.delete(id);const target=pending?.path||(file?.temporary?file.path:null);if(target)try{fs.unlinkSync(target);}catch{}}
     function clearFiles(){for(const id of [...imports.keys(),...files.keys()])removeFile(id);}
     const metadata=({id,name,mime,size})=>({id,name,mime,size});
@@ -75,7 +76,7 @@ function run(options={}){
     function beginImport(p){const mime=validMime(p.mime)?p.mime.toLowerCase():'application/octet-stream',name=P.safeName(p.name);if(!Number.isSafeInteger(p.size)||p.size<0||p.size>N.fileLimit(mime)||files.size+imports.size>=50)throw Error('File selection limit');const id=crypto.randomUUID(),target=path.join(importRoot,id);fs.mkdirSync(importRoot,{recursive:true,mode:0o700});fs.closeSync(fs.openSync(target,'wx',0o600));imports.set(id,{id,path:target,name,mime,size:p.size,written:0,temporary:true});return {id};}
     function appendImport(p){const item=imports.get(p.id);if(!item||p.offset!==item.written||typeof p.data!=='string'||p.data.length>524288||!p.data.length||p.data.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(p.data))throw Error('Invalid file chunk');const bytes=Buffer.from(p.data,'base64');if(item.written+bytes.length>item.size)throw Error('File size limit');fs.appendFileSync(item.path,bytes);item.written+=bytes.length;return {written:item.written};}
     function finishImport(p){const item=imports.get(p.id);if(!item||item.written!==item.size)throw Error('Invalid file size');const st=fs.statSync(item.path);if(st.size!==item.size)throw Error('Invalid file size');imports.delete(p.id);files.set(p.id,{...item,mtimeMs:st.mtimeMs});return metadata(item);}
-    function resetSession(){clearFiles();uiReadBase=null;lastSharedPoll=0;controller.abort();controller=new AbortController();generation++;timerController.reset();timerRetryAt=0;photoSources=new Map();avatarCache=new Map();avatarPending=new Map();files=new Map();nextPoll=0;closeNotice();syncTray();const p=vault.active();if(p?.photo)photoSources.set(p.userId,p.photo);if(p?.sharedConfig?.folder)syncShared(p.id,false);}
+    function resetSession(){clearFiles();uiReadBase=null;lastSharedPoll=0;controller.abort();aiRequests.clear();controller=new AbortController();generation++;timerController.reset();timerRetryAt=0;photoSources=new Map();avatarCache=new Map();avatarPending=new Map();files=new Map();nextPoll=0;closeNotice();syncTray();const p=vault.active();if(p?.photo)photoSources.set(p.userId,p.photo);if(p?.sharedConfig?.folder)syncShared(p.id,false);}
     function syncShared(id,notify=true){const p=vault.get(id);if(!p?.sharedConfig?.folder)return;try{const candidate=structuredClone(p);const result=C.sync(candidate);const before=JSON.stringify([p.uiState,p.feed?.settings,p.sharedConfig]);if(before!==JSON.stringify([candidate.uiState,candidate.feed?.settings,candidate.sharedConfig]))vault.transaction(()=>{const q=vault.get(id);q.uiState=candidate.uiState;q.feed=candidate.feed;q.sharedConfig=candidate.sharedConfig;});if(result.changed&&vault.active()?.id===id){nextPoll=0;if(!P.settings(vault.get(id).feed?.settings).enabled)closeNotice();if(notify)signal('profileConfigChanged');}}catch(e){try{const error='Не удалось синхронизировать внешний конфиг. Проверьте папку, доступ и формат файла.';if(p.sharedConfig.error!==error){vault.transaction(()=>{vault.get(id).sharedConfig.error=error;});}}catch{}}}
     function scoped(p,command){const current=vault.active();const expected=p.expectedProfileId;const bootMe=command==='send'&&p.operation==='getMe'&&expected==null;const noProfile=['logout','release'].includes(command)||(['uiState','timerHistory'].includes(command)&&p.action==='read');if(!current){if(noProfile&&expected==null)return null;throw Error('No active connection');}if(expected!==current.id&&!bootMe)throw Error('Connection changed');return current;}
     function checkScope(id,epoch){if(generation!==epoch||vault.active()?.id!==id)throw Error('Connection changed');}
@@ -108,7 +109,22 @@ function run(options={}){
     }
     function autostartFile(){const root=process.env.XDG_CONFIG_HOME&&path.isAbsolute(process.env.XDG_CONFIG_HOME)?process.env.XDG_CONFIG_HOME:path.join(os.homedir(),'.config');return path.join(root,'autostart','mwTaskyAndroid.desktop');}
     function setAutostart(enabled){if(options.test||!app.isPackaged)throw Error('Autostart is available in installed builds only');if(process.platform==='win32'){app.setLoginItemSettings({openAtLogin:enabled,path:process.execPath,args:['--hidden']});return;}if(process.platform!=='linux')throw Error('Unsupported platform');const file=autostartFile();const marker='X-mwTaskyAndroid-Owned=true';if(fs.existsSync(file)&&!fs.readFileSync(file,'utf8').includes(marker))throw Error('Existing autostart entry is not owned by this app');if(!enabled){if(fs.existsSync(file))fs.unlinkSync(file);return;}const target=process.env.APPIMAGE||process.execPath;if(!path.isAbsolute(target)||/[\r\n]/.test(target))throw Error('Invalid executable');const escaped=target.replace(/[%]/g,'%%').replace(/[\\"$`]/g,'\\$&');fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,`[Desktop Entry]\nType=Application\nName=mwTasky\nExec="${escaped}" --hidden\nTerminal=false\n${marker}\n`,{mode:0o600});}
-    function notifyUpdate(info,ready){if(!Notification.isSupported())return;const key=info.tag+(ready?':ready':':available');if(lastUpdateNotice===key)return;lastUpdateNotice=key;try{updateNotice=new Notification({title:'mwTasky — обновление',body:info.tag+(ready?' скачано. Нажмите для установки.':' доступно. Нажмите для просмотра.'),icon:nativeImage.createFromBuffer(iconPng(64))});updateNotice.on('click',()=>{ensureWindow();void checkUpdates().catch(e=>dialog.showErrorBox('mwTasky',publicError(e)));});updateNotice.show();}catch{}}
+    function openUpdateSettings(){ensureWindow();signal('openUpdateSettings');}
+    function notifyUpdate(info,ready){if(!Notification.isSupported())return;const key=info.tag+(ready?':ready':':available');if(lastUpdateNotice===key)return;lastUpdateNotice=key;try{updateNotice=new Notification({title:'mwTasky — обновление',body:info.tag+(ready?' скачано. Нажмите для установки.':' доступно. Нажмите для просмотра.'),icon:nativeImage.createFromBuffer(iconPng(64))});updateNotice.on('click',openUpdateSettings);updateNotice.show();}catch{}}
+    function markUpdateHistorySeen(){
+        vault.transaction(()=>{vault.state.updateHistoryVersion=app.getVersion();});
+    }
+    function shouldOpenUpdateHistory(){
+        if(!app.isPackaged)return false;
+        const previous=vault.state.updateHistoryVersion;
+        if(previous)return P.newer('v'+app.getVersion(),previous);
+        // Older builds don't have a history marker. Preserve the upgrade
+        // experience for existing profiles and installer handoffs.
+        const existing=Array.isArray(vault.state.profiles)&&vault.state.profiles.length>0;
+        if(existing||fs.existsSync(updateRecord))return true;
+        try{markUpdateHistorySeen();}catch{}
+        return false;
+    }
     const updateCache=path.join(app.getPath('userData'),'update-cache'),updateRecord=path.join(updateCache,'ready.json');
     let updateState={phase:'idle'},updateReady=null;
     function updateStatus(phase,extra={}){updateState={phase,...extra};updateProgress=phase==='downloading'?extra.percent:null;signal('updateState');}
@@ -151,32 +167,59 @@ function run(options={}){
         try{updateNotice?.close();}catch{}await requestQuit(true);return true;
     }
     async function checkUpdates({silent=false,action='check'}={}){
-        if(updateBusy||quittingRequested||quitting)return {done:false,busy:true};updateBusy=true;let installing=false,failed=false;
+        if(updateBusy||quittingRequested||quitting)return {done:false,busy:true};
+        updateBusy=true;
         try{
             if(updateReady){
-                if(!silent||action==='startup'&&U.installOnStartup(true,updateReady.installerStarted)){installing=await installReady();return {done:true,installing};}
-                if(!updateReady.installerStarted){notifyUpdate(updateReady.info,true);return {done:true};}
-                if(action==='startup')return {done:true};
+                if(action==='install'||action==='startup'&&U.installOnStartup(true,updateReady.installerStarted)){
+                    return {done:true,installing:await installReady()};
+                }
+                if(silent&&!updateReady.installerStarted){
+                    readyStatus();notifyUpdate(updateReady.info,true);return {done:true};
+                }
             }
-            if(action==='install'||action==='startup')return {done:true};
+            if(action==='startup')return {done:true};
+
             updateStatus('checking');
             const info=await U.getRelease(app.getVersion(),process.platform,process.env.APPIMAGE);
             const canInstall=app.isPackaged&&info.canInstall&&!!info.asset&&process.arch==='x64';
-            if(!info.newer){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});if(!silent)await dialog.showMessageBox(win,{title:'mwTasky',type:'info',message:'Обновлений нет',detail:'Установлена: '+info.current+'\nПоследняя стабильная: '+info.tag+'\n\n'+(info.notes||''),buttons:['OK']});return {done:true};}
-            if(updateReady&&updateReady.info.tag===info.tag)return {done:true};
-            if(updateReady){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});}
-            const getFile=async(existing)=>{if(!existing)updateStatus('downloading',{version:info.tag,percent:0,receivedBytes:0,totalBytes:info.asset.size,bytesPerSecond:0,lastDataAt:Date.now()});const file=existing||await U.download(info.asset,updateCache,{onProgress:(n,detail)=>updateStatus('downloading',{version:info.tag,percent:n,...detail}),onVerify:()=>updateStatus('verifying',{version:info.tag,percent:100})});await rememberReady(info,file);};
-            const finishDownload=async(existing)=>{await getFile(existing);if(U.installOnDownload(!silent,appPrefs().autoCheckUpdates&&appPrefs().autoDownloadUpdates&&appPrefs().autoInstallUpdates)){installing=await installReady();}else notifyUpdate(info,true);return {done:true,installing};};
+            if(!info.newer){
+                updateReady=null;
+                await fsp.unlink(updateRecord).catch(()=>{});
+                updateStatus('current',{version:info.current});
+                return {done:true};
+            }
+            if(updateReady?.info.tag===info.tag){
+                readyStatus();return {done:true};
+            }
+            if(updateReady){
+                updateReady=null;
+                await fsp.unlink(updateRecord).catch(()=>{});
+            }
             const existing=canInstall?await U.cachedFile(info.asset,updateCache):null;
-            if(silent){if(canInstall&&(existing||appPrefs().autoCheckUpdates&&appPrefs().autoDownloadUpdates))return await finishDownload(existing);notifyUpdate(info,false);return {done:true};}
-            const detail='Установлена: '+info.current+'\nПоследняя стабильная: '+info.tag+'\n\n'+(info.notes||'Описание релиза недоступно.');
-            const buttons=canInstall?[existing?'Установить':'Скачать и установить','Открыть релиз','Позже']:['Открыть релиз','Позже'];
-            const result=await dialog.showMessageBox(win,{title:'mwTasky',type:'info',message:'Доступно обновление',detail:detail+(canInstall?'\n\nПосле проверки пакета приложение сохранит настройки и завершится для установки. Размер и SHA-256 проверяются по GitHub; отдельная подпись пакета ПК пока не используется.':'\n\nУстановите вручную из официального релиза.'),buttons,defaultId:0,cancelId:buttons.length-1,noLink:true});
-            if(result.response===buttons.length-1)return {done:true};
-            if(!canInstall||result.response===1){await shell.openExternal(info.page);return {done:true};}
-            return await finishDownload(existing);
-        }catch(e){failed=true;if(updateReady){readyStatus();if(silent)notifyUpdate(updateReady.info,true);}else updateStatus('error',{error:publicError(e)});throw e;}
-        finally{updateBusy=false;if(!installing&&!failed)readyStatus();syncTray();}
+            const prefs=appPrefs();
+            if(canInstall&&(existing||action==='install'||silent&&prefs.autoDownloadUpdates)){
+                if(!existing)updateStatus('downloading',{version:info.tag,percent:0,receivedBytes:0,totalBytes:info.asset.size,bytesPerSecond:0,lastDataAt:Date.now()});
+                const file=existing||await U.download(info.asset,updateCache,{
+                    onProgress:(percent,detail)=>updateStatus('downloading',{version:info.tag,percent,...detail}),
+                    onVerify:()=>updateStatus('verifying',{version:info.tag,percent:100})
+                });
+                await rememberReady(info,file);
+                if(U.installOnDownload(action==='install',silent&&prefs.autoCheckUpdates&&prefs.autoDownloadUpdates&&prefs.autoInstallUpdates)){
+                    return {done:true,installing:await installReady()};
+                }
+                if(silent)notifyUpdate(info,true);
+            }else{
+                updateStatus('available',{version:info.tag,manualInstall:!canInstall});
+                if(action==='install'&&!canInstall)await shell.openExternal(info.page);
+                else if(silent)notifyUpdate(info,false);
+            }
+            return {done:true};
+        }catch(e){
+            if(updateReady){readyStatus();if(silent)notifyUpdate(updateReady.info,true);}
+            else updateStatus('error',{error:publicError(e)});
+            throw e;
+        }finally{updateBusy=false;syncTray();}
     }
     function retryNetwork(){avatarCache.clear();nextPoll=0;lastNetworkError='';void hydrateOwn();void poll();void timerController.refresh(true);signal('networkRestored');}
     async function networkDiagnostics(){const base=options.test?{online:true,proxy:'direct'}:await N.diagnostics();const profile=vault.active();let apiStatus=null;if(profile){try{const r=await transport(A.request('getMe'),profile.token,controller.signal);apiStatus=r.status;}catch(e){lastNetworkError=publicError(e);}}return {...base,apiStatus,lastError:lastNetworkError};}
@@ -229,7 +272,7 @@ function run(options={}){
                 case 'togglefullscreen':win.setFullScreen(!win.isFullScreen());break;
                 default:throw Error('Invalid desktop menu action');
             }return {done:true};}
-        case 'boot':return snapshot();
+        case 'boot':return {...snapshot(),appVersion:app.getVersion(),openUpdateHistory:shouldOpenUpdateHistory()};
         case 'login':return authenticate(String(p.token||'').trim(),null);
         case 'profiles':{
             if(p.action==='list')return snapshot();
@@ -241,9 +284,26 @@ function run(options={}){
         case 'send':return send(p,profile,epoch);
         case 'avatar':return avatar(p.user_id,id,epoch);
         case 'timerHistory':if(p.action==='read')return {task_id:profile?.extras?.lastTimerTaskId||null};if(p.action==='write'&&!P.pos(p.task_id))throw Error('Invalid task ID');if(!['write','clear'].includes(p.action))throw Error('Invalid action');return vault.transaction(()=>{const e=vault.get(id).extras||={};e.lastTimerTaskId=p.action==='write'?p.task_id:null;return {saved:true};});
-        case 'aiProvider':return require('./ai-provider.cjs').request(p,profile,controller.signal,
-            (key,value)=>vault.transaction(()=>{const q=vault.get(id);q.aiSecrets||={};if(value)q.aiSecrets[key]=value;else delete q.aiSecrets[key];}),
-            chunk=>{if(generation===epoch&&vault.active()?.id===id)signal('aiChunk',{job:p.job,chunk});});
+        case 'aiStop':{
+            const active=aiRequests.get(p.job);
+            if(active)active.abort();
+            return {};
+        }
+        case 'aiProvider':{
+            const request=p.stream?new AbortController():null;
+            if(request){
+                if(typeof p.job!=='string'||!/^[a-f0-9-]{36}$/.test(p.job)||aiRequests.has(p.job))throw Error('Invalid AI job');
+                aiRequests.set(p.job,request);
+            }
+            const requestSignal=request?AbortSignal.any([controller.signal,request.signal]):controller.signal;
+            try{
+                return await require('./ai-provider.cjs').request(p,profile,requestSignal,
+                    (key,value)=>vault.transaction(()=>{const q=vault.get(id);q.aiSecrets||={};if(value)q.aiSecrets[key]=value;else delete q.aiSecrets[key];}),
+                    chunk=>{if(!requestSignal.aborted&&generation===epoch&&vault.active()?.id===id)signal('aiChunk',{job:p.job,chunk});});
+            }finally{
+                if(request&&aiRequests.get(p.job)===request)aiRequests.delete(p.job);
+            }
+        }
         case 'uiState':if(p.action==='read'){if(profile?.sharedConfig?.folder)syncShared(id,false);uiReadBase=C.cleanUI(profile?.uiState);return {state:profile?.uiState||{}};}if(p.action!=='write'||!p.state||typeof p.state!=='object'||Array.isArray(p.state)||Buffer.byteLength(JSON.stringify(p.state))>1024*1024)throw Error('Invalid saved state');{const input=C.cleanUI(p.state);vault.transaction(()=>{const q=vault.get(id);q.uiState=q.sharedConfig?.folder?C.mergeUI(q.uiState,uiReadBase||q.uiState,input):input;});uiReadBase=input;syncShared(id);return {saved:true};}
         case 'profileConfig':{if(p.action==='read')return C.status(profile);if(p.action==='sync'){syncShared(id);return C.status(vault.get(id));}if(p.action==='disconnect'){vault.transaction(()=>{delete vault.get(id).sharedConfig;});return C.status(vault.get(id));}if(p.action!=='choose')throw Error('Invalid profile config action');if(dialogBusy)throw Error('File dialog already open');dialogBusy=true;try{const result=await dialog.showOpenDialog(win,{title:'Папка внешнего конфига профиля',properties:['openDirectory','createDirectory']});checkScope(id,epoch);if(result.canceled||!result.filePaths[0])return C.status(profile);const folder=await fsp.realpath(result.filePaths[0]);checkScope(id,epoch);vault.transaction(()=>{const q=vault.get(id);if(q.sharedConfig?.folder!==folder)q.sharedConfig={folder};});syncShared(id);return C.status(vault.get(id));}finally{dialogBusy=false;}}
         case 'timerDock':if(p.action==='write'){const c=p.collapsed;if(c!==null&&(!c||!P.pos(c.id)||typeof c.running!=='boolean'||!Number.isSafeInteger(c.work_time)||c.work_time<0||c.stamp!==null&&(!Number.isSafeInteger(c.stamp)||c.stamp<0)||c.hidden!==undefined&&typeof c.hidden!=='boolean'||c.state!=null&&!['open','done','review','deferred'].includes(c.state)))throw Error('Invalid timer state');vault.transaction(()=>{(vault.get(id).extras||={}).collapsed=c;});}else if(p.action!=='read')throw Error('Invalid action');return {collapsed:vault.get(id).extras?.collapsed||null};
@@ -253,7 +313,12 @@ function run(options={}){
         case 'takeTaskLink':{const url=taskUrl;taskUrl=null;return {url};}
         case 'linkSettings':await dialog.showMessageBox(win,{message:'Ссылки Tasky',detail:'Вставьте HTTPS-ссылку на задачу в приложении. Автоматическое перенаправление HTTPS из браузера требует настройки владельцем домена. Для интеграций доступна схема mwtaskyandroid.'});return {done:true};
         case 'takeNotificationInbox':{const show=notificationInbox;notificationInbox=false;return {show};}
-        case 'updates':if(p.action==='status')return updateState;if(p.action&&!['check','install'].includes(p.action))throw Error('Invalid update action');return checkUpdates({action:p.action||'check'});
+        case 'updates':
+            if(p.action==='status')return updateState;
+            if(p.action==='history')return {markdown:await fsp.readFile(path.join(__dirname,'../CHANGELOG.md'),'utf8')};
+            if(p.action==='historySeen'){markUpdateHistorySeen();return {};}
+            if(p.action==='settings')return appPrefs();
+            if(p.action==='configure')return dispatch('desktopSettings',{...p,action:'write'});if(p.action&&!['check','install'].includes(p.action))throw Error('Invalid update action');return checkUpdates({action:p.action||'check'});
         case 'desktopSettings':{if(p.action==='read')return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning,updateProgress};if(p.action!=='write')throw Error('Invalid settings action');const previous=appPrefs();if(p.autoStart!==undefined&&!!p.autoStart!==previous.autoStart)setAutostart(!!p.autoStart);const result=vault.transaction(()=>{vault.state.appSettings={closeToTray:p.closeToTray===undefined?previous.closeToTray:p.closeToTray!==false,autoStart:p.autoStart===undefined?previous.autoStart:!!p.autoStart,autoCheckUpdates:p.autoCheckUpdates===undefined?previous.autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===undefined?previous.autoDownloadUpdates:p.autoDownloadUpdates===true,autoInstallUpdates:p.autoInstallUpdates===undefined?previous.autoInstallUpdates:p.autoInstallUpdates===true};return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning};});return result;}
         case 'networkDiagnostics':return networkDiagnostics();
         case 'retryNetwork':retryNetwork();return {done:true};

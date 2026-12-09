@@ -1201,3 +1201,12 @@ textarea.markdown-storage[hidden] { display:none!important; }
 .ai-scroll {overflow-anchor:none}
 .ai-message[data-role=user] {background:color-mix(in srgb,var(--card-tone-1,var(--surface)) 91%,var(--accent))}
 .ai-message[data-role=assistant] {background:var(--card-tone-0,var(--surface2))}
+
+.update-control {display:flex;align-items:center;gap:8px}
+.update-check {display:flex;align-items:center;gap:8px;flex:1;min-width:0;background:transparent;color:inherit;text-align:start;padding:0}
+.update-check:disabled {opacity:1}
+.update-install {flex:none;width:40px;padding:0;display:grid;place-items:center}
+.update-install[hidden] {display:none}
+.update-history details {border:1px solid var(--element-line,var(--line));border-radius:8px;padding:10px;overflow-wrap:anywhere}
+.update-history summary {cursor:pointer;font-weight:600}
+.update-history details > .markdown {margin-top:8px}

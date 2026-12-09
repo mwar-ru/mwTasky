@@ -44,7 +44,7 @@ window.__requests=[];
 window.__avatarRequests=[];
 window.__nativeRequests=[];
 const omittedDoneRows=new Set();
-let failTimerRead=false,failCommentWrite=false,failProfileSwitch=null,contextProfileId=null,omitImageUrl=false;let mockUpdateState={phase:'idle'},mockUpdateTimer=null;
+let failTimerRead=false,failCommentWrite=false,failProfileSwitch=null,contextProfileId=null,omitImageUrl=false;let mockUpdateState={phase:'idle'};
 const PROFILE_IDS={primary:'11111111-1111-4111-8111-111111111111',secondary:'22222222-2222-4222-8222-222222222222',readonly:'33333333-3333-4333-8333-333333333333'};
 const clone=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value));
 function captureData(){return {users,groups,fields,projects,taskList,comments,timer,nextTask,nextProject,nextComment,failTimerRead};}
@@ -273,7 +273,7 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
 
 function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  switch(command){
- case 'boot':return profileSnapshot();
+ case 'boot':return {...profileSnapshot(),appVersion:'9.8.7',openUpdateHistory:window.__fixtureJustUpdated===true};
  case 'login':return connectProfile(fixtureTokens[p.token]);
  case 'profiles':{
   const action=p.action||'list';
@@ -352,7 +352,20 @@ function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  case 'retryNetwork':return {done:true};
  case 'timerDock':case 'projectIconImport':case 'deviceNotifications':{const record=profileRecord(capturedProfileId);if(!record)throw Error('Нет активного профиля');const extra=local.extras[record.id]||(local.extras[record.id]={});if(command==='timerDock'){if(p.action==='write')extra.collapsed=clone(p.collapsed);return {collapsed:extra.collapsed||null};}if(command==='projectIconImport'){if(p.action==='write')extra.catalogue=clone(p.catalogue);if(p.action==='clear')extra.catalogue={};return {catalogue:extra.catalogue||{}};}if(p.action==='write')extra.settings=clone(p.settings);return {settings:extra.settings||{enabled:false,fast:false,seconds:900,types:['comments','mentions','tasks','other']},pending:[],overflow:0,permission:true,fastRunning:!!extra.settings?.fast,lastPoll:''};}
  case 'pick':{if(nextPickedFiles){const batch=nextPickedFiles;nextPickedFiles=null;return batch.map(f=>{const file={id:'picked-'+(++importedSequence),name:f.name,mime:f.mime,size:f.size??32,complete:true};importedFiles.set(capturedProfileId+':'+file.id,file);return {id:file.id,name:file.name,mime:file.mime,size:file.size};});}const selected=[{id:'file-1',name:p.photo?'фото.png':'тест.pdf',mime:p.photo?'image/png':'application/pdf',size:17000}];if(p.multiple)selected.push({id:'file-2',name:'данные.txt',mime:'text/plain',size:12});return selected;}
- case 'updates':{if(p.action==='settings')return window.__mockUpdatePrefs||{autoCheckUpdates:true,autoDownloadUpdates:false,autoInstallUpdates:false};if(p.action==='configure'){window.__mockUpdatePrefs={autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===true,autoInstallUpdates:p.autoInstallUpdates===true};return window.__mockUpdatePrefs;}if(p.action==='status')return {...mockUpdateState};if(p.action==='install'){window.__updateInstalls=(window.__updateInstalls||0)+1;return {done:true};}window.__updateChecks=(window.__updateChecks||0)+1;if(mockUpdateState.phase==='idle'||mockUpdateState.phase==='error'){mockUpdateState={phase:'downloading',version:'0.6.12 (демо)',percent:0};clearInterval(mockUpdateTimer);mockUpdateTimer=setInterval(()=>{if(mockUpdateState.percent>=100){clearInterval(mockUpdateTimer);window.__updateInstalls=(window.__updateInstalls||0)+1;mockUpdateState={phase:'installing',version:'0.6.12 (демо)',percent:100};}else mockUpdateState={...mockUpdateState,percent:Math.min(100,mockUpdateState.percent+10)};},300);}return {done:true};}
+ case 'updates':{
+    if(p.action==='settings')return window.__mockUpdatePrefs||{autoCheckUpdates:true,autoDownloadUpdates:false,autoInstallUpdates:false};
+    if(p.action==='configure'){
+        window.__mockUpdatePrefs={autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===true,autoInstallUpdates:p.autoInstallUpdates===true};
+        return window.__mockUpdatePrefs;
+    }
+    if(p.action==='history')return {markdown:'# mwTasky v9.8.7\n\n- **Новые функции**\n\n# mwTasky v9.8.6\n\n- Исправления'};
+    if(p.action==='historySeen'){window.__fixtureJustUpdated=false;return {};}
+    if(p.action==='status')return {...mockUpdateState};
+    if(p.action==='install'){window.__updateInstalls=(window.__updateInstalls||0)+1;mockUpdateState={...mockUpdateState,phase:'installing'};return {done:true};}
+    window.__updateChecks=(window.__updateChecks||0)+1;
+    mockUpdateState=window.__updateChecks===1?{phase:'current',version:'9.8.7'}:{phase:'available',version:'9.8.8'};
+    return {done:true};
+ }
  case 'copy':window.__lastCopiedText=p.text;return {done:true};
  case 'takeTaskLink':{const url=window.__pendingTaskLink||null;window.__pendingTaskLink=null;return {url};}
  case 'openWeb':window.__lastOpenedWeb=p.url;return {done:true};
@@ -388,7 +401,7 @@ window.__taskyFixture={
  failNextProfileSwitch(status=401){failProfileSwitch={status,message:'Не удалось подключиться к сохранённому аккаунту'};},
  failNextCommentWrite(){failCommentWrite=true;},
  omitImageUrl(value=true){omitImageUrl=!!value;},
- updateState(value){clearInterval(mockUpdateTimer);mockUpdateState={...value};},
+ updateState(value){mockUpdateState={...value};},
  nextPick(files){nextPickedFiles=clone(files);},
  setRevoked(profileId,enabled=true){const record=profileRecord(profileId);if(!record)throw Error('Unknown fixture profile');enabled?revoked.add(record.fixture):revoked.delete(record.fixture);},
  delayNext(operation,ms=250,profileId=null){delayRules.push({operation,ms,profileId});},

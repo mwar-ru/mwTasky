@@ -255,9 +255,9 @@ let dockWrite=Promise.resolve();
 let importedIcons={},dockCollapsed=null, previewCache=new Map(), foreground=true, refreshRunning=false, refreshBackoffUntil=0;
 let projectDirectoryPending = null, projectDirectoryIds = null;
 let projectDirectoryLoadedAt = 0, projectDirectoryRevision = -1;
-let reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
+let appVersion='',reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
 function native(command, parameters = {}) {
-    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig', 'aiProvider'];
+    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig', 'aiProvider', 'aiStop'];
     const payload = scoped.includes(command) && activeProfileId ? {...parameters, expectedProfileId:activeProfileId} : parameters;
     if(desktopBridge)return desktopBridge.request(command,payload).then(result=>{if(!result?.ok)throw Error(result?.error||'Ошибка системного интерфейса');return result.value;});
     return new Promise((resolve, reject) => {
@@ -272,7 +272,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -288,17 +288,57 @@ function updateTransferText(state,now=Date.now()){
 }
 function paintUpdateControls(){
     const state=updateUiState,phase=state.phase||'idle',percent=Math.max(0,Math.min(100,Number(state.percent)||0));
-    const title=phase==='checking'?'Проверяем обновления…':phase==='downloading'?'Скачивание обновления · '+percent+'%':phase==='verifying'?'Проверяем файл обновления…':phase==='ready'?'Установить обновление':phase==='installing'?'Установка обновления…':'Проверить обновления';
+    const title=phase==='checking'?'Проверяем обновления…':phase==='downloading'?'Скачивание обновления · '+percent+'%':phase==='verifying'?'Проверяем файл обновления…':phase==='installing'?'Установка обновления…':'Проверить обновления';
+    const version=state.version||appVersion;
+    const result=phase==='current'?'Установлена последняя версия '+version:
+        phase==='available'?'Доступна версия '+version:
+        phase==='ready'?'Версия '+version+' скачана':
+        phase==='error'?(state.error||'Не удалось проверить обновления'):(state.version||'GitHub Releases');
     for(const node of document.querySelectorAll('.update-control')){
-        node.querySelector('.update-title').textContent=title;
-        node.querySelector('.update-details').textContent=state.version?(state.version+(phase==='ready'?' · Файл готов к установке':phase==='error'?' · '+(state.error||'Проверьте сеть'):'')):phase==='error'?(state.error||'Не удалось проверить обновление. Проверьте настройки сети.'):'GitHub Releases';
+        const setText=(selector,value)=>{const target=node.querySelector(selector);if(target.textContent!==value)target.textContent=value;};
+        setText('.update-title',title);setText('.update-details',result);
         const bar=node.querySelector('progress');bar.hidden=phase!=='downloading'&&phase!=='verifying';bar.value=phase==='verifying'?100:percent;
-        const transfer=node.querySelector('.update-transfer');transfer.hidden=phase!=='downloading';if(!transfer.hidden){const {size,speed,remaining}=updateTransferText(state);transfer.querySelector('.update-size').textContent=size;transfer.querySelector('.update-rate').textContent=speed;transfer.querySelector('.update-eta').textContent=remaining;}
-        node.disabled=['checking','downloading','verifying','installing'].includes(phase);
+        const transfer=node.querySelector('.update-transfer');transfer.hidden=phase!=='downloading';
+        if(!transfer.hidden){
+            const {size,speed,remaining}=updateTransferText(state);
+            setText('.update-size',size);setText('.update-rate',speed);setText('.update-eta',remaining);
+        }
+        const check=node.querySelector('.update-check'),install=node.querySelector('.update-install');
+        check.disabled=updateUiAction||['checking','downloading','verifying','installing'].includes(phase);
+        install.hidden=phase!=='available'&&phase!=='ready';
+        install.disabled=updateUiAction;
+        const label=phase==='ready'?'Установить обновление':state.manualInstall?'Открыть страницу релиза':'Скачать и установить обновление';
+        install.title=label;install.setAttribute('aria-label',label);
     }
 }
-async function readUpdateState(){if(updateUiReading||!document.querySelector('.update-control'))return;updateUiReading=true;try{const state=await native('updates',{action:'status'});if(state&&typeof state.phase==='string'){updateUiState=state;paintUpdateControls();}}catch{}finally{updateUiReading=false;}}
-function updateControl(){const node=b([div('menu-icon',ico('refresh')),div('grow',h('strong',{class:'update-title',text:'Проверить обновления'}),p('GitHub Releases','muted update-details'),h('progress',{max:100,value:0,hidden:'', 'aria-label':'Прогресс скачивания обновления'}),div('update-transfer',div('update-transfer-line',h('span',{class:'update-size'}),h('span',{class:'update-rate'})),h('span',{class:'update-eta'}))),ico('chevron')],async()=>{if(node.disabled)return;const action=updateUiState.phase==='ready'?'install':'check';node.disabled=true;try{await native('updates',{action});}catch(e){toast(errText(e));}finally{node.disabled=false;void readUpdateState();}},'menu-item update-control');queueMicrotask(()=>{paintUpdateControls();void readUpdateState();});return node;}
+async function readUpdateState(){
+    if(updateUiReading||!document.querySelector('.update-control'))return;
+    updateUiReading=true;
+    try{
+        const state=await native('updates',{action:'status'});
+        if(state&&typeof state.phase==='string'){updateUiState=state;paintUpdateControls();}
+    }catch{}finally{updateUiReading=false;}
+}
+let updateUiAction=false;
+async function runUpdateAction(action){
+    if(updateUiAction)return;
+    updateUiAction=true;paintUpdateControls();
+    try{await native('updates',{action});}catch(e){toast(errText(e));}
+    finally{updateUiAction=false;await readUpdateState();paintUpdateControls();}
+}
+function updateControl(){
+    const check=b([div('menu-icon',ico('refresh')),div('grow',
+        h('strong',{class:'update-title',text:'Проверить обновления'}),
+        p('GitHub Releases','muted update-details'),
+        h('progress',{max:100,value:0,hidden:'','aria-label':'Прогресс скачивания обновления'}),
+        div('update-transfer',div('update-transfer-line',h('span',{class:'update-size'}),h('span',{class:'update-rate'})),h('span',{class:'update-eta'})))],
+        ()=>runUpdateAction('check'),'update-check',{'aria-label':'Проверить обновления'});
+    check.querySelector('.update-details').setAttribute('role','status');
+    const install=b(ico('download'),()=>runUpdateAction('install'),'primary update-install',{hidden:'','aria-label':'Скачать и установить обновление'});
+    const node=div('menu-item update-control',check,install);
+    queueMicrotask(()=>{paintUpdateControls();void readUpdateState();});
+    return node;
+}
 setInterval(()=>{if(foreground&&!document.hidden)void readUpdateState();},750);
 function toast(text){const node=document.getElementById('toast');node.textContent=String(text);node.classList.add('visible');clearTimeout(toast.timer);toast.timer=setTimeout(()=>node.classList.remove('visible'),3500);}
 function errText(e){return e?.message||String(e);}
@@ -682,19 +722,25 @@ async function connectionsScreen(host, alive) {
         }, 'secondary')) : null);
 }
 async function boot() {
+    let showUpdateHistory=false,historyEpoch=session;
     receiveTaskLink();
     const epoch = session;
     try {
         const state = await native('boot');
         if (epoch !== session) return;
+        appVersion=typeof state.appVersion==='string'?state.appVersion:'';
+        showUpdateHistory=state.openUpdateHistory===true;
         updateProfiles(state, true);
         if (!state.hasToken) { login(); return; }
         replace(app, div('login-wrap', div('login-logo', '✓'), H('Подключение к Tasky', 1), div('skeleton')));
         const result = await native('send', A.request('getMe'));
         if (epoch !== session) return;
         const data = validMe(normalizeResponse(result));
-        await startSession(data, result.profileId || activeProfileId);
+        const started=startSession(data,result.profileId||activeProfileId);
+        historyEpoch=session;
+        await started;
     } catch (error) { if (epoch === session) login(errText(error), true); }
+    finally{if(showUpdateHistory&&historyEpoch===session)void updateHistory();}
 }
 window.taskySessionInvalidated = async message => {
     profileTransitionId++;
@@ -4060,7 +4106,42 @@ function updateSettingsFields(state){
     const fields=stack(h('label',{class:'choice'},updates,'Автоматически проверять обновления'),h('label',{class:'choice'},download,'Автоматически скачивать обновления'),h('label',{class:'choice'},install,'Автоматически устанавливать обновления'),p('Ручное скачивание сразу переходит к установке. Скачанное обновление, установщик которого ещё не запускался, устанавливается при следующем запуске. '+(desktop?'Перед установкой приложение сохраняет настройки и завершает работу. Для DEB используется пакетный менеджер. Пакеты ПК проверяются по SHA-256 из GitHub, отдельной подписи пока нет.':'Android всегда требует системного подтверждения установки APK; для уведомлений нужно разрешение системы.'),'muted'));
     return {updates,download,install,fields};
 }
-async function androidUpdateSettings(){try{const state=await native('updates',{action:'settings'}),{updates,download,install,fields}=updateSettingsFields(state);modal('Настройки обновлений',stack(fields,updateControl(),b('Сохранить',async()=>{try{await native('updates',{action:'configure',autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked,autoInstallUpdates:install.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full',{'data-form-action':'true'})));}catch(e){toast(errText(e));}}
+async function updateHistory(back){
+    const content=div('stack update-history',busyBox());
+    const actions=back?[b('К настройкам обновлений',back,'quiet')]:[b('Готово',()=>closeModal(),'primary')];
+    if(!modal('История обновлений',content,null,actions))return;
+    try{
+        const result=await native('updates',{action:'history'});
+        if(!content.isConnected)return;
+        const source=String(result.markdown||'').trim();
+        if(!source)throw Error('История обновлений пуста');
+        const releases=source.split(/\n(?=#{1,2} (?:mwTasky )?v\d+\.\d+\.\d+\b)/);
+        replace(content,releases.map((release,index)=>{
+            const line=release.indexOf('\n');
+            const heading=(line<0?release:release.slice(0,line)).replace(/^#{1,2} /,'');
+            const body=line<0?'':release.slice(line+1);
+            const section=h('details',{open:index===0},h('summary',{},heading));
+            const render=()=>{
+                if(section.open&&section.childElementCount===1)section.append(markdown(body,true,{aiOutput:true}));
+            };
+            section.ontoggle=render;render();
+            return section;
+        }));
+        void native('updates',{action:'historySeen'}).catch(()=>{});
+    }catch(e){if(content.isConnected)replace(content,div('error',errText(e)),b('Повторить',()=>updateHistory(back),'secondary'));}
+}
+async function updateSettings(){
+    try{
+        const state=await native('updates',{action:'settings'}),{updates,download,install,fields}=updateSettingsFields(state);
+        modal('Настройки обновлений',stack(fields,updateControl(),b('История обновлений',()=>updateHistory(updateSettings),'secondary full'),
+            b('Сохранить',async()=>{
+                try{
+                    await native('updates',{action:'configure',autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked,autoInstallUpdates:install.checked});
+                    closeModal();toast('Настройки сохранены');
+                }catch(e){toast(errText(e));}
+            },'primary full',{'data-form-action':'true'})));
+    }catch(e){toast(errText(e));}
+}
 async function desktopSettings(){
     try{
         const state=await native('desktopSettings',{action:'read'});
@@ -4069,7 +4150,7 @@ async function desktopSettings(){
         const status=div('stack');
         const diagnose=b('Проверить сеть',async()=>{diagnose.disabled=true;replace(status,busyBox());try{const d=await native('networkDiagnostics');replace(status,info('Подключение: '+(d.online?'доступно':'нет сети')+' · '+(d.proxy==='system'?'системный прокси':'прямое соединение')),d.apiStatus!=null?p('Tasky API: HTTP '+d.apiStatus,'muted'):null,d.lastError?div('error',d.lastError):null);}catch(e){replace(status,div('error',errText(e)));}finally{diagnose.disabled=false;}},'secondary full');
         modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,
-            H('Обновления',3),fields,updateControl(),
+            H('Обновления',3),fields,updateControl(),b('История обновлений',()=>updateHistory(desktopSettings),'secondary full'),
             H('Сеть',3),p('Используются системные настройки сети.','muted'),diagnose,b('Повторить загрузку изображений',async()=>{try{await native('retryNetwork');toast('Повторяем загрузку');}catch(e){toast(errText(e));}},'secondary full'),status,
             b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked,autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked,autoInstallUpdates:install.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full',{'data-form-action':'true'})));
     }catch(e){toast(errText(e));}
@@ -4096,7 +4177,8 @@ function moreScreen(host) {
         !can('tasks:read') && can('tasks:write') ? menu('Создать задачу', 'Ключ разрешает создание без чтения', () => taskForm(), 'plus') : null,
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
-        desktop?menu('Настройки ПК','Трей, автозапуск, сеть и обновления',desktopSettings):menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',androidUpdateSettings,'refresh'),
+        desktop?menu('Настройки ПК','Трей, автозапуск, сеть и обновления',desktopSettings):null,
+        menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),
         desktop?menu('Внешний конфиг профиля','Общие настройки в выбранной папке',profileConfigSettings):null,
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
         menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
@@ -4107,7 +4189,7 @@ function moreScreen(host) {
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTasky 0.8.0 · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        p('mwTasky'+(appVersion?' '+appVersion:'')+' · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}
@@ -4161,7 +4243,7 @@ async function reportFilter(r){
     form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',resetFilter:true,intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
-if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
+if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
 let aiPanel=null, aiView=null, aiOpening=0, aiDatabase=null;
 const aiJobs=new Map(), aiRunning=new Map();
 const aiPages={tasks:'Список задач',notifications:'Лента событий',task:'Карточка задачи'};
@@ -4448,7 +4530,7 @@ function aiReceive(event){
     aiJobs.get(event?.job)?.(event.chunk??(event.line+'\n'));
 }
 window.taskyAiChunk=aiReceive;
-async function aiStream(provider,model,thought,context,messages,onUpdate,requests,label){
+async function aiStream(provider,model,thought,context,messages,onUpdate,requests,label,signal){
     const job=aiId(),kind=provider.kind,start=Date.now(),max=Math.max(128,Math.floor(context*.2));
     const output={role:'assistant',content:'',thinking:'',input:null,output:null,wire:[]};
     const system=messages[0].content,turns=messages.slice(1),epoch=session;
@@ -4488,6 +4570,7 @@ async function aiStream(provider,model,thought,context,messages,onUpdate,request
     }
     async function exchange(action,path,body,stream=false,remove=false){
         if(epoch!==session)throw Error('Подключение изменилось');
+        if(!remove)signal.throwIfAborted();
         const bodyText=body===undefined?undefined:JSON.stringify(body);
         const title=label+' · '+(remove?'DELETE':'POST')+' '+(path||action);
         requests.push({title,text:bodyText??''});
@@ -4500,6 +4583,7 @@ async function aiStream(provider,model,thought,context,messages,onUpdate,request
             if(value.startsWith('data:'))data.push(value.slice(5).replace(/^ /,''));
         }
         function receive(chunk){
+            if(signal.aborted)return;
             receipt.text+=chunk;
             if(parseError)return;
             pending+=chunk;
@@ -4511,14 +4595,19 @@ async function aiStream(provider,model,thought,context,messages,onUpdate,request
                 }
             }catch(e){parseError=e;}
         }
-        if(stream)aiJobs.set(job,receive);
+        const cancel=()=>{if(epoch===session)void native('aiStop',{job}).catch(()=>{});};
+        if(stream){
+            aiJobs.set(job,receive);
+            signal.addEventListener('abort',cancel,{once:true});
+        }
         try{
             const reply=await aiRequest(provider,action,{job,path,bodyText,capture:true,stream,remove});
+            if(stream)signal.throwIfAborted();
             if(reply.raw!==undefined)receipt.text=reply.raw;
             if(reply.status>=400){const error=Error('HTTP '+reply.status);error.status=reply.status;throw error;}
             if(stream){if(pending)line(pending);line('');if(parseError)throw parseError;}
             else if(reply.raw)return JSON.parse(reply.raw);
-        }finally{aiJobs.delete(job);}
+        }finally{signal.removeEventListener('abort',cancel);aiJobs.delete(job);}
     }
     try{
         if(kind==='gemini'){
@@ -4546,6 +4635,7 @@ async function aiStream(provider,model,thought,context,messages,onUpdate,request
             try{await exchange('chat','',body,true);}
             catch(e){if(![400,422].includes(e.status)||output.content||output.thinking)throw e;delete body.stream_options;await exchange('chat','',body,true);}
         }
+        signal.throwIfAborted();
         if(!done)throw Error('Модель прервала поток ответа');
         return output;
     }catch(error){error.output=output;throw error;}
@@ -4664,7 +4754,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
     if(aiRunning.has(r.key))return;
     if((aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
     if(aiView?.record!==r||aiRunning.has(r.key))return;
-    const epoch=session,run={record:r,status:'Подготовка выборки…',current:null,start:Date.now()};
+    const epoch=session,abort=new AbortController(),run={record:r,abort,status:'Подготовка выборки…',current:null,start:Date.now()};
     const initial=!r.messages.length;
     if(initial){
         // Scrolling through the setup form is independent of following chat messages.
@@ -4674,6 +4764,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
     aiRunning.set(r.key,run);aiMarkRunning();r.draft='';aiRender();
     const live=()=>session===epoch&&aiRunning.get(r.key)===run;
     const check=()=>{if(!live())throw Error('Запрос отменён');};
+    const checkRunning=()=>{check();abort.signal.throwIfAborted();};
     const save=async()=>{check();r.updated=Date.now();await aiDisk('put',r.key,r);};
     const paint=()=>{if(aiView?.record===r)aiView.progress?.();};
     const status=value=>{run.status=value;paint();};
@@ -4681,19 +4772,19 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
     let user;
     try{
         if(initial){
-            const records=await aiCollect(r.scope,limit,live,status);check();
+            const records=await aiCollect(r.scope,limit,()=>live()&&!abort.signal.aborted,status);checkRunning();
             r.pendingPart=0;
             user={role:'user',content:prompt,scope:r.scope,records,inputDataEstimate:aiEstimate(prompt)+records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0)};r.messages=[user];aiRememberPrompt(r.scope.page,prompt);
         }else if(r.pendingPart!=null){user=r.messages[0];prompt=user.content;}else{user={role:'user',content:prompt};r.messages.push(user);}
-        r.provider=provider.id;r.model=model;r.context=context;r.thought=thought;r.error='';await save();
+        r.provider=provider.id;r.model=model;r.context=context;r.thought=thought;r.error='';delete r.stopped;await save();
         if(aiView?.record===r)aiRender();
         const memory=r.memory, max=Math.floor(context*.72);
         async function generate(messages,label){
-            check();run.current=null;run.requestStarted=Date.now();
+            checkRunning();run.current=null;run.requestStarted=Date.now();
             run.inputEstimate=aiEstimate(JSON.stringify([aiSystem,...messages]));
             status(label);
-            const output=await aiStream(provider,model,thought,context,[aiSystem,...messages],o=>{if(live())run.current=o;},user.wire||=[],label);
-            check();run.current=null;
+            const output=await aiStream(provider,model,thought,context,[aiSystem,...messages],o=>{if(live())run.current=o;},user.wire||=[],label,abort.signal);
+            checkRunning();run.current=null;
             r.windowUsage={used:(output.input??run.inputEstimate)+(output.output??aiEstimate(output.content+output.thinking)),estimated:output.input==null||output.output==null,limit:context};
             return output;
         }
@@ -4737,7 +4828,22 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
             if(aiView?.record===r)aiRender();
             if(used>=context*.85&&!final)await compact();
         }
-    }catch(e){if(live()){r.error=errText(e);if(e.output)r.messages.push({...e.output,label:model+' · ошибка'});try{await save();}catch(storeError){r.error+=' · '+errText(storeError);}}}
+    }catch(e){
+        if(live()){
+            if(abort.signal.aborted){
+                r.stopped=true;
+                if(initial&&!user)r.draft=prompt;
+                const partial=e.output||run.current;
+                if(partial&&(partial.content||partial.thinking||partial.wire?.some(part=>part.text))){
+                    r.messages.push({...partial,label:model+' · остановлено'});
+                }
+            }else{
+                r.error=errText(e);
+                if(e.output)r.messages.push({...e.output,label:model+' · ошибка'});
+            }
+            try{await save();}catch(storeError){r.error=[r.error,errText(storeError)].filter(Boolean).join(' · ');}
+        }
+    }
     finally{clearInterval(timer);if(live()){aiRunning.delete(r.key);if(aiView?.record===r)aiRender();}else if(aiRunning.get(r.key)===run)aiRunning.delete(r.key);aiMarkRunning();}
 }
 function aiRender(){
@@ -4757,6 +4863,7 @@ function aiRender(){
         select.disabled=locked;thoughtBox.append(select);
     });
     controls.append(b('Сброс',()=>confirmAction('Сбросить этот чат?','Переписка и данные этой выборки будут удалены с устройства.',async()=>{
+        run?.abort.abort(Error('Генерация остановлена'));
         aiRunning.delete(r.key);aiMarkRunning();await aiDisk('delete',r.key);closeModal();
         if(aiView?.record===r){aiView.record={key:r.key,scope:r.scope,messages:[],memory:[],updated:Date.now()};aiRender();}
     }),'quiet'));
@@ -4767,9 +4874,10 @@ function aiRender(){
         const meter=(used,limit,estimated)=>
             'Контекст '+(estimated?'≈ ':'')+number(used)+' / '+number(limit)+' токенов ('+Math.round(100*used/limit)+'%)';
         if(!run){
-            status.textContent=r.windowUsage?meter(r.windowUsage.used,r.windowUsage.limit,r.windowUsage.estimated):'';
+            status.textContent=[r.stopped?'Генерация остановлена':'',r.windowUsage?meter(r.windowUsage.used,r.windowUsage.limit,r.windowUsage.estimated):''].filter(Boolean).join(' · ');
             return;
         }
+        if(run.abort.signal.aborted){status.textContent='Останавливаю генерацию…';return;}
         const lines=[run.status];
         if(run.requestStarted){
             const current=run.current;
@@ -4804,14 +4912,18 @@ function aiRender(){
     const details=stack(info((aiPages[r.scope.page]||'')+' · '+(r.scope.id?'#'+r.scope.id:currentFilterSummary())),
         h('details',{},h('summary',{},'Параметры выборки'),aiCode(JSON.stringify(r.scope,null,2),true)),
         aiField('Лимит '+(r.scope.page==='notifications'?'событий':'задач')+' · 0 без ограничения',inputLimit),aiField('Окно контекста, токенов',context),aiField('Сохранённый промпт',templates));
-    const sendLabel=r.pendingPart!=null?'Продолжить анализ':started?'Отправить сообщение':'Проанализировать';
-    const send=b(ico('send'),()=>{
+    const sendLabel=locked?'STOP':r.pendingPart!=null?'Продолжить анализ':started?'Отправить сообщение':'Проанализировать';
+    const send=b(locked?'STOP':ico('send'),()=>{
+        if(run){
+            run.abort.abort(Error('Генерация остановлена'));
+            send.disabled=true;view.progress();return;
+        }
         if((!composer.value.trim()&&r.pendingPart==null)||!provider||!model||locked)return;
         if(!context.checkValidity()||!inputLimit.checkValidity()){toast('Проверьте лимиты');return;}
         const prompt=composer.value.trim();
         void aiAnalyze(r,provider,model,r.thought,Number(context.value)||8192,prompt,Number(inputLimit.value)||0);
 
-    },'primary ai-send',{'aria-label':sendLabel,title:sendLabel,disabled:locked||!model});
+    },(locked?'danger':'primary')+' ai-send',{'aria-label':sendLabel,title:locked?'Остановить генерацию':sendLabel,disabled:run?run.abort.signal.aborted:!model});
     composer.disabled=locked;composer.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();send.click();}};
     const oldScroll=panel.querySelector('.ai-scroll');
     const previousTop=oldScroll?.scrollTop||0;
