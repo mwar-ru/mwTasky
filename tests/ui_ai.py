@@ -317,13 +317,18 @@ with sync_playwright() as pw:
     set_compaction(False, split=False)
     button('Сброс').click()
     button('Подтвердить').click()
+    # Reset restores the preferred provider, which the cloud cases left on Gemini.
+    # This scenario injects a context error through the Ollama fixture.
+    page.get_by_label('Модель', exact=True).select_option(label='Ollama · demo')
     page.get_by_label('Лимит событий · 0 без ограничения').fill('1')
     page.evaluate('window.__rejectDirectContext=true')
     composer.fill('Проанализируй ленту сразу')
     button('Проанализировать').click()
     expect(page.locator('.ai-scroll .error')).to_contain_text('Выборка не помещается')
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(0)
-    assert 'Часть ' not in page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
+    direct_request = page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
+    assert 'Проанализируй ленту сразу' in direct_request
+    assert 'Выборка ' in direct_request and 'Часть ' not in direct_request
 
     set_compaction(True, split=False)
     page.evaluate('window.__reportHighUsage=false')
