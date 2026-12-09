@@ -79,8 +79,8 @@ def profiles(page):
 
 def open_connections(page):
     nav(page, 'Настройки')
-    page.get_by_text('Подключения', exact=True).click()
-    page.get_by_role('heading', name='Подключения', exact=True).wait_for()
+    page.get_by_text('Рабочие пространства', exact=True).click()
+    page.get_by_role('heading', name='Рабочие пространства', exact=True).wait_for()
 
 
 def connection(page, profile_id):

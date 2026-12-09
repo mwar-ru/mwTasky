@@ -1410,3 +1410,13 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .reply-meta time {color:var(--muted)}
 .reply-excerpt {grid-column:2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .reply-quote > :only-child {grid-column:1/-1}
+
+#app.side-layout .desktop-brand.sidebar-toggle {position:relative;width:100%;height:auto;min-height:0;border-radius:0;border-inline:0;border-top:0;background:transparent;color:inherit;text-align:start}
+.sidebar-chevron {display:grid;place-items:center;transform:rotate(180deg)}
+#app.side-compact .sidebar-chevron {position:absolute;inset-inline-end:0;transform:none}
+.sidebar-chevron svg {width:13px;height:13px}
+.workspace-people-toggle {display:grid;grid-template-columns:1fr auto;align-items:center;text-align:start;padding:6px 8px;gap:2px 6px}
+.workspace-people-toggle :is(h2,h3,p) {margin:0}
+.workspace-people-toggle svg {grid-column:2;grid-row:1/3}
+.workspace-people-toggle[aria-expanded=true] svg {transform:rotate(180deg)}
+.workspace-people #employee-filters[hidden] {display:none}

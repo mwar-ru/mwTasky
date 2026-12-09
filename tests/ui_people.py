@@ -99,11 +99,11 @@ with sync_playwright() as pw:
     assert checked()==['Анна Смирнова'],checked()
     page.locator('.task-inline-fields button').last.press('Escape')
     nav('Настройки')
-    page.get_by_text('Сотрудники',exact=True).click()
+    page.get_by_text('Рабочие пространства',exact=True).click()
     search=page.get_by_label('Поиск сотрудников',exact=True)
     search.wait_for(state='attached')
-    if page.locator('.filter-toggle').get_attribute('aria-expanded')=='false':
-        page.locator('.filter-toggle').click()
+    if page.get_by_role('button',name='Фильтры сотрудников').get_attribute('aria-expanded')=='false':
+        page.get_by_role('button',name='Фильтры сотрудников').click()
     search.fill('anna@example.test')
     person=page.locator('.person-card').filter(has_text='Анна Смирнова')
     expect(person).to_be_visible()

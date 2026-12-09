@@ -227,7 +227,11 @@ with sync_playwright() as pw:
     # Back is a separate action and must return to the project list.
     page.locator('.topbar').get_by_role('button',name='Назад',exact=True).click()
     expect(page.locator('.topbar h1')).to_have_text('Проекты')
-    for menu,title in [('Сотрудники','Сотрудники'),('Отчёты','Отчёты')]:
+    nav('Настройки');page.get_by_text('Рабочие пространства',exact=True).click()
+    expect(page.locator('.topbar .filter-toggle')).to_be_hidden()
+    page.get_by_role('button',name='Фильтры сотрудников',exact=True).click()
+    expect(page.get_by_label('Поиск сотрудников',exact=True)).to_be_visible()
+    for menu,title in [('Отчёты','Отчёты')]:
         nav('Настройки');page.locator('.content .menu-item').filter(has_text=menu).click()
         expect(page.locator('.topbar h1')).to_have_text(title)
         panel.wait_for(state='attached');check_header()
