@@ -1,3 +1,4 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="updates" path="updates/" />
+    <external-path name="saved_attachments" path="Download/mwTasky/" />
 </paths>

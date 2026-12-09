@@ -1095,7 +1095,12 @@ function mountFilters(host,...controls){
 function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
 function mountTaskHeader(main){
     const slot=app.querySelector('.task-header-slot');
-    if(slot&&main.isConnected&&main._taskHeader)replace(slot,main._taskHeader);
+    if(slot&&main.isConnected&&main._taskHeader){
+        replace(slot,main._taskHeader);
+        const head=slot.closest('.task-topbar');
+        head.querySelector(':scope > .task-more-control')?.remove();
+        head.querySelector('.ai-toggle').before(main._taskMenu);
+    }
 }
 function header(){
     const hasFilters=filterRoutes.has(route.name),open=filtersOpen();
@@ -2571,8 +2576,9 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         reconcileList(list,entries,renderItem,owned&&currentView===owner&&list.isConnected);
         if(scroll&&!initializing){
             if(atBottom)scroll.scrollTop=scroll.scrollHeight;
-            else if(confirmServer===false&&!opts.scroller)scroll.scrollTop+=list.scrollHeight-height;
+            else if(confirmServer===false)scroll.scrollTop+=list.scrollHeight-height;
         }
+        opts.afterRender?.();
         const count=entries.filter(e=>e.item).length;
         summary.textContent=allTotals&&!opts.accept?'Найдено: '+total+' · показано: '+count:count?'Загружено: '+count:'';
         const hasMore=streams.some(stream=>stream.query);
@@ -2642,7 +2648,17 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         schedulePageLoad();
     }})();
     if(owned)owner.initialLoads.push(initial);
-    return {async updateSources(){
+    return {async findEarlier(lookup){
+        await initial;
+        if(pending)await pending;
+        while(alive()&&currentView===owner&&!lookup()){
+            const stream=streams[0];
+            if(!stream.query)break;
+            await loadNext(stream.config.name);
+            if(autoFailed||streams[0]===stream)break;
+        }
+        return lookup();
+    },async updateSources(){
         if(pending)await pending;
         if(!alive())return;
         for(const stream of streams){
@@ -2726,8 +2742,9 @@ function taskRow(task) {
             task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null,
             task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null),activityLine(task.id)));
 }
-function taskActions(task,details=false) {
+function taskActions(task,details=false,historyToggle=null) {
     const actions = [b('Открыть задачу', () => go('task', {id:task.id}), 'secondary full'),b([ico('link'),'Копировать ссылку'],()=>copyTaskLink(task),'secondary full')];
+    if(historyToggle)actions.unshift(h('label',{class:'choice'},historyToggle,'События в комментариях'));
     if (can('tasks:write')) {
         if (!details && (task.state !== 'review' || canReviewTask(task))) {
             const target = task.state === 'done' ? 'open' : 'done';
@@ -3948,8 +3965,8 @@ async function taskScreen(host, alive, currentRoute) {
     const taskHeader=div('task-header',
         div('task-control-row',writable?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>changeState(target),'task-state-control',{'aria-label':completeLabel,title:completeLabel,'aria-pressed':String(target==='open')}):null,inlineTaskTimer(task)),
         div('task-title-row row',titleNode),
-        div('task-extra-actions',h('span',{class:'muted task-number',text:'#'+task.id}),h('label',{class:'task-history-toggle',title:'Показывать события в комментариях'},historyToggle,'События'),
-            b(ico('more'),()=>taskActions(task,true),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'})));
+        h('span',{class:'muted task-number',text:'#'+task.id}));
+    host._taskMenu=b(ico('more'),()=>taskActions(task,true,historyToggle),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'});
     host._taskHeader=taskHeader;
     mountTaskHeader(host);
     const main=div('task-detail-main stack'),side=div('task-detail-side stack');
@@ -3969,6 +3986,7 @@ async function taskScreen(host, alive, currentRoute) {
         if(reset){
             currentRoute.panel=panel;
             if(currentView===owner)route.panel=panel;
+            if(panel==='comments')thread.scrollTop=thread.scrollHeight;
             const scroll=pageScroller();
             if(scroll&&getComputedStyle(thread).overflowY!=='auto')scroll.scrollTo(0,panel==='comments'?scroll.scrollHeight:0);
             schedulePageLoad();
@@ -4151,7 +4169,7 @@ async function moveStageForm(t,link,provided,onMove=null){
     }catch(e){toast(errText(e));}
 }
 function uploadFile(task_id){const pick=picker();form('Прикрепить файл',[],async()=>{if(pick.get().length!==1)throw Error('Выберите один файл');await mutate('uploadTaskFile',{path:{task_id},files:pick.get()});},{extra:pick.node,cleanup:pick.cleanup,submit:'Загрузить',intro:'Изображения до 15 МБ, другие файлы до 100 МБ. При обрыве связи сначала проверьте список файлов.'});}
-async function downloadFile(task_id,file){if(busy)return;busy=true;toast('Загружаем файл…');try{const r=await call('downloadTaskFile',{path:{task_id,file_id:file.id},filename:file.name});toast(r.saved?'Файл сохранён':'Сохранение отменено');}catch(e){toast(errText(e));}finally{busy=false;}}
+async function downloadFile(task_id,file){if(busy)return;busy=true;toast('Загружаем файл…');try{const r=await call('downloadTaskFile',{path:{task_id,file_id:file.id},filename:file.name});toast(r.shown?'Файл показан в папке загрузок':r.opened===false?'Файл сохранён в Загрузки/mwTasky. Не удалось открыть его в приложении.':r.opened?'Файл открыт':r.saved?'Файл сохранён':'Сохранение отменено');}catch(e){toast(errText(e));}finally{busy=false;}}
 function manageDraftLimit(onClear) {
     const entries = Object.entries(preferences.drafts).sort((a, b) => b[1].updatedAt - a[1].updatedAt);
     modal('Сохранено 20 черновиков', stack(
@@ -4172,18 +4190,22 @@ function commentForm(taskId, reply, composer, focus=false) {
     if(focus&&!composer.node.isConnected)return;
     const key = String(taskId), existing = preferences.drafts[key];
     const requestedReply = reply?.id ? String(reply.id).toLowerCase() : null;
-    if (reply && existing?.text && (existing.replyId || null) !== requestedReply) {
-        confirmAction('Заменить черновик ответа?', 'Для этой задачи уже сохранён другой черновик. Его текст будет удалён.', async () => {
-            delete preferences.drafts[key];
-            persistPreferences(true);
-            if (!(await P.flush())) throw Error('Не удалось очистить предыдущий черновик.');
-            composer.dispose(false);
-            commentForm(taskId, reply, composer,true);
-        });
-        return;
-    }
     composer.dispose();
-    const epoch = session, replyId = requestedReply || existing?.replyId || null;
+    const epoch=session;
+    let replyId=requestedReply||existing?.replyId||null;
+    const banner=div('reply-banner');
+    function paintReply(){
+        banner.hidden=!replyId;
+        if(!replyId)return;
+        replace(banner,b(composer.replyLabel(replyId),()=>composer.jump(replyId),'reply-quote'),
+            b('×',()=>composer.setReply(null),'icon-btn',{'aria-label':'Отменить ответ'}));
+    }
+    composer.paintReply=paintReply;
+    composer.setReply=comment=>{
+        replyId=comment?.id?String(comment.id).toLowerCase():null;
+        paintReply();saveDraft();textarea.__focusMarkdown?.();
+    };
+    paintReply();
     const pick = picker({multiple:true,accumulate:true,comment:true});
     const draftState = p('', 'comment-draft-state');
     const manage=b('Освободить место для черновика',()=>manageDraftLimit(()=>saveDraft()),'quiet',{hidden:true});
@@ -4253,8 +4275,7 @@ function commentForm(taskId, reply, composer, focus=false) {
             pick.cleanup();
         },
         submit:'Отправить',
-        intro:reply?.owner_id ? div('row muted', h('span', {text:'Ответ для'}), userBadge(reply.owner_id)) :
-            replyId ? 'Ответ на сохранённый комментарий' : null
+        intro:banner
     });
     textarea = editor.content.querySelector('textarea');
     pick.choose.className='comment-attach';
@@ -4276,7 +4297,19 @@ function commentForm(taskId, reply, composer, focus=false) {
 function commentsPanel(host,thread,alive,task,historyToggle){
     const writable=can('comments:write'),owner=currentView;
     const node=div('comment-composer');
-    const composer={node,mount(content,send,cleanup){
+    const comments=new Map();
+    const commentRow=id=>thread.querySelector('[data-list-key="'+CSS.escape('item:'+id)+'"]');
+    const composer={node,replyLabel(id){
+        const original=comments.get(String(id).toLowerCase());
+        if(!original)return 'Ответ на комментарий · '+id;
+        const excerpt=activityComment(original.text||'').trim().slice(0,120);
+        return 'Ответ · '+userLabel(original.owner_id)+' · '+(excerpt||'Вложение');
+    },async jump(id){
+        const target=commentRow(id)||await timeline.findEarlier(()=>commentRow(id));
+        if(!alive())return;
+        if(target)target.scrollIntoView({block:'center',behavior:'smooth'});
+        else toast('Исходный комментарий недоступен.');
+    },mount(content,send,cleanup){
         composer.cleanup=cleanup;
         const editor=content.querySelector('.markdown-editor');
         editor.classList.add('comment-editor');
@@ -4297,7 +4330,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     }};
     function open(reply){
         if(!alive()||busy||composer.beforeCollapse?.()===false)return;
-        commentForm(task.id,reply,composer,true);
+        composer.setReply(reply);
     }
     node.addEventListener('focusin',event=>{
         if(event.target.closest('.rich-editor'))node.classList.add('expanded');
@@ -4309,9 +4342,9 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const readable=can('comments:read');
     const historyQuery=()=>historyToggle.checked?{limit:30}:null;
     const timeline=listPage(thread,alive,readable?'listComments':'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},readable?'comments':'events',
-        readable?comment=>card(
+        readable?comment=>{comments.set(String(comment.id).toLowerCase(),comment);return card(
             row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),p(dateText(comment.created_at),'muted'))),
-            comment.reply_id?p('Ответ на комментарий','muted'):null,
+            comment.reply_id?b(composer.replyLabel(comment.reply_id),()=>composer.jump(comment.reply_id),'reply-quote',{'data-reply-target':comment.reply_id}):null,
             markdown(comment.text,true,task),
             Object.keys(comment.reactions||{}).length?div('tags',Object.entries(comment.reactions).filter(([,v])=>v?.length)
                 .map(([key,users])=>div('reaction-users',chip(key+' '+users.length),users.map(id=>userAvatar(id,{size:'small'}))))):null,
@@ -4319,13 +4352,28 @@ function commentsPanel(host,thread,alive,task,historyToggle){
                 String(comment.owner_id)===String(me?.user?.id)?b('Копировать текст',()=>native('copy',{text:markdown(comment.text||'',false).textContent||''}).then(()=>toast('Текст скопирован')).catch(error=>toast(errText(error))),'quiet'):null,
                 can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',
                     ()=>mutate('deleteComment',{path:{task_id:task.id,comment_id:comment.id}})),'danger-text'):null)
-        ):(event=>taskEventCard(event,task)),{
+        );}:(event=>taskEventCard(event,task)),{
             empty:readable?'Записей пока нет':'Для просмотра истории включите «События».',
-            listClass:'comment-list',oldestFirst:true,
+            listClass:'comment-list',oldestFirst:true,afterRender(){
+                composer.paintReply?.();
+                for(const quote of thread.querySelectorAll('[data-reply-target]')){
+                    const text=composer.replyLabel(quote.dataset.replyTarget);
+                    if(quote.textContent!==text)quote.textContent=text;
+                }
+            },
             scroller:()=>getComputedStyle(thread).overflowY==='auto'?thread:null,
             queryFactory:readable?null:historyQuery,accept:readable?null:()=>historyToggle.checked,
             extra:readable?{name:'history',id:'getTaskFeed',key:'events',query:historyQuery,accept:()=>historyToggle.checked,render:event=>taskEventCard(event,task)}:null
         });
+    let visible=false;
+    const visibility=new ResizeObserver(()=>{
+        const shown=thread.clientHeight>0;
+        if(shown&&!visible)thread.scrollTop=thread.scrollHeight;
+        visible=shown;
+    });
+    visibility.observe(thread);
+    const previousDispose=owner.dispose;
+    owner.dispose=()=>{visibility.disconnect();previousDispose?.();};
     if(!readable&&!historyToggle.checked)add(thread,p('Ключ не позволяет читать комментарии.','muted'));
     thread.addEventListener('scroll',schedulePageLoad,{passive:true});
     historyToggle.addEventListener('change',()=>{

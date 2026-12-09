@@ -87,8 +87,44 @@ function run(options={}){
     async function hydrateOwn(){const p=vault.active();if(!p||!p.photo)return;const id=p.id,epoch=generation,photo=p.photo;try{const {data_url}=await avatar(p.userId,id,epoch);checkScope(id,epoch);if(data_url&&vault.get(id)?.photo===photo&&vault.get(id).avatarDataUrl!==data_url)vault.transaction(()=>{vault.get(id).avatarDataUrl=data_url;});}catch{}}
     async function authenticate(token,requested){if(authBusy)throw Error('Connection verification in progress');if(!P.token(token))throw Error('Invalid API key');authBusy=true;const epoch=generation;
         try{const response=await transport(A.request('getMe'),token,controller.signal);if(epoch!==generation)throw Error('Connection changed');if(response.status===200){const me=JSON.parse(response.text);if(!P.validMe(me))throw Error('Invalid /me response');const id=vault.accept(token,me,requested);resetSession();registerPhotos(me,'getMe');response.profileId=id;hydrateOwn();}return response;}finally{authBusy=false;}}
-    async function send(p,profile,epoch){const id=profile.id,token=profile.token,started=Date.now();const result=await transport(p,token,controller.signal,files);checkScope(id,epoch);
-        if(result.response){if(dialogBusy){try{result.response.body.destroy?.();await result.response.body.cancel?.();}catch{}throw Error('A file dialog is already open');}dialogBusy=true;try{const save=await dialog.showSaveDialog(win,{title:'Сохранить вложение',defaultPath:P.safeName(p.download?.name)});checkScope(id,epoch);if(save.canceled||!save.filePath){try{result.response.body.destroy?.();await result.response.body.cancel?.();}catch{}return {saved:false};}return await N.saveDownload(result.response,save.filePath,controller.signal);}finally{dialogBusy=false;}}
+    async function openAttachment(file){
+        const viewable=/\.(pdf|txt|csv|rtf|docx?|xlsx?|pptx?|od[tsp]|jpe?g|png|gif|webp|bmp|tiff?|mp[34]|mov|mkv|wav|ogg|flac|zip|7z)$/i.test(file);
+        if(!viewable){shell.showItemInFolder(file);return {saved:true,shown:true};}
+        const error=await shell.openPath(file);
+        return {saved:true,opened:!error};
+    }
+    async function send(p,profile,epoch){
+        const id=profile.id,token=profile.token,started=Date.now();
+        let folder,index,filename;
+        if(p.download){
+            if(p.method!=='GET'||!/^https:\/\/api\.tasky\.online\/v2\/tasks\/\d+\/files\/\d+$/.test(p.url))throw Error('Invalid attachment');
+            folder=path.join(app.getPath('downloads'),'mwTasky');
+            const records=path.join(app.getPath('userData'),'download-records');
+            await Promise.all([fsp.mkdir(folder,{recursive:true}),fsp.mkdir(records,{recursive:true})]);
+            index=path.join(records,crypto.createHash('sha256').update(id+'|'+p.url).digest('hex'));
+            try{
+                const name=await fsp.readFile(index,'utf8');
+                if(name===path.basename(name)&&name!=='.'&&name!=='..'){
+                    const cached=path.join(folder,name);
+                    if((await fsp.lstat(cached)).isFile()){checkScope(id,epoch);return openAttachment(cached);}
+                }
+            }catch(e){if(e.code!=='ENOENT')throw e;}
+            filename=P.safeName(p.download.name);
+        }
+        checkScope(id,epoch);
+        const result=await transport(p,token,controller.signal,files);checkScope(id,epoch);
+        if(result.response){
+            if(!index)throw Error('Invalid attachment');
+            const parsed=path.parse(filename);
+            for(let i=0;;i++){
+                const name=i?parsed.name+' ('+i+')'+parsed.ext:filename;
+                const file=path.join(folder,name);
+                try{await (await fsp.open(file,'wx',0o600)).close();}catch(e){if(e.code==='EEXIST')continue;throw e;}
+                try{await N.saveDownload(result.response,file,controller.signal);}catch(e){await fsp.unlink(file).catch(()=>{});throw e;}
+                await fsp.writeFile(index,name,{mode:0o600});
+                checkScope(id,epoch);return openAttachment(file);
+            }
+        }
         if(result.status>=200&&result.status<300){let data;try{data=JSON.parse(result.text);}catch{}if(data){if(p.operation==='getMe'){if(!P.validMe(data))throw Error('Invalid /me response');if(!vault.observe(id,data)){vault.logout();resetSession();signal('invalidated','The key identity has changed. Choose a connection again.');throw Error('Connection identity changed');}result.profileId=id;}registerPhotos(data,p.operation);if(p.operation==='getActiveTimer')void timerController.observe(timerScope(),data,started).catch(()=>{});if(['taskTimer','updateTask','deleteTask'].includes(p.operation))void timerController.refresh(true);if(p.operation==='getMe')void hydrateOwn();if(['setUserPhoto','deleteUserPhoto'].includes(p.operation)){const m=/\/users\/(\d+)\/photo$/.exec(p.url);if(m&&p.operation==='deleteUserPhoto'){photoSources.delete(+m[1]);avatarCache.delete(+m[1]);if(+m[1]===profile.userId)vault.transaction(()=>{const q=vault.get(id);q.photo='';q.avatarDataUrl=null;});}}}}
         return result;
     }

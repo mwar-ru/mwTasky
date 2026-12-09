@@ -49,6 +49,7 @@ public final class MainActivity extends Activity {
     private volatile String pickerId, exportId;
     private volatile long pickerEpoch, exportEpoch;
     private volatile File exportFile;
+    private String exportName, exportMime, exportKey;
     private int requestSequence = 1000;
     private volatile int pickerRequest, exportRequest;
     private volatile boolean destroyed;
@@ -560,7 +561,7 @@ public final class MainActivity extends Activity {
         if(request==TOKEN_AUTH_REQUEST){TokenReveal reveal=pendingReveal;pendingReveal=null;if(reveal!=null){if(result==RESULT_OK)new android.os.Handler(android.os.Looper.getMainLooper()).post(()->showToken(reveal));else reply(reveal.requestId,true,obj("revealed",false));}return;}
         synchronized(sessionLock){
         if(request==pickerRequest&&pickerId!=null){String id=pickerId;long epoch=pickerEpoch;pickerId=null;if(result!=RESULT_OK||data==null){reply(id,true,new JSONArray());return;}List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());pool.execute(()->{List<String> added=new ArrayList<>();try{if(uris.size()>10||epoch!=session||files.size()+uris.size()>50)throw new IOException();JSONArray out=new JSONArray();for(Uri u:uris){if(!"content".equals(u.getScheme()))throw new IOException();String name="file",mime=getContentResolver().getType(u);long size=-1;try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){if(c!=null&&c.moveToFirst()){if(!c.isNull(0))name=c.getString(0);if(!c.isNull(1))size=c.getLong(1);}}if(mime==null)mime="application/octet-stream";name=safeName(name);if(size>limit(mime))throw new IOException();String handle=UUID.randomUUID().toString();synchronized(sessionLock){if(epoch!=session||files.size()+imports.size()>=50)throw new IOException();files.put(handle,new SelectedFile(u,name,mime,size));}added.add(handle);out.put(obj("id",handle).put("name",name).put("mime",mime).put("size",size));}replyForEpoch(id,true,out,epoch);}catch(Exception e){for(String handle:added)files.remove(handle);reply(id,false,"Не удалось выбрать файлы: максимум 10; изображения до 15 МБ, остальные до 100 МБ");}});}
-        if(request==exportRequest&&exportId!=null){String id=exportId;File tmp=exportFile;long epoch=exportEpoch;exportId=null;exportFile=null;if(result!=RESULT_OK||data==null||data.getData()==null||epoch!=session){tmp.delete();reply(id,true,obj("saved",false));return;}Uri dest=data.getData();pool.execute(()->{try(InputStream in=new FileInputStream(tmp);OutputStream out=getContentResolver().openOutputStream(dest,"w")){if(out==null)throw new IOException();copy(in,out,Long.MAX_VALUE,epoch);replyForEpoch(id,true,obj("saved",true),epoch);}catch(Exception e){reply(id,false,"Не удалось сохранить файл полностью");}finally{tmp.delete();}});}
+
     }}
     private static final class TokenReveal {
         final String requestId,profileId; final Scope scope;
@@ -619,7 +620,7 @@ public final class MainActivity extends Activity {
         }
         DeviceNotifications.resume(this);
     }
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==NOTIFICATION_PERMISSION_REQUEST){pendingNotificationApply=false;DeviceNotifications.resume(this);TimerNotifications.resume(this);}}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(exportId!=null&&request==exportRequest){finishLegacyDownload(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);return;}if(request==NOTIFICATION_PERMISSION_REQUEST){pendingNotificationApply=false;DeviceNotifications.resume(this);TimerNotifications.resume(this);}}
     // Preview only HTTPS images, without credentials on external hosts or redirects.
     // Reject local/private destinations for a link supplied by task content.
     private static boolean publicImageAddress(java.net.InetAddress a){
@@ -688,19 +689,105 @@ public final class MainActivity extends Activity {
         HttpUrl url=trusted(p.getString("url"));String method=p.getString("method");if(!Arrays.asList("GET","POST","PUT","PATCH","DELETE").contains(method))throw new IllegalArgumentException();String token;synchronized(sessionLock){if(epoch!=session)throw new IOException();token=loginToken==null?vault.get():loginToken;}if(token.isEmpty())throw new IllegalArgumentException();RequestBody body=null;JSONObject b=p.optJSONObject("body");
         if(b!=null){String type=b.getString("type");if(type.equals("multipart/form-data")){MultipartBody.Builder mb=new MultipartBody.Builder().setType(MultipartBody.FORM);JSONArray fields=b.getJSONArray("fields");if(fields.length()>12)throw new IllegalArgumentException();for(int i=0;i<fields.length();i++){JSONObject f=fields.getJSONObject(i);String name=f.getString("name");if(f.has("fileId")){if(!name.equals("file")&&!name.equals("files[]"))throw new IllegalArgumentException();String handle=f.getString("fileId");SelectedFile selected=files.get(handle);if(selected==null)throw new IllegalArgumentException();mb.addFormDataPart(name,selected.name,fileBody(handle,null,epoch));}else{if(!name.equals("text")&&!name.equals("reply_id"))throw new IllegalArgumentException();mb.addFormDataPart(name,f.getString("value"));}}body=mb.build();}else if(type.equals("image/jpeg")||type.equals("image/png")){body=fileBody(b.getString("fileId"),type,epoch);}else if(type.equals("application/json")){byte[] json=b.getString("text").getBytes(StandardCharsets.UTF_8);body=new RequestBody(){@Override public MediaType contentType(){return MediaType.parse("application/json");}@Override public long contentLength(){return json.length;}@Override public boolean isOneShot(){return true;}@Override public void writeTo(BufferedSink sink)throws IOException{sink.write(json);}};}else throw new IllegalArgumentException();}
         if(body==null&&Arrays.asList("POST","PUT","PATCH").contains(method))throw new IllegalArgumentException();
+        JSONObject dl=p.optJSONObject("download");
+        String attachmentKey=null;
+        if(dl!=null){
+            if(!method.equals("GET")||!url.encodedPath().matches("/v2/tasks/[0-9]+/files/[0-9]+"))throw new IllegalArgumentException();
+            synchronized(sessionLock){
+                if(epoch!=session)throw new ScopeChanged();
+                attachmentKey=vault.activeId()+":"+url.encodedPath();
+            }
+            String saved=getSharedPreferences("downloaded-files",MODE_PRIVATE).getString(attachmentKey,null);
+            if(saved!=null){
+                Uri uri=Uri.parse(saved);
+                try(android.os.ParcelFileDescriptor descriptor=getContentResolver().openFileDescriptor(uri,"r")){
+                    if(descriptor!=null){openSaved(id,uri,getContentResolver().getType(uri),epoch);return null;}
+                }catch(FileNotFoundException|SecurityException ignored){}
+            }
+        }
         Request req=new Request.Builder().url(url).header("X-Api-Key",token).header("Accept","application/json, application/octet-stream, */*").method(method,body).build();Call call;long start=System.nanoTime();synchronized(sessionLock){if(epoch!=session)throw new IOException();call=http.newCall(req);activeCalls.add(call);}try(Response r=call.execute()){
-            JSONObject dl=p.optJSONObject("download");if(dl!=null&&r.isSuccessful()&&method.equals("GET")){if(!url.encodedPath().matches("/v2/tasks/[0-9]+/files/[0-9]+"))throw new IllegalArgumentException();File tmp=File.createTempFile("tasky-download-",".tmp",getCacheDir());try(InputStream in=r.body().byteStream();OutputStream out=new FileOutputStream(tmp)){copy(in,out,250L*1024*1024,epoch);}catch(Exception e){tmp.delete();throw e;}String mime=r.header("Content-Type","application/octet-stream").split(";")[0];showSave(id,tmp,safeName(dl.optString("name","tasky-file")),mime,epoch);return null;}
+            if(dl!=null&&r.isSuccessful()){
+                String name=safeName(dl.optString("name","tasky-file"));
+                String mime=r.header("Content-Type","application/octet-stream").split(";")[0];
+                if(mime.equals("application/octet-stream")){
+                    String ext=name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT);
+                    String inferred=MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+                    if(inferred!=null)mime=inferred;
+                }
+                if(android.os.Build.VERSION.SDK_INT>=29){
+                    ContentValues values=new ContentValues();
+                    values.put("_display_name",name);values.put("mime_type",mime);
+                    values.put("relative_path",android.os.Environment.DIRECTORY_DOWNLOADS+"/mwTasky/");
+                    values.put("is_pending",1);
+                    Uri uri=getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+                    if(uri==null)throw new IOException();
+                    try{
+                        try(OutputStream out=getContentResolver().openOutputStream(uri)){
+                            if(out==null)throw new IOException();
+                            copy(r.body().byteStream(),out,250L*1024*1024,epoch);
+                        }
+                        if(epoch!=session)throw new ScopeChanged();
+                        values.clear();values.put("is_pending",0);
+                        if(getContentResolver().update(uri,values,null,null)!=1)throw new IOException();
+                    }catch(Exception e){getContentResolver().delete(uri,null,null);throw e;}
+                    rememberDownload(attachmentKey,uri);openSaved(id,uri,mime,epoch);
+                }else{
+                    File tmp=File.createTempFile("tasky-download-",".tmp",getCacheDir());
+                    try(OutputStream out=new FileOutputStream(tmp)){copy(r.body().byteStream(),out,250L*1024*1024,epoch);}
+                    catch(Exception e){tmp.delete();throw e;}
+                    prepareLegacyDownload(id,tmp,name,mime,attachmentKey,epoch);
+                }
+                return null;
+            }
             byte[] bytes=readLimited(r.body().byteStream(),JSON_LIMIT);String text=new String(bytes,StandardCharsets.UTF_8).replace(token,"[REDACTED]");if(r.isSuccessful()&&loginToken==null)observeResponse(url,method,text,epoch,token,start);JSONObject result=obj("status",r.code()).put("ms",(System.nanoTime()-start)/1000000).put("text",text).put("retryAfter",r.header("Retry-After",""));if(r.isSuccessful()&&loginToken==null&&method.equals("GET")&&url.encodedPath().equals("/v2/me")){synchronized(sessionLock){if(epoch!=session)throw new ScopeChanged();String profileId=vault.activeId();if(profileId!=null)result.put("profileId",profileId);}}return result;
         }finally{synchronized(sessionLock){activeCalls.remove(call);}}
     }
-    private void showSave(String id,File tmp,String name,String mime,long epoch){
-        runOnUiThread(()->{synchronized(sessionLock){
-            if(exportId!=null||epoch!=session||destroyed){tmp.delete();reply(id,false,"Сохранение недоступно");return;}
-            exportId=id;exportEpoch=epoch;exportFile=tmp;exportRequest=nextRequestCode();
-            Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(mime).putExtra(Intent.EXTRA_TITLE,name);
-            try{startActivityForResult(intent,exportRequest);}catch(Exception error){tmp.delete();exportId=null;exportFile=null;reply(id,false,"Не удалось открыть сохранение файла");}
-        }});
+    private void rememberDownload(String key,Uri uri){
+        getSharedPreferences("downloaded-files",MODE_PRIVATE).edit().putString(key,uri.toString()).apply();
+    }
+    private void openSaved(String id,Uri uri,String mime,long epoch){
+        runOnUiThread(()->{
+            if(epoch!=session||destroyed){reply(id,false,"Подключение изменено");return;}
+            boolean opened=false;
+            try{
+                startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,mime==null?"application/octet-stream":mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+                opened=true;
+            }catch(ActivityNotFoundException|SecurityException ignored){}
+            JSONObject result=obj("saved",true);
+            try{result.put("opened",opened);}catch(JSONException ignored){}
+            replyForEpoch(id,true,result,epoch);
+        });
+    }
+    private void prepareLegacyDownload(String id,File tmp,String name,String mime,String key,long epoch){
+        runOnUiThread(()->{
+            if(epoch!=session||destroyed||exportId!=null){tmp.delete();reply(id,false,"Сохранение недоступно");return;}
+            exportId=id;exportFile=tmp;exportEpoch=epoch;exportName=name;exportMime=mime;exportKey=key;
+            if(checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)==android.content.pm.PackageManager.PERMISSION_GRANTED)finishLegacyDownload(true);
+            else{exportRequest=nextRequestCode();requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},exportRequest);}
+        });
+    }
+    private void finishLegacyDownload(boolean allowed){
+        String id=exportId,name=exportName,mime=exportMime,key=exportKey;
+        File tmp=exportFile;long epoch=exportEpoch;exportId=null;exportFile=null;
+        if(!allowed){tmp.delete();reply(id,false,"Нет разрешения на запись в Загрузки");return;}
+        pool.execute(()->{
+            File dest=null;
+            try{
+                File dir=new File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),"mwTasky");
+                if(!dir.isDirectory()&&!dir.mkdirs()&&!dir.isDirectory())throw new IOException();
+                int dot=name.lastIndexOf('.');
+                String stem=dot>0?name.substring(0,dot):name,ext=dot>0?name.substring(dot):"";
+                for(int n=0;;n++){
+                    File candidate=new File(dir,n==0?name:stem+" ("+n+")"+ext);
+                    if(candidate.createNewFile()){dest=candidate;break;}
+                }
+                try(InputStream in=new FileInputStream(tmp);OutputStream out=new FileOutputStream(dest)){copy(in,out,250L*1024*1024,epoch);}
+                Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".updates",dest);
+                rememberDownload(key,uri);openSaved(id,uri,mime,epoch);
+            }catch(Exception error){if(dest!=null)dest.delete();reply(id,false,"Не удалось сохранить вложение");}
+            finally{tmp.delete();}
+        });
     }
     private void copy(InputStream in,OutputStream out,long max,long epoch)throws IOException{byte[] buffer=new byte[65536];long count=0;int n;while((n=in.read(buffer))!=-1){if(epoch!=session)throw new IOException();count+=n;if(count>max)throw new IOException("file_limit");out.write(buffer,0,n);}}
     private static byte[] readLimited(InputStream in,int max)throws IOException{try(ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>max)throw new IOException("json_limit");out.write(b,0,n);}return out.toByteArray();}}

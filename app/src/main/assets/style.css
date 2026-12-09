@@ -1378,3 +1378,12 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 }
 
 .task-custom-fields {border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+
+#app.page-shell > .task-topbar:has(> .task-more-control) {display:grid;grid-template-columns:minmax(0,1fr) 32px 40px;align-items:center}
+#app.page-shell > .task-topbar.with-timer-title:has(> .task-more-control) {grid-template-columns:minmax(0,1fr) minmax(0,20%) 32px 40px}
+.task-topbar > .task-more-control {grid-column:-3/-2;grid-row:1;width:32px;height:36px;align-self:center}
+.reply-banner {display:flex;align-items:center;border-inline-start:2px solid var(--accent);padding-inline-start:6px;gap:4px}
+.reply-quote {min-width:0;text-align:start;overflow-wrap:anywhere;color:var(--accent-ink)}
+.reply-banner > .reply-quote {flex:1}
+.comment-composer:not(.expanded) .comment-composer-fields > .reply-banner:not([hidden]) {display:flex}
+.reply-banner[hidden] {display:none}
