@@ -55,7 +55,11 @@ with sync_playwright() as pw:
                 }
                 if(p.action==='ollama'){
                     window.__modelBodies??=[];window.__modelBodies.push(JSON.parse(p.bodyText));
-                    if(window.__modelBodies.length===1)await new Promise(resolve=>{window.__finishFirstAnswer=resolve;document.documentElement.dataset.heldAnswer='1';});
+                    if(window.__modelBodies.length===1)await new Promise(resolve=>{
+                        window.__startFirstThinking=()=>window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{thinking:'Сверяю данные выборки'}})});
+                        window.__finishFirstAnswer=resolve;
+                        document.documentElement.dataset.heldAnswer='1';
+                    });
                     const last=JSON.parse(p.bodyText).messages.at(-1).content;
                     if(last==='Запрос для остановки'){
                         heldStreams.set(p.job,id);
@@ -67,6 +71,7 @@ with sync_playwright() as pw:
                         return window.taskyReply(id,true,{});
                     }
                     const compact=last.startsWith('Сожми предыдущий контекст');
+                    if(compact)window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{thinking:'Сохраняю ключевые факты'}})});
                     let answer=compact?'Краткая сводка':window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
                     if(last==='Уточни этапы'){
                         answer='Т`12345`, T`23456`, `34567`\\n\\n`#5513` [Название модели](tasky-ref:5513)\\n\\n`5513` [ссылка недоступна]\\n\\n[https://d2118.tasky.online/tasks/5513]';
@@ -107,7 +112,9 @@ with sync_playwright() as pw:
     system_prompt.fill(custom_prompt)
     prompt_notes.fill(custom_notes)
     button('Сохранить').click()
-    button('Закрыть').click()
+    expect(page.locator('.page-scroll').get_by_role('heading', name='История запросов')).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(page.get_by_role('heading', name='Настройки', exact=True)).to_be_visible()
     button('Задачи').click()
     button('AI-анализ').click()
     page.get_by_label('Лимит задач · 0 без ограничения').fill('1')
@@ -128,16 +135,38 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-status')).to_contain_text('Вход: ≈')
     button('AI-анализ').click()
     expect(page.locator('.ai-panel')).to_have_count(0)
+    button('Настройки').click()
     expect(page.locator('.ai-toggle.ai-running')).to_be_visible()
     button('AI-анализ').click()
     expect(page.locator('.ai-status')).to_contain_text('Ожидаем первый фрагмент')
+    page.evaluate('() => window.__startFirstThinking()')
+    expect(page.locator('.ai-status')).to_contain_text('Модель рассуждает')
+    live_thinking = page.locator('.ai-scroll > .ai-reasoning')
+    expect(live_thinking).to_be_visible()
+    expect(live_thinking).not_to_have_attribute('open', '')
+    live_thinking.locator('summary').click()
+    expect(live_thinking).to_contain_text('Сверяю данные выборки')
     button('AI-анализ').click()
     expect(page.locator('html')).to_have_attribute('data-held-answer','1')
     page.evaluate('() => window.__finishFirstAnswer()')
     expect(page.locator('.ai-toggle.ai-running')).to_have_count(0)
+    expect(page.locator('.ai-toggle.ai-ready')).to_be_visible()
     button('AI-анализ').click()
     expect(page.locator('.ai-thread')).to_contain_text('42 входных токенов')
     expect(page.locator('.ai-thread')).to_contain_text('Ответ')
+    collection = page.locator('.ai-step').filter(has_text='Сбор данных для анализа')
+    expect(collection).to_contain_text(re.compile(r'Готово · (?:[\d,]+ с|\d+ мс)'))
+    expect(collection.locator('details')).not_to_have_attribute('open', '')
+    collection.locator('summary').click()
+    expect(collection).to_contain_text('Записей в выборке:')
+    saved_thinking = page.locator('.ai-thread > .ai-reasoning')
+    expect(saved_thinking).to_have_count(1)
+    expect(saved_thinking).not_to_have_attribute('open', '')
+    expect(page.locator('.ai-message .ai-reasoning')).to_have_count(0)
+    saved_thinking.locator('summary').click()
+    expect(saved_thinking).to_contain_text('Сверяю данные выборки')
+    for role in ('user', 'assistant'):
+        expect(page.locator(f'.ai-message[data-role={role}] time')).to_have_attribute('datetime', re.compile(r'^\d{4}-\d{2}-\d{2}T'))
     first = page.evaluate('window.__modelBodies[0].messages.at(-1).content')
     assert '"task":' in first and '"comment":' in first and '"event":' in first
     assert page.evaluate('window.__modelBodies[0].messages[0].content') == (
@@ -149,6 +178,7 @@ with sync_playwright() as pw:
     page.get_by_label('Сообщение для ИИ').press('Control+Enter')
     expect(page.locator('.ai-message')).to_have_count(4)
     assert page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content') == 'Уточни'
+    assert not page.evaluate("window.__modelBodies.at(-1).messages.some(message=>message.content.includes('Сверяю данные выборки'))")
     button('AI-анализ').click()
     button('AI-анализ').click()
     expect(page.locator('.ai-message')).to_have_count(4)
@@ -182,7 +212,7 @@ with sync_playwright() as pw:
         expect(page.get_by_label('Модель по умолчанию')).to_have_value('demo')
         button('Сохранить').click()
         page.get_by_label('Предпочтительный провайдер').select_option(label=kind)
-        button('Закрыть').click()
+        button('Назад').click()
         button('Задачи').click()
         button('AI-анализ').click()
         page.get_by_label('Лимит задач · 0 без ограничения').fill('1')
@@ -261,6 +291,9 @@ with sync_playwright() as pw:
     button('Отправить сообщение').click()
     expect(page.locator('.ai-message').last).to_contain_text('Ответ')
     assert page.locator('.ai-scroll').evaluate('el=>el.scrollTop') < 2
+    expect(button('Отправить сообщение')).to_be_enabled()
+    page.locator('.ai-scroll').evaluate('el=>el.scrollTop=el.scrollHeight')
+    expect(page.locator('.ai-toggle.ai-ready')).to_have_count(0)
     # Distinct notifications for the same task survive, while repeated IDs and
     # alternate numeric representations of the task ID do not duplicate data.
     page.evaluate("""() => {
@@ -288,6 +321,14 @@ with sync_playwright() as pw:
     composer.fill('Запрос для остановки')
     button('Отправить сообщение').click()
     expect(page.locator('.ai-stream')).to_contain_text('Часть ответа')
+    button('Настройки').click()
+    page.get_by_role('button', name='ИИ и промпты', exact=False).click()
+    page.locator('.ai-history-item').filter(has=page.get_by_text('Подведи итоги', exact=True)).click()
+    expect(page.locator('.ai-scope')).to_contain_text('Список задач')
+    expect(button('STOP')).to_have_count(0)
+    button('AI-анализ').click()
+    expect(page.locator('.ai-scope')).to_contain_text('Лента событий')
+    expect(button('STOP')).to_be_enabled()
     button('STOP').click()
     expect(button('Отправить сообщение')).to_be_enabled()
     expect(page.locator('.ai-status')).to_contain_text('Генерация остановлена')
@@ -309,7 +350,7 @@ with sync_playwright() as pw:
         else:
             expect(threshold).to_be_disabled()
         button('Сохранить').click()
-        button('Закрыть').click()
+        button('Назад').click()
         button('Лента').click()
         button('AI-анализ').click()
 
@@ -325,6 +366,10 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-status')).to_contain_text('Контекст сжат')
     expect(page.locator('.ai-message')).to_have_count(message_count)
     expect(page.locator('.ai-event').last).to_contain_text('Сводка истории готова')
+    compact_thinking = page.locator('.ai-thread > .ai-reasoning').last
+    expect(compact_thinking).not_to_have_attribute('open', '')
+    compact_thinking.locator('summary').click()
+    expect(compact_thinking).to_contain_text('Сохраняю ключевые факты')
 
     set_compaction(True)
     composer.fill('Превысить новый порог')
@@ -371,7 +416,7 @@ with sync_playwright() as pw:
     expect(prompt_notes).to_have_value(custom_notes)
     prompt_notes.fill('')
     button('Сохранить').click()
-    button('Закрыть').click()
+    button('Назад').click()
     button('Лента').click()
     button('AI-анализ').click()
     composer.fill('Уточни этапы')

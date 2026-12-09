@@ -391,6 +391,7 @@ async function call(id, args = {}, force = false) {
 
 function clearSession() {
     aiClose();historyScanRetry=0;
+    aiRestoredProfile=null;aiUnread.clear();
     session++;
     expandedFilters.clear();sideTimerExpanded=false;manualRefreshing=false;refreshRunning=false;
     dataRevision++;
@@ -803,11 +804,12 @@ function normalizedRoute(name, args) {
     const saved = preferences.boards[String(args.id)] || {};
     return {name, mode:saved.mode || 'board', stageId:saved.stageId, states:saved.states || [], ...args};
 }
+function recentDoneHoursFor(value=route){return value.recentDoneHours??preferences.recentDoneHours;}
 function viewKey(value = route) {
     const settings = value.name === 'tasks' ? taskFilters : value.name === 'projects' ? projectFilters :
         value.name === 'notifications' ? notificationFilters : value.name==='reports'?preferences.reports:null;
     return JSON.stringify([value.name, value.id ?? null, value.mode ?? null, value.stageId ?? null,
-        value.states || [], value.query || null, settings, value.name==='tasks'?preferences.recentDoneHours:value.name==='notifications'?preferences.feedDisplay:null]);
+        value.states || [], value.query || null, settings, value.name==='tasks'?recentDoneHoursFor(value):value.name==='notifications'?preferences.feedDisplay:null]);
 }
 function cacheableView(view) {
     return ['tasks','projects','board','notifications','people','reports','reportProject','custom'].includes(view.route.name) &&
@@ -842,13 +844,14 @@ function leaveView() {
         pruneSnapshots();
     } else invalidateView(view);
 }
-function go(name, args = {}, replaceHistory = false) {
+function go(name, args = {}, replaceHistory = false, applyViewState) {
     if (!me || profileBusy) return;
-    if(currentView?.beforeLeave?.(()=>go(name,args,replaceHistory)))return;
+    if(currentView?.beforeLeave?.(()=>go(name,args,replaceHistory,applyViewState)))return;
     if (closeModal() === false) return;
     persistCurrentUi();
     if (!replaceHistory) history.push({route:{...route}, key:currentView?.key, scroll:pageScroller()?.scrollTop||0, context:filterContext()});
     leaveView();
+    applyViewState?.();
     route = normalizedRoute(name, args);
     draw({restore:true});
 }
@@ -862,6 +865,7 @@ function back() {
     if(aiPanel&&!activeModal){aiClose();return true;}
     if (profileBusy) return true;
     if (activeModal) { if (!busy) closeModal(); return true; }
+    if(route.name==='aiSettings'&&currentView?.aiSettingsBack){currentView.aiSettingsBack();return true;}
     if(currentView?.beforeLeave?.(back))return true;
     if (history.length) {
         persistCurrentUi();
@@ -876,6 +880,11 @@ function back() {
     return false;
 }
 window.taskyBack=back;
+document.addEventListener('keydown',event=>{
+    if(!event.defaultPrevented&&event.key==='Escape'&&(aiPanel||route.name==='aiSettings')){
+        event.preventDefault();back();
+    }
+});
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
 function sideLayout(){return desktop?innerWidth>600:innerWidth>=650&&innerWidth>innerHeight;}
 function compactSidebar(){return sideLayout()&&innerWidth<=900;}
@@ -929,7 +938,7 @@ function renderShell(main){
 }
 
 
-const titles={deviceFeed:'Уведомления устройства',tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Настройки',connections:'Подключения',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
+const titles={aiSettings:'ИИ и промпты',deviceFeed:'Уведомления устройства',tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Настройки',connections:'Подключения',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
 const filterRoutes=new Set(['tasks','projects','notifications','board','people','reports','reportProject']);
 function filterKey(r=route){return r.name+(r.name==='board'||r.name==='reportProject'?':'+r.id:'');}
 function filtersOpen(r=route){return expandedFilters.get(filterKey(r))===true;}
@@ -1038,11 +1047,9 @@ function header(){
         if(event.composedPath().some(node=>node instanceof Element&&node!==head&&node.matches('button,a,input,select,textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=button],.pull-indicator')))return;
         setFilters(!filtersOpen());
     });
-    if(['task','tasks','notifications'].includes(route.name)){
-        head.classList.add('ai-available');
-        head.append(b('AI',()=>aiToggle().catch(e=>toast(errText(e))),'ai-toggle',{'aria-label':'AI-анализ'}));
-        aiMarkRunning(head);
-    }
+    head.append(b('AI',()=>aiToggle().catch(e=>toast(errText(e))),'ai-toggle',{'aria-label':'AI-анализ'}));
+    aiMarkRunning(head);
+    void aiRestoreUnread();
     return head;
 }
 function pageRefreshIndicator(){
@@ -1210,7 +1217,7 @@ function draw(options = {}) {
         tasks:tasksScreen, projects:projectsScreen, notifications:notificationsScreen, more:moreScreen,
         connections:connectionsScreen, task:taskScreen, board:boardScreen, people:peopleScreen,
         account:accountScreen, custom:customScreen, reports:reportScreen, reportProject:reportScreen,
-        timer:timerScreen,deviceFeed:deviceFeedScreen
+        timer:timerScreen,deviceFeed:deviceFeedScreen,aiSettings:aiSettingsScreen
     }[route.name];
     let completion=Promise.resolve();
     if (handler) {
@@ -3011,7 +3018,7 @@ function reconcileRecentTransitions(streams){
 }
 async function verifyMissingRecent(streams,alive){
     const now=Date.now(),epoch=session;
-    const candidates=[...recentTransitions.entries()].filter(([key,record])=>record.pending&&record.task.state==='done'&&record.at>=now-preferences.recentDoneHours*3600000&&now-record.verifiedAt>=30000&&!streams.some(st=>st.config.name==='recent'&&st.pages.some(page=>page.items.some(item=>String(item.id)===key&&item.state==='done'&&(!record.task.closed_at||!item.closed_at||item.closed_at===record.task.closed_at))))).slice(0,4);
+    const candidates=[...recentTransitions.entries()].filter(([key,record])=>record.pending&&record.task.state==='done'&&record.at>=now-recentDoneHoursFor()*3600000&&now-record.verifiedAt>=30000&&!streams.some(st=>st.config.name==='recent'&&st.pages.some(page=>page.items.some(item=>String(item.id)===key&&item.state==='done'&&(!record.task.closed_at||!item.closed_at||item.closed_at===record.task.closed_at))))).slice(0,4);
     for(const [key,record] of candidates){
         if(epoch!==session||!alive())return;
         record.verifiedAt=now;
@@ -3118,7 +3125,7 @@ async function tasksScreen(host, alive) {
             filters.preset === 'overdue' ? p('Открытые задачи со сроком до текущего времени устройства', 'help') : null),
         filters.query ? info('Фильтры списка при поиске не применяются.') : null);
     const mineActive=!filters.query&&filters.preset==='mine_active'&&filters.mine;
-    const hours=preferences.recentDoneHours, userId=me.user.id;
+    const hours=recentDoneHoursFor(), userId=me.user.id;
     if(mineActive)add(panel.querySelector('.filter-controls'),b('Завершённые: '+recentDoneLabel(hours),recentDoneSettings,'quiet recent-done-setting',{'aria-label':'Период показа завершённых задач'}));
     let directoryUsers=[],directoryData=null;
     if(!filters.query&&hasDepartmentFilter(filters.filters)){
@@ -4318,8 +4325,9 @@ async function reportFilter(r){
 }
 
 if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
-let aiPanel=null, aiView=null, aiOpening=0, aiDatabase=null;
+let aiPanel=null, aiView=null, aiOpening=0, aiDatabase=null, aiRestoredProfile=null;
 const aiJobs=new Map(), aiRunning=new Map();
+const aiUnread=new Map();
 const aiPages={tasks:'Список задач',notifications:'Лента событий',task:'Карточка задачи'};
 const ticketPrompt='Проверь завершённые задачи из выборки. Найди в описаниях и комментариях номера обращений клиентов: T12345, Т12345 или номер без префикса, если из контекста ясно, что это тикет. Для каждого тикета дай краткое резюме решения и обсуждения, приложи ссылки на задачи. Отдельно укажи, если результата решения в данных нет.';
 const aiBuiltin=page=>({id:'tickets',name:'Решенные задачи по тикетам',body:ticketPrompt,page});
@@ -4344,9 +4352,17 @@ function aiLocal(url){
 function aiRequest(provider,action,args={}){
     return native('aiProvider',{url:provider.url,provider:provider.id,action,...args});
 }
-function aiSettings(){
-    const config=preferences.ai, panel=stack(),epoch=session;
+function aiSettings(){go('aiSettings');}
+function aiSettingsScreen(host,alive){
+    const config=preferences.ai, panel=stack(),epoch=session,view=currentView;
     const save=()=>persistPreferences(true);
+    function show(title,content,backTo=null){
+        if(!alive())return;
+        view.aiSettingsBack=backTo;
+        const heading=app.querySelector('.topbar h1');
+        if(heading)heading.textContent=title;
+        replace(host,content);pageScroller()?.scrollTo(0,0);
+    }
     function providerEditor(old){
         const name=h('input',{value:old?.name||''}), url=h('input',{value:old?.url||'',placeholder:'http://192.168.0.211:11434/v1'});
         const kind=aiSelect('Совместимость',[['ollama','Ollama'],['llamacpp','llama.cpp'],['compatible','OpenAI-совместимый API'],...Object.entries(aiCloud).map(([id,v])=>[id,v[0]])],old?.kind||'compatible');
@@ -4388,31 +4404,31 @@ function aiSettings(){
             try{const v=values();await credentials(v);const found=await aiModels(v);if(epoch!==session)return;models=[...new Set(found.filter(Boolean))];if(!models.includes(chosen))chosen=models[0]||'';drawModels();status.textContent=models.length?'Подключено · моделей '+models.length:'Сервер вернул пустой список моделей';}
             catch(e){status.textContent=errText(e);}finally{discover.disabled=false;}
         });
-        modal('Провайдер ИИ',stack(info('Для анализа рабочих данных рекомендуются локальные модели. На телефоне localhost означает сам телефон. Для модели на ПК укажите его адрес в сети.'),
+        show('Провайдер ИИ',stack(info('Для анализа рабочих данных рекомендуются локальные модели. На телефоне localhost означает сам телефон. Для модели на ПК укажите его адрес в сети.'),
             aiField('Название',name),aiField('Адрес сервера',url),aiField('Совместимость',kind),aiField('Токен на этом устройстве',token),h('label',{class:'choice'},forget,'Удалить сохранённый токен'),aiField('Контекст по умолчанию, токенов',context),discover,status,choices,
-            b('Сохранить',async()=>{try{const v=values();await credentials(v);if(epoch!==session)return;if(old&&old.url!==v.url)await aiRequest(old,'secret',{token:''});config.providers=old?config.providers.map(x=>x.id===old.id?v:x):[...config.providers,v];if(!config.preferred)config.preferred=v.id;save();aiSettings();}catch(e){status.textContent=errText(e);}},'primary')));
+            b('Сохранить',async()=>{try{const v=values();await credentials(v);if(epoch!==session)return;if(old&&old.url!==v.url)await aiRequest(old,'secret',{token:''});config.providers=old?config.providers.map(x=>x.id===old.id?v:x):[...config.providers,v];if(!config.preferred)config.preferred=v.id;save();root();}catch(e){status.textContent=errText(e);}},'primary')),root);
     }
     function prompts(page='tasks'){
         const list=stack();
         function editor(item){
             const name=h('input',{value:item?.name||''}), body=h('textarea',{rows:7});body.value=item?.body||'';
-            modal('Промпт',stack(aiField('Название',name),aiField('Текст',body),b('Сохранить',()=>{
+            show('Промпт',stack(aiField('Название',name),aiField('Текст',body),b('Сохранить',()=>{
                 if(!name.value.trim()||!body.value.trim()){toast('Введите название и текст');return;}
                 const id=item?.id||aiId();
                 config.prompts=config.prompts.filter(x=>x.page!==page||x.id!==id);
                 config.prompts.push({id,page,name:name.value.trim(),body:body.value.trim(),auto:false});save();prompts(page);
-            },'primary')));
+            },'primary')),()=>prompts(page));
         }
         for(const item of aiPrompts(page))list.append(row(b(item.name,()=>editor(item),'secondary grow'),
             config.prompts.some(x=>x.page===page&&x.id===item.id)?b(item.id==='tickets'?'Восстановить':'Удалить',()=>{config.prompts=config.prompts.filter(x=>x.page!==page||x.id!==item.id);save();prompts(page);},'quiet'):null));
-        modal('Промпты',stack(aiSelect('Раздел',Object.entries(aiPages),page,prompts),list,b('Добавить промпт',()=>editor(null),'primary'),b('К провайдерам',aiSettings)));
+        show('Промпты',stack(aiSelect('Раздел',Object.entries(aiPages),page,prompts),list,b('Добавить промпт',()=>editor(null),'primary')),root);
     }
     function compactionSettings(){
         const split=h('input',{type:'checkbox',checked:config.autoSplit});
         const enabled=h('input',{type:'checkbox',checked:config.autoCompact});
         const threshold=h('input',{type:'number',min:10,max:99,step:1,value:config.compactionThreshold,required:true,disabled:!enabled.checked});
         enabled.onchange=()=>{threshold.disabled=!enabled.checked;};
-        modal('Сжатие контекста',stack(
+        show('Сжатие контекста',stack(
             h('label',{class:'choice'},split,'Автоматически разбивать выборку'),
             h('label',{class:'choice'},enabled,'Автоматически сжимать контекст'),
             aiField('Порог сжатия, %',threshold),
@@ -4421,9 +4437,9 @@ function aiSettings(){
                 config.autoSplit=split.checked;
                 config.autoCompact=enabled.checked;
                 if(enabled.checked)config.compactionThreshold=Number(threshold.value);
-                save();aiSettings();
+                save();root();
             },'primary full',{'data-form-action':'true'})
-        ));
+        ),root);
     }
     function systemPromptSettings(){
         const body=h('textarea',{rows:10});
@@ -4436,7 +4452,7 @@ function aiSettings(){
         },'secondary');
         body.oninput=()=>{reset.disabled=body.value.trim()===aiDefaultSystemPrompt;};
         body.oninput();
-        modal('Системный промпт',stack(
+        show('Системный промпт',stack(
             aiField('Текст системного промпта',body),
             aiField('Замечания к системному промпту',notes),
             p('Замечания дополняют системный промпт и сохраняются отдельно.','muted'),
@@ -4447,16 +4463,27 @@ function aiSettings(){
                 else config.systemPrompt=value;
                 if(notes.value.trim())config.systemPromptNotes=notes.value.trim();
                 else delete config.systemPromptNotes;
-                save();aiSettings();
+                save();root();
             },'primary',{'data-form-action':'true'}))
-        ));
+        ),root);
     }
-    replace(panel,info('Для анализа данных рекомендуются локальные модели. Выбранный сервер получит промпт, задачи, комментарии и историю из выборки.'),
-        aiField('Предпочтительный провайдер',aiSelect('Предпочтительный провайдер',config.providers.map(x=>[x.id,x.name]),config.preferred,v=>{config.preferred=v;save();})),
-        ...config.providers.map(x=>row(b(x.name,()=>providerEditor(x),'secondary grow'),b('Удалить',async()=>{try{await aiRequest(x,'secret',{token:''});config.providers=config.providers.filter(v=>v.id!==x.id);if(config.preferred===x.id)config.preferred=config.providers[0]?.id||'';save();aiSettings();}catch(e){toast(errText(e));}},'quiet'))),
-        b('Добавить провайдера',()=>providerEditor()),b('Настроить промпты',()=>prompts()),
-        b('Системный промпт',systemPromptSettings),b('Сжатие контекста',compactionSettings));
-    modal('ИИ и промпты',panel);
+    function root(){
+        const entries=stack(p('Загружаем историю…','muted'));
+        replace(panel,info('Для анализа данных рекомендуются локальные модели. Выбранный сервер получит промпт, задачи, комментарии и историю из выборки.'),
+            aiField('Предпочтительный провайдер',aiSelect('Предпочтительный провайдер',config.providers.map(x=>[x.id,x.name]),config.preferred,v=>{config.preferred=v;save();})),
+            ...config.providers.map(x=>row(b(x.name,()=>providerEditor(x),'secondary grow'),b('Удалить',async()=>{try{await aiRequest(x,'secret',{token:''});config.providers=config.providers.filter(v=>v.id!==x.id);if(config.preferred===x.id)config.preferred=config.providers[0]?.id||'';save();root();}catch(e){toast(errText(e));}},'quiet'))),
+            b('Добавить провайдера',()=>providerEditor()),b('Настроить промпты',()=>prompts()),
+            b('Системный промпт',systemPromptSettings),b('Сжатие контекста',compactionSettings),card(H('История запросов'),entries));
+        show('ИИ и промпты',panel);
+        void aiHistory().then(rows=>{
+            if(!alive()||!entries.isConnected)return;
+            replace(entries,rows.length?rows.map(item=>b([
+                row(h('strong',{text:item.scope}),aiMessageTime(item.at)),
+                p(item.prompt,'muted')
+            ],()=>aiOpen(item.key).catch(e=>toast(errText(e))),'secondary ai-history-item')):empty('История запросов пуста'));
+        }).catch(error=>{if(alive())replace(entries,p(errText(error),'error'));});
+    }
+    root();
 }
 async function readSelection(op,path,query,live,backoff={until:0}){
     while(live()){
@@ -4613,28 +4640,126 @@ function aiStable(x){
 }
 function aiScope(){
     const page=route.name;
-    return page==='task'?{page,id:route.id}:page==='tasks'?{page,filter:structuredClone(taskFilters),...(taskFilters.preset==='mine_active'?{hours:preferences.recentDoneHours}:{})}:{page,filter:structuredClone(notificationFilters)};
+    return page==='task'?{page,id:route.id}:page==='tasks'?{page,filter:structuredClone(taskFilters),...(taskFilters.preset==='mine_active'?{hours:recentDoneHoursFor()}:{})}:{page,filter:structuredClone(notificationFilters)};
+}
+function aiKey(scope){return JSON.stringify([activeProfileId,aiStable(scope)]);}
+function aiProfilePrefix(){return JSON.stringify([activeProfileId]).slice(0,-1)+',';}
+function aiScopeDescription(record){
+    const {scope}=record,f=scope.filter||{};
+    const filter=scope.id?'#'+scope.id:f.query?'Поиск: '+f.query:
+        scope.page==='tasks'?taskPresets.find(item=>item[0]===f.preset)?.[1]||'Свой фильтр':
+        [f.category==='archive'?'Архив':'Активные',f.readed===0?'Непрочитанные':f.readed===1?'Прочитанные':'Все'].join(' · ');
+    const base=record.filterLabel||(aiPages[scope.page]||'Выборка')+' · '+filter;
+    const query=scope.page==='tasks'?f.filters||{}:f;
+    return [base,query['types[]']?.map(eventLabel).join(', '),
+        query['owner_id[]']?.length?'Авторы: '+query['owner_id[]'].map(id=>userName(id)).join(', '):null,
+        ...[['created','Создание'],['closed','Закрытие'],['complete','Срок']].map(([key,title])=>{
+            const from=query[key+'_from'],to=query[key+'_to'];
+            return from||to?[title,from?'с '+from:null,to?'по '+to:null].filter(Boolean).join(' '):null;
+        }),
+        scope.hours!=null?'Недавно завершённые: '+scope.hours+' ч':null].filter(Boolean).join(' · ');
+}
+async function aiHistory(unreadOnly=false){
+    const prefix=aiProfilePrefix(),db=await aiStore();
+    const cutoff=new Date();cutoff.setMonth(cutoff.getMonth()-3);
+    return new Promise((resolve,reject)=>{
+        const tx=db.transaction('chats','readonly'),rows=[];
+        const request=tx.objectStore('chats').index('updated').openCursor(IDBKeyRange.lowerBound(+cutoff),'prev');
+        request.onsuccess=()=>{
+            const cursor=request.result;
+            if(!cursor)return;
+            if(cursor.primaryKey.startsWith(prefix)){
+                const record=cursor.value;
+                if(unreadOnly){
+                    if(record.readyAt)rows.push({key:record.key,at:record.readyAt});
+                }else{
+                    const scope=aiScopeDescription(record);
+                    for(const message of record.messages)if(message.role==='user'){
+                        const prompt=message.content.replace(/\s+/g,' ').trim();
+                        rows.push({key:record.key,scope,at:message.postedAt,sort:message.postedAt??record.updated,
+                            prompt:prompt.length>180?prompt.slice(0,177)+'…':prompt});
+                    }
+                }
+            }
+            cursor.continue();
+        };
+        tx.oncomplete=()=>resolve(unreadOnly?rows:rows.sort((a,b)=>b.sort-a.sort));
+        tx.onabort=tx.onerror=()=>reject(tx.error||Error('Не удалось открыть историю анализа'));
+    });
+}
+async function aiRestoreUnread(){
+    const profile=activeProfileId,epoch=session;
+    if(!profile||aiRestoredProfile===profile)return;
+    aiRestoredProfile=profile;
+    try{
+        const rows=await aiHistory(true);
+        if(session!==epoch)return;
+        for(const row of rows)if(!aiUnread.has(row.key))aiUnread.set(row.key,row.at);
+        aiMarkRunning();
+    }catch{if(session===epoch)aiRestoredProfile=null;}
+}
+function aiActiveKey(){
+    const prefix=aiProfilePrefix();
+    return [...aiRunning.values()].filter(run=>run.record.key.startsWith(prefix)).sort((a,b)=>b.start-a.start)[0]?.record.key;
+}
+function aiReadyKey(){
+    const prefix=aiProfilePrefix();
+    return [...aiUnread].filter(([key])=>key.startsWith(prefix)).sort((a,b)=>b[1]-a[1])[0]?.[0];
 }
 function aiMarkRunning(host=app){
     const button=host.querySelector('.ai-toggle');
     if(!button)return;
-    const running=aiRunning.has(JSON.stringify([activeProfileId,aiStable(aiScope())]));
+    const running=!!aiActiveKey(),ready=!running&&!!aiReadyKey();
+    const available=running||ready||!!aiPanel||Object.hasOwn(aiPages,route.name);
+    button.hidden=!available;
+    button.parentElement.classList.toggle('ai-available',available);
     button.classList.toggle('ai-running',running);
-    button.title=running?'Анализ выполняется · показать или скрыть чат':'AI-анализ';
+    button.classList.toggle('ai-ready',ready);
+    button.title=running?'Анализ выполняется':ready?'Ответ готов':'AI-анализ';
 }
-function aiClose(){aiOpening++;aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');schedulePageLoad();}
+function aiClose(){aiOpening++;aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');aiMarkRunning();schedulePageLoad();}
+function aiNavigateScope({scope,key}){
+    if(Object.hasOwn(aiPages,route.name)&&aiKey(aiScope())===key){aiClose();return;}
+    const args=scope.id?{id:scope.id}:scope.hours!=null?{recentDoneHours:scope.hours}:{};
+    go(scope.page,args,false,()=>{
+        if(scope.page==='tasks'){
+            for(const name of Object.keys(taskFilters))delete taskFilters[name];
+            Object.assign(taskFilters,structuredClone(scope.filter));
+        }
+        if(scope.page==='notifications'){
+            for(const name of Object.keys(notificationFilters))delete notificationFilters[name];
+            Object.assign(notificationFilters,structuredClone(scope.filter));
+        }
+    });
+}
 async function aiToggle(){
-    if(aiPanel){const running=aiRunning.has(aiView.record.key);aiClose();if(running)toast('Анализ продолжается в фоне');return;}
+    const active=aiActiveKey();
+    if(aiPanel){
+        if(active&&active!==aiView.record.key)await aiOpen(active);
+        else aiNavigateScope(aiView.record);
+        return;
+    }
+    const key=active||aiReadyKey();
+    if(key)await aiOpen(key);
+    else if(Object.hasOwn(aiPages,route.name)){
+        const scope=aiScope();
+        const label=(aiPages[scope.page]||'')+' · '+(scope.id?taskTitles.get(String(scope.id))||'#'+scope.id:currentFilterSummary());
+        await aiOpen(aiKey(scope),{scope,filterLabel:label});
+    }
+}
+async function aiOpen(key,initial){
     if(activeModal||busy||currentView?.node.querySelector('[data-description-dirty=true]')){toast('Завершите редактирование перед анализом');return;}
     if(filtersOpen())setFilters(false,false);
-    const opening=++aiOpening,scope=aiScope(),key=JSON.stringify([activeProfileId,aiStable(scope)]),epoch=session;
+    const opening=++aiOpening,epoch=session;
     let record=aiRunning.get(key)?.record||await aiDisk('get',key);
     const cutoff=new Date();cutoff.setMonth(cutoff.getMonth()-3);
-    if(record&&record.updated<+cutoff){await aiDisk('delete',key);record=null;}
-    record||={key,scope,messages:[],memory:[],updated:Date.now()};
+    if(record&&record.updated<+cutoff&&!aiRunning.has(key)){await aiDisk('delete',key);record=null;}
     if(epoch!==session||opening!==aiOpening)return;
+    if(!record&&!initial){aiUnread.delete(key);aiMarkRunning();toast('Этот диалог больше недоступен');return;}
+    record||={key,...initial,messages:[],memory:[],updated:Date.now()};
+    aiClose();
     const panel=div('ai-panel stack');app.querySelector('.topbar').after(panel);aiPanel=panel;app.classList.add('in-ai');
-    aiView={record,panel};aiRender();
+    aiView={record,panel};aiMarkRunning();aiRender();
 }
 const aiCloud={
     openai:['OpenAI','https://api.openai.com/v1'],
@@ -4673,7 +4798,7 @@ function aiContextLimit(value){
     const text=String(value||'');
     return /context[_ -](?:length[_ -]exceeded|window[_ -]exceeded|size[_ -]exceeded|overflow)|exceed.{0,80}(?:context|maximum input token)|(?:context|input token).{0,80}(?:too long|exceed|limit reached)|too many (?:input|prompt) tokens|prompt (?:is )?too long/i.test(text);
 }
-async function aiStream(provider,model,thought,context,messages,onUpdate,requests,label,signal){
+async function aiStream(provider,model,thought,context,messages,onUpdate,requests,label,signal,exchanges){
     const job=aiId(),kind=provider.kind,start=Date.now(),max=Math.max(128,Math.floor(context*.2));
     const output={role:'assistant',content:'',thinking:'',input:null,output:null,wire:[]};
     const system=messages[0].content,turns=messages.slice(1),epoch=session;
@@ -4723,13 +4848,17 @@ async function aiStream(provider,model,thought,context,messages,onUpdate,request
             if(reason==='length')output.cutShort=true;
             if(c.done||reason)done=true;
         }
-        output.ms=Date.now()-start;onUpdate(output);
+        const now=Date.now();
+        if(output.thinking&&!output.thinkingAt)output.thinkingAt=now;
+        output.ms=now-start;onUpdate(output);
     }
     async function exchange(action,path,body,stream=false,remove=false){
         if(epoch!==session)throw Error('Подключение изменилось');
         if(!remove)signal.throwIfAborted();
         const bodyText=body===undefined?undefined:JSON.stringify(body);
         const title=label+' · '+(remove?'DELETE':'POST')+' '+(path||action);
+        const exchange={title,at:Date.now()};
+        exchanges.push(exchange);
         requests.push({title,text:bodyText??''});
         if(aiView?.record.messages.some(m=>m.wire===requests))aiRender();
         const receipt={title,text:''};output.wire.push(receipt);
@@ -4769,7 +4898,8 @@ async function aiStream(provider,model,thought,context,messages,onUpdate,request
             }
             if(stream){if(pending)line(pending);line('');if(parseError)throw parseError;}
             else if(reply.raw)return JSON.parse(reply.raw);
-        }finally{signal.removeEventListener('abort',cancel);aiJobs.delete(job);}
+        }catch(error){exchange.result=signal.aborted?'Остановлено':errText(error);throw error;}
+        finally{exchange.ms=Date.now()-exchange.at;signal.removeEventListener('abort',cancel);aiJobs.delete(job);}
     }
     try{
         if(kind==='gemini'){
@@ -4937,12 +5067,65 @@ function aiMarkup(text,aiTasks){
     }
     return node;
 }
+const aiDateFormat=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium'});
+function aiMessageTime(at){
+    if(!Number.isFinite(at))return null;
+    const date=new Date(at);
+    return h('time',{class:'ai-message-time',datetime:date.toISOString(),text:aiDateFormat.format(date)});
+}
+const aiOpenThoughts=new WeakSet();
+function aiThinkingCard(tasks,onToggle){
+    const summary=h('summary',{},'Размышления модели');
+    const body=div('ai-thought-text');
+    const node=h('details',{class:'ai-event ai-reasoning',hidden:true},summary,body);
+    let text='',rendered='',stamp=null;
+    function paint(){
+        if(node.open&&rendered!==text){rendered=text;replace(body,aiMarkup(text,tasks));}
+    }
+    node.ontoggle=()=>{paint();onToggle(node.open);};
+    return {node,update(thinking,at){
+        text=thinking;
+        if((at??null)!==stamp){
+            stamp=at??null;
+            replace(summary,'Размышления модели',aiMessageTime(at));
+        }
+        node.hidden=!thinking;
+        paint();
+    }};
+}
+function aiSavedThinking(msg,tasks){
+    const card=aiThinkingCard(tasks,open=>{
+        if(open)aiOpenThoughts.add(msg);else aiOpenThoughts.delete(msg);
+    });
+    card.node.open=aiOpenThoughts.has(msg);
+    card.update(msg.thinking,msg.thinkingAt??msg.postedAt);
+    return card.node;
+}
+function aiDuration(ms){return ms<1000?ms+' мс':(ms/1000).toLocaleString('ru-RU',{maximumFractionDigits:1})+' с';}
 function aiMessage(msg,tasks){
-    if(msg.role==='analysis-event')return div('ai-event',h('strong',{text:'Ход анализа'}),p(msg.content));
-    const body=div('card ai-message',h('strong',{text:msg.role==='user'?'Вы':msg.label||'Модель'}),aiMarkup(msg.content||'',tasks));
+    if(msg.role==='analysis-step'){
+        const head=row(h('strong',{text:msg.content}),aiMessageTime(msg.postedAt));
+        const timing=p(msg.ms==null?'Выполняется':(msg.result||'Готово')+' · '+aiDuration(msg.ms),'muted');
+        const details=!msg.hasReply?h('details',{},h('summary',{},'Подробности')):null;
+        if(details){
+            details.open=aiOpenThoughts.has(msg);
+            details.ontoggle=()=>{
+                if(!details.open){aiOpenThoughts.delete(msg);return;}
+                aiOpenThoughts.add(msg);
+                if(details.children.length>1)return;
+                details.append(stack(
+                    msg.details?.map(value=>p(value)),
+                    msg.exchanges?.map(exchange=>p([exchange.title,exchange.ms==null?'выполняется':aiDuration(exchange.ms),exchange.result].filter(Boolean).join(' · '))),
+                    msg.output?aiMarkup(msg.output,tasks):null));
+            };
+            if(details.open)details.ontoggle();
+        }
+        return div('ai-step',head,timing,details);
+    }
+    if(msg.role==='analysis-event')return div('ai-event',row(h('strong',{text:'Ход анализа'}),aiMessageTime(msg.postedAt)),p(msg.content));
+    const body=div('card ai-message',row(h('strong',{text:msg.role==='user'?'Вы':msg.label||'Модель'}),aiMessageTime(msg.postedAt)),aiMarkup(msg.content||'',tasks));
     body.dataset.role=msg.role;body.dataset.cardTone=msg.role==='user'?'1':'0';
     if(msg.final)body.dataset.final='true';
-    if(msg.thinking)body.append(h('details',{},h('summary',{},'Размышления'),aiMarkup(msg.thinking,tasks)));
     if(msg.inputDataEstimate!=null)body.append(p('Промпт и данные выборки: ≈ '+msg.inputDataEstimate.toLocaleString('ru-RU')+' токенов','muted'));
     if(msg.records){
         const details=h('details',{},h('summary',{},'Данные выборки · '+msg.records.length));
@@ -4994,9 +5177,18 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     const paint=()=>{if(aiView?.record===r)aiView.progress?.();};
     const status=value=>{run.status=value;paint();};
     const number=value=>Math.round(value).toLocaleString('ru-RU');
+    const post=message=>r.messages.push({...message,postedAt:message.postedAt??Date.now()});
+    async function timed(content,action,preparing=false){
+        const step={role:'analysis-step',content,postedAt:Date.now(),details:[],exchanges:[]};
+        (preparing?(r.preparation||=[]):r.messages).push(step);
+        if(aiView?.record===r)aiRender();
+        try{return await action(step);}
+        catch(error){step.result=abort.signal.aborted?'Остановлено':errText(error);throw error;}
+        finally{step.ms=Date.now()-step.postedAt;if(live()&&aiView?.record===r)aiRender();}
+    }
     const note=content=>{
         check();
-        r.messages.push({role:'analysis-event',content});
+        post({role:'analysis-event',content});
         if(aiView?.record===r)aiRender();
     };
     const timer=setInterval(paint,350);
@@ -5004,13 +5196,29 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     try{
         const memory=r.memory, max=Math.floor(context*.72);
         async function generate(messages,label){
-            checkRunning();run.current=null;run.requestStarted=Date.now();
-            run.inputEstimate=aiEstimate(JSON.stringify([aiSystem,...messages]));
-            status(label);
-            const output=await aiStream(provider,model,thought,context,[aiSystem,...messages],o=>{if(live())run.current=o;},user?(user.wire||=[]):[],label,abort.signal);
-            checkRunning();run.current=null;
-            r.windowUsage={used:(output.input??run.inputEstimate)+(output.output??aiEstimate(output.content+output.thinking)),estimated:output.input==null||output.output==null,limit:context};
-            return output;
+            return timed(label,async step=>{
+                checkRunning();run.current=null;run.requestStarted=Date.now();run.thinkingExpanded=false;
+                run.inputEstimate=aiEstimate(JSON.stringify([aiSystem,...messages]));
+                status(label);
+                const background=run.compacting||run.silentPart;
+                step.details.push('Оценка входа: ≈ '+number(run.inputEstimate)+' токенов. Окно: '+number(context)+'.');
+                function saveThinking(output){
+                    if(!background||!live()||!output?.thinking)return;
+                    output.thinkingLogged=true;
+                    post({role:'analysis-thinking',thinking:output.thinking,thinkingAt:output.thinkingAt});
+                }
+                let output;
+                try{
+                    output=await aiStream(provider,model,thought,context,[aiSystem,...messages],o=>{if(live())run.current=o;},user?(user.wire||=[]):[],label,abort.signal,step.exchanges);
+                }catch(error){saveThinking(error.output);throw error;}
+                saveThinking(output);
+                checkRunning();run.current=null;
+                r.windowUsage={used:(output.input??run.inputEstimate)+(output.output??aiEstimate(output.content+output.thinking)),estimated:output.input==null||output.output==null,limit:context};
+                step.hasReply=!background&&!!output.content;
+                if(background)step.output=output.content;
+                step.details.push('После запроса: '+(r.windowUsage.estimated?'≈ ':'')+number(r.windowUsage.used)+' токенов в окне.');
+                return output;
+            });
         }
         async function compact(reason,source=memory){
             if(!source.length)return false;
@@ -5048,10 +5256,14 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             return;
         }
         if(initial){
-            const records=await aiCollect(r.scope,limit,()=>live()&&!abort.signal.aborted,status);checkRunning();
+            const records=await timed('Сбор данных для анализа',async step=>{
+                const data=await aiCollect(r.scope,limit,()=>live()&&!abort.signal.aborted,status);
+                step.details.push(aiScopeDescription(r),'Записей в выборке: '+number(data.length)+'.');
+                return data;
+            },true);checkRunning();
             r.pendingPart=0;
-            user={role:'user',content:prompt,scope:r.scope,records,inputDataEstimate:aiEstimate(prompt)+records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0)};r.messages=[user];aiRememberPrompt(r.scope.page,prompt);
-        }else if(r.pendingPart!=null){user=r.messages[0];prompt=user.content;}else{user={role:'user',content:prompt};r.messages.push(user);}
+            user={role:'user',content:prompt,postedAt:run.start,scope:r.scope,records,inputDataEstimate:aiEstimate(prompt)+records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0)};r.messages=[user];aiRememberPrompt(r.scope.page,prompt);
+        }else if(r.pendingPart!=null){user=r.messages[0];prompt=user.content;}else{user={role:'user',content:prompt,postedAt:run.start};r.messages.push(user);}
         r.provider=provider.id;r.model=model;r.context=context;r.thought=thought;delete r.compactNext;await save();
         if(aiView?.record===r)aiRender();
         if(aiEstimate(prompt)>max*.45)throw Error('Промпт слишком длинный для выбранного контекста.');
@@ -5065,17 +5277,25 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         let mode=reading?(r.pendingPart>0?r.analysisMode||'parts':autoSplit?'parts':'direct'):'chat';
         const packets=budget=>aiPackets(user.records,budget,aiTaskIndex(user.records));
         let budget=mode==='parts'||mode==='summaries'?r.packetBudget||standardBudget:standardBudget;
-        let segments=mode==='parts'||mode==='summaries'?packets(budget):[];
+        let segments=mode==='parts'||mode==='summaries'?await timed('Разбиение выборки',step=>{
+            const result=packets(budget);
+            step.details.push('Частей: '+result.length+'. Оценочный размер части: до '+number(budget)+' токенов данных.');
+            return result;
+        }):[];
         const split=()=>mode==='parts'||mode==='summaries';
         const multipart=()=>mode==='summaries'||mode==='parts'&&segments.length>1;
         const steps=()=>multipart()?segments.length+1:1;
         const limitMessage=()=>reading&&!split()
             ?'Выборка не помещается в окно контекста. Увеличьте окно или включите автоматическое разбиение.'
             :'Достигнут лимит контекста. Сожмите историю кнопкой рядом со сбросом или увеличьте окно контекста.';
-        function useSummaries(reason,smaller=false){
+        async function useSummaries(reason,smaller=false){
             mode='summaries';
             if(smaller)budget=Math.max(128,Math.floor(standardBudget/2));
-            segments=packets(budget);
+            segments=await timed('Подготовка частей для автосжатия',step=>{
+                const result=packets(budget);
+                step.details.push(reason,'Частей: '+result.length+'. Оценочный размер части: до '+number(budget)+' токенов данных.');
+                return result;
+            });
             note(reason+' Авторазбиение выключено. Автосжатие подготовит сводки по частям. Всего частей: '+segments.length+'.');
             status('Сжимаю данные выборки перед итоговым ответом…');
         }
@@ -5108,7 +5328,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             const estimated=compacted?estimateInput(entry):before;
             if(estimated>inputLimit){
                 const reason='Запрос ещё не отправлен. Оценка входа ≈ '+number(estimated)+' токенов, лимит входа — '+number(inputLimit)+' из '+number(context)+'.';
-                if(mode==='direct'&&autoCompact){useSummaries(reason);directSelection='';index=-1;continue;}
+                if(mode==='direct'&&autoCompact){await useSummaries(reason);directSelection='';index=-1;continue;}
                 note(reason);
                 throw Error(limitMessage());
             }
@@ -5129,7 +5349,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                     catch(retry){if(!retry.contextLimit)throw retry;}
                 }
                 if(!output){
-                    if(mode==='direct'&&autoCompact){useSummaries(reason,true);directSelection='';index=-1;continue;}
+                    if(mode==='direct'&&autoCompact){await useSummaries(reason,true);directSelection='';index=-1;continue;}
                     note(reason);
                     error.message=limitMessage();throw error;
                 }
@@ -5154,6 +5374,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                         const part=await generate([...memory,continuation],'Продолжаю итоговый ответ…');
                         const first=output;
                         output={...part,content:first.content+'\n'+part.content,thinking:[first.thinking,part.thinking].filter(Boolean).join('\n'),
+                            thinkingAt:first.thinkingAt??part.thinkingAt,
                             wire:[...first.wire,...part.wire],input:first.input==null||part.input==null?null:first.input+part.input,
                             output:first.output==null||part.output==null?null:first.output+part.output};
                         continued=true;
@@ -5176,7 +5397,8 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             if(intermediate)memory.push({role:'user',content:'Часть '+(index+1)+'/'+segments.length+' · '+prompt});
             else if(!continued)memory.push(entry);
             memory.push({role:'assistant',content:output.content});
-            if(mode!=='summaries'||final)r.messages.push({...output,final:final&&!output.cutShort,label:output.cutShort?'Неполный ответ · '+model:final?'Итог · '+model:intermediate?'Промежуточный ответ':model,tokens:output.output??aiEstimate(output.content+output.thinking),estimated:output.output==null});
+            if(mode!=='summaries'||final)post({...output,final:final&&!output.cutShort,label:output.cutShort?'Неполный ответ · '+model:final?'Итог · '+model:intermediate?'Промежуточный ответ':model,tokens:output.output??aiEstimate(output.content+output.thinking),estimated:output.output==null});
+            if(!intermediate&&!output.cutShort&&output.content)run.answerReady=true;
             if(reading){
                 r.pendingPart=index+1<steps()?index+1:null;
                 r.analysisMode=mode;
@@ -5197,16 +5419,26 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                 if(initial&&!user)r.draft=prompt;
                 const partial=e.output||run.current;
                 if(!manualCompact&&!e.compaction&&partial&&(partial.content||partial.thinking||partial.wire?.some(part=>part.text))){
-                    r.messages.push({...partial,label:model+' · остановлено'});
+                    post({...partial,label:model+' · остановлено'});
                 }
             }else{
                 r.error=errText(e);
-                if(!manualCompact&&!e.compaction&&e.output)r.messages.push({...e.output,label:model+' · ошибка'});
+                if(!manualCompact&&!e.compaction&&e.output)post({...e.output,label:model+' · ошибка'});
             }
             try{await save();}catch(storeError){r.error=[r.error,errText(storeError)].filter(Boolean).join(' · ');}
         }
     }
-    finally{clearInterval(timer);if(live()){aiRunning.delete(r.key);if(aiView?.record===r)aiRender();}else if(aiRunning.get(r.key)===run)aiRunning.delete(r.key);aiMarkRunning();}
+    finally{
+        clearInterval(timer);
+        if(live()&&run.answerReady){
+            r.readyAt=Date.now();
+            try{await save();}catch(e){if(live())r.error=errText(e);}
+            if(live())aiUnread.set(r.key,r.readyAt);
+        }
+        if(aiRunning.get(r.key)===run)aiRunning.delete(r.key);
+        if(session===epoch&&aiView?.record===r)aiRender();
+        aiMarkRunning();
+    }
 }
 function aiRender(){
     if(!aiView)return;
@@ -5228,12 +5460,19 @@ function aiRender(){
         'icon-btn',{'aria-label':'Сжать контекст',title:'Сжать контекст',disabled:locked||!model||!r.memory.length});
     controls.append(compact,b('Сброс',()=>confirmAction('Сбросить этот чат?','Переписка и данные этой выборки будут удалены с устройства.',async()=>{
         run?.abort.abort(Error('Генерация остановлена'));
-        aiRunning.delete(r.key);aiMarkRunning();await aiDisk('delete',r.key);closeModal();
-        if(aiView?.record===r){aiView.record={key:r.key,scope:r.scope,messages:[],memory:[],updated:Date.now()};aiRender();}
+        aiRunning.delete(r.key);await aiDisk('delete',r.key);aiUnread.delete(r.key);aiMarkRunning();closeModal();
+        if(aiView?.record===r){aiView.record={key:r.key,scope:r.scope,filterLabel:r.filterLabel,messages:[],memory:[],updated:Date.now()};aiRender();}
     }),'quiet'));
     const tasks=aiTaskIndex(r.messages[0]?.records);
-    const messages=div('ai-thread',r.messages.map(message=>aiMessage(message,tasks))),status=p('','muted'),partial=div('ai-stream');
-    let shown='';
+    const transcript=r.preparation?.length?[r.messages[0],...r.preparation,...r.messages.slice(1)].filter(Boolean):r.messages;
+    const messages=div('ai-thread',transcript.flatMap(message=>[
+        message.thinking&&!message.thinkingLogged?aiSavedThinking(message,tasks):null,
+        message.role==='analysis-thinking'?null:aiMessage(message,tasks)
+    ])),status=p('','muted'),partial=div('ai-stream');
+    const liveThinking=aiThinkingCard(tasks,open=>{
+        if(run&&liveThinking.node.isConnected)run.thinkingExpanded=open;
+    });
+    let shown='',shownThinking='';
     view.progress=()=>{
         const number=n=>n.toLocaleString('ru-RU');
         const meter=(used,limit,estimated)=>
@@ -5255,11 +5494,16 @@ function aiRender(){
             lines.push(meter(input+output,r.context,current?.input==null||current?.output==null));
         }else lines.push(Math.floor((Date.now()-run.start)/1000)+' с');
         status.textContent=lines.join(' · ');
-        const text=run.compacting||run.silentPart?'':(run.current?.content||'')+'\u0000'+(run.current?.thinking||'');
-        if(text!==shown){
+        const text=run.compacting||run.silentPart?'':run.current?.content||'';
+        const thinking=run.current?.thinking||'';
+        if(text!==shown||thinking!==shownThinking){
             syncScrollIntent();
-            shown=text;const expanded=partial.querySelector('details')?.open;
-            replace(partial,!run.compacting&&!run.silentPart&&run.current?aiMarkup(run.current.content,tasks):null,!run.compacting&&!run.silentPart&&run.current?.thinking?h('details',{open:expanded},h('summary',{},'Размышления'),aiMarkup(run.current.thinking,tasks)):null);
+            if(thinking!==shownThinking){
+                shownThinking=thinking;
+                liveThinking.node.open=!!run.thinkingExpanded;
+                liveThinking.update(thinking,run.current?.thinkingAt);
+            }
+            if(text!==shown){shown=text;replace(partial,text?aiMarkup(text,tasks):null);}
             positionLatest();
         }
     };
@@ -5274,8 +5518,7 @@ function aiRender(){
     const templates=aiSelect('Промпт',[['','Свободный промпт'],...aiPrompts(r.scope.page).map(x=>[x.id,x.name])],'',id=>{
         composer.value=aiPrompts(r.scope.page).find(x=>x.id===id)?.body||'';composer.oninput();
     });
-    const details=stack(info((aiPages[r.scope.page]||'')+' · '+(r.scope.id?'#'+r.scope.id:currentFilterSummary())),
-        h('details',{},h('summary',{},'Параметры выборки'),aiCode(JSON.stringify(r.scope,null,2),true)),
+    const details=stack(h('details',{},h('summary',{},'Параметры выборки'),aiCode(JSON.stringify(r.scope,null,2),true)),
         aiField('Лимит '+(r.scope.page==='notifications'?'событий':'задач')+' · 0 без ограничения',inputLimit),aiField('Окно контекста, токенов',context),aiField('Сохранённый промпт',templates));
     const sendLabel=locked?'STOP':r.pendingPart!=null?'Продолжить анализ':started?'Отправить сообщение':'Проанализировать';
     const send=b(locked?'STOP':ico('send'),()=>{
@@ -5305,12 +5548,13 @@ function aiRender(){
             }
         });
     });
-    const scroll=div('ai-scroll stack',!model?b('Настроить провайдера и выбрать модель',()=>{aiClose();aiSettings();}):null,!started&&!locked?details:!locked&&r.error&&r.pendingPart===0?aiField('Окно контекста, токенов',context):null,messages,partial,r.error?div('error',r.error):null);
+    const scroll=div('ai-scroll stack',!model?b('Настроить провайдера и выбрать модель',()=>{aiClose();aiSettings();}):null,!started&&!locked?details:!locked&&r.error&&r.pendingPart===0?aiField('Окно контекста, токенов',context):null,messages,run?liveThinking.node:null,partial,r.error?div('error',r.error):null);
     status.classList.add('ai-status');
-    replace(panel,controls,scroll,status,div('ai-composer',composer,send));
+    const scopeLabel=aiScopeDescription(r);
+    replace(panel,p(scopeLabel,'ai-scope muted'),controls,scroll,status,div('ai-composer',composer,send));
     function positionLatest(){
         if(!view.followLatest)return;
-        const target=!run?.compacting&&!run?.silentPart&&run?.current&&(run.current.content||run.current.thinking)?partial:messages.lastElementChild;
+        const target=shown?partial:shownThinking?liveThinking.node:messages.lastElementChild;
         if(target)scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
         view.autoTop=scroll.scrollTop;
     }
@@ -5327,9 +5571,19 @@ function aiRender(){
     resize();
     scroll.scrollTop=previousTop;
     view.autoTop=scroll.scrollTop;
-    scroll.onscroll=()=>{if(scroll.isConnected)syncScrollIntent();};
+    function markSeen(){
+        if(!scroll.isConnected||aiView?.record!==r||aiRunning.has(r.key)||!r.readyAt)return;
+        if(scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop>4)return;
+        const readyAt=r.readyAt;delete r.readyAt;aiUnread.delete(r.key);aiMarkRunning();
+        void aiDisk('put',r.key,r).catch(error=>{
+            if(aiView?.record!==r||aiRunning.has(r.key)||r.readyAt)return;
+            r.readyAt=readyAt;aiUnread.set(r.key,readyAt);aiMarkRunning();toast(errText(error));
+        });
+    }
+    scroll.onscroll=()=>{if(scroll.isConnected){syncScrollIntent();markSeen();}};
     view.progress();
     positionLatest();
+    requestAnimationFrame(markSeen);
 }
 
 aiStore().catch(()=>{});
