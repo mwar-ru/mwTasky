@@ -322,7 +322,8 @@ with sync_playwright() as pw:
     # date values contain seconds and the native datetime control uses minutes.
     task_title('Подготовить договор для клиента').click()
     heading('Подготовить договор для клиента').wait_for()
-    avatar_loaded(page.locator('.task-properties'), 10)
+    avatar_loaded(page.locator('.task-description .description-meta'), 10)
+    expect(page.locator('.task-description + .task-facts .task-project-section').get_by_role('button',name='Добавить проект')).to_be_visible()
     button('Действия с задачей #5513').click()
     page.evaluate('window.__lastCopiedText = null')
     button('Копировать ссылку').click()

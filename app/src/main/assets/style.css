@@ -1420,3 +1420,18 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .workspace-people-toggle svg {grid-column:2;grid-row:1/3}
 .workspace-people-toggle[aria-expanded=true] svg {transform:rotate(180deg)}
 .workspace-people #employee-filters[hidden] {display:none}
+
+.task-detail-grid > .task-facts {grid-column:1/-1}
+.task-description .description-meta {display:flex;align-items:center;flex-wrap:wrap;gap:3px 12px;min-width:0;flex:1}
+.content.task-detail .description-meta .task-editable-field {display:inline-flex;width:auto;max-width:100%;border:0;padding:2px;min-height:28px}
+.description-meta .label {display:none}
+.description-deadline {display:inline-flex;align-items:center;gap:4px;line-height:1.2}
+.description-deadline > svg {width:15px;height:15px;flex:none}
+.task-project-section {padding-bottom:5px;border-bottom:1px solid var(--line);min-width:0}
+.task-project-section .task-project-row {position:relative;min-width:0}
+.task-project-row:has(.project-board-shortcut) {padding-inline-end:30px}
+.content.task-detail .task-project-row .project-board-shortcut {position:absolute;inset-inline-end:0;top:50%;transform:translateY(-50%);width:26px;height:26px;min-height:26px;padding:3px;display:grid;place-items:center}
+.project-board-shortcut svg {width:15px;height:15px}
+:is(.task-description,.comment-composer) .format-toolbar {gap:2px}
+:is(.task-description,.comment-composer) .format-toolbar .format-button {min-width:26px;min-height:27px;height:27px;padding:2px 4px;font-size:12px}
+:is(.task-description,.comment-composer) .format-toolbar .icon-svg {width:14px;height:14px}

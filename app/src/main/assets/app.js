@@ -273,7 +273,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -3674,6 +3674,10 @@ async function quickState(id, state) {
 function infoRow(title, value) {
     return div('detail-row',p(title,'muted'),h('strong',{},value instanceof Node ? value : String(value??'—')));
 }
+function taskProjectRow(link,content){
+    const title='Открыть доску · '+projectName(link.project_id);
+    return div('linked-row task-project-row',content,can('projects:read')?b(ico('board'),()=>go('board',{id:link.project_id,stageId:link.stage_id}),'project-board-shortcut',{'aria-label':title,title}):null);
+}
 function taskProperty(title, value, action, accessibleName) {
     const content = [h('span', {class:'label', text:title}), h('strong', {}, value instanceof Node ? value : String(value??'—')), action ? ico('chevron') : null];
     return action ? b(content, action, 'task-property-button', {'aria-label':accessibleName}) : div('task-property-button', content);
@@ -3805,8 +3809,26 @@ function taskFieldDraft(task,host,linkedStages={}){
             inlineFields(anchor,'Этап проекта',[selectField('stage_id','Этап',optionsFor(ss),link.stage_id||ss[0].id,{number:true,required:true})],v=>({projects:get('projects').map(x=>x.project_id===link.project_id?{...x,stage_id:v.stage_id}:x)}));
         }catch(e){toast(errText(e));}
     }
-    function projectPanel(){const body=div('stack'),node=card(h('h2',{},b('Проекты',e=>projectEditor(e.currentTarget),'inline-project-name',{'aria-label':'Изменить проекты'})),body);
-        const paint=()=>{const links=get('projects');replace(body,links.length?links.map(link=>div('linked-row',b(projectBadge(link),e=>stageEditor(link,e.currentTarget),'grow inline-project-name',{'aria-label':'Изменить этап '+projectName(link.project_id)}),can('projects:read')?b('Доска',()=>go('board',{id:link.project_id,stageId:link.stage_id}),'quiet'):null,!record.changes.has('projects')&&link.stage_id?b(ico('more'),()=>{let conflicted=false;moveStageForm(task,link,linkedStages[String(link.project_id)]||projects.get(String(link.project_id))?.stages,async body=>{if(conflicted)throw Error('Отмените этот выбор и откройте поле заново.');try{await moveProject(body);}catch(e){if(e instanceof TaskEditConflict)conflicted=true;throw e;}});},'task-field-edit',{'aria-label':'Переместить в колонке '+projectName(link.project_id),title:'Положение в колонке'}):null)):p('Нет проектов','muted'));node.classList.toggle('field-changed',record.changes.has('projects'));};listeners.push(field=>{if(field==='projects')paint();});paint();return node;}
+    function addProject(anchor){
+        return withDirectory(()=>{
+            const links=get('projects');
+            const available=projectOpts().filter(([id])=>!links.some(link=>String(link.project_id)===id));
+            if(!available.length){toast('Нет доступных проектов для добавления');return;}
+            inlineFields(anchor,'Добавить проект',[selectField('project_id','Проект',available,available[0][0],{number:true,required:true})],
+                values=>({projects:[...links,{project_id:values.project_id}]}));
+        },{project:true});
+    }
+    function projectPanel(){
+        const body=div('stack');
+        const node=div('task-project-section',div('section-head',h('h2',{},b('Проекты',e=>projectEditor(e.currentTarget),'inline-project-name',{'aria-label':'Изменить проекты'})),
+            can('projects:read')?b([ico('plus'),'Добавить проект'],e=>addProject(e.currentTarget),'quiet'):null),body);
+        const paint=()=>{
+            const links=get('projects');
+            replace(body,links.length?links.map(link=>taskProjectRow(link,b(projectBadge(link),e=>stageEditor(link,e.currentTarget),'grow inline-project-name',{'aria-label':'Изменить этап '+projectName(link.project_id)}))):p('Нет проектов','muted'));
+            node.classList.toggle('field-changed',record.changes.has('projects'));
+        };
+        listeners.push(field=>{if(field==='projects')paint();});paint();return node;
+    }
     function payload(){
         const body={};for(const [field,value] of record.changes){if(field==='projects')continue;if(field==='title'){const text=String(value).trim();if(!text||text.length>300)throw Error('Название должно содержать от 1 до 300 символов');body.title=text;}
             else if(field==='coworkers'){const old=record.base.get(field)||[],add=value.filter(id=>!old.includes(id)),remove=old.filter(id=>!value.includes(id));if(add.length>50||remove.length>50)throw Error('За одно сохранение можно добавить или убрать до 50 соисполнителей');if(add.length)body.coworkers_add=add;if(remove.length)body.coworkers_remove=remove;}
@@ -3838,11 +3860,6 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(!Array.isArray(saved.projects))throw Error('Проекты могли быть сохранены. Обновите карточку перед повтором.');
         if(saved.linked?.stages&&typeof saved.linked.stages==='object')linkedStages={...linkedStages,...saved.linked.stages};acceptProjects(saved.projects);toast('Проекты и этапы сохранены');
     }
-    async function moveProject(body){
-        await checkProjects(true);const saved=await call('moveTaskStage',{path:{task_id:task.id},body});
-        if(epoch!==session||!host.isConnected)return;
-        acceptProjects((task.projects||[]).map(x=>Number(x.project_id)===Number(body.project_id)?{...x,stage_id:body.stage_id,...(Number.isFinite(saved.sort)?{sort:saved.sort}:{})}:x));toast('Положение в колонке сохранено');
-    }
     return {get,set,edit,title,property,projectPanel,payload,check,editing:()=>!!openEditor,finish:()=>openEditor?.finish(),hasChanges:()=>record.changes.size>0,changed:field=>record.changes.has(field),listen:fn=>listeners.push(fn),onChange:fn=>{notify=fn;},clear:()=>{record.changes.clear();record.base.clear();taskFieldDrafts.delete(key);},lock:value=>{locked=value;host.querySelector('[data-task-title-edit]')?.setAttribute('contenteditable',value?'false':'plaintext-only');}};
 }
 // Ctrl+S is global for a task details screen, never for an unrelated modal.
@@ -3853,7 +3870,7 @@ const volatileDescriptionDrafts=new Map();
 function descriptionFingerprint(text){let a=2166136261,b=5381;const value=String(text||'');for(let i=0;i<value.length;i++){const c=value.charCodeAt(i);a=Math.imul(a^c,16777619);b=(Math.imul(b,33)^c)>>>0;}return value.length+':'+(a>>>0).toString(16)+':'+b.toString(16);}
 function taskDescription(task,writable,owner,draft){
     const original=String(task.body_markdown??task.body_text??''),base=descriptionFingerprint(original),key=String(task.id),epoch=session;
-    if(!writable)return div('card task-description',H('Описание'),original?markdown(original,true,task):p('Нет описания','muted'));
+    if(!writable)return div('card task-description',original?markdown(original,true,task):p('Нет описания','muted'));
     const draftKey=String(activeProfileId)+':'+key,restored=volatileDescriptionDrafts.get(draftKey)||preferences.descriptionDrafts?.[key],field=h('textarea',{maxlength:100000,'aria-label':'Описание задачи'});field.value=restored?restored.text:original;
     const editor=markdownEditor(field,task),pick=picker({multiple:true,accumulate:true}),allowProtected=h('input',{type:'checkbox'}),attach=div('description-attachments hidden',pick.node,h('label',{class:'choice'},allowProtected,'Использовать защищённые ссылки на изображения, если прямой адрес недоступен'));
     const state=p('','muted description-state'),error=div('error hidden'),panel=div('card task-description'),actions=div('description-actions');
@@ -3943,7 +3960,7 @@ function taskDescription(task,writable,owner,draft){
         if(e.target.closest('.task-inline-title,.task-description')&&!e.relatedTarget?.closest('.task-description'))scheduleSave();
     });
     add(actions,state,cancel,save);
-    add(panel,div('section-head',H('Описание'),b(ico('image'),()=>{attach.classList.toggle('hidden');},'description-attach-button',{'aria-label':'Добавить файлы в описание',title:'Добавить файлы в описание'})),editor,attach,error,actions);
+    add(panel,div('section-head',b(ico('image'),()=>{attach.classList.toggle('hidden');},'description-attach-button',{'aria-label':'Добавить файлы в описание',title:'Добавить файлы в описание'})),editor,attach,error,actions);
     bindEditorAttachments(field,pick);field.addEventListener('input',update);field.addEventListener('richlimit',()=>{panel.dataset.descriptionDirty='true';dirty=true;actions.hidden=false;save.disabled=true;state.textContent='Описание превышает лимит. Уменьшите текст.';});field.closest('.markdown-editor').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.isComposing){e.preventDefault();if(!e.repeat&&!save.disabled&&!actions.hidden)save.click();}});
     // A document chosen by the file picker has no inline marker, so observe
     // queue mutations as well. Don't touch the editable DOM on queue updates.
@@ -4005,14 +4022,15 @@ async function taskScreen(host, alive, currentRoute) {
     if(draft)draft.listen(field=>{if(field==='state'){
         for(const n of host.querySelectorAll('[data-deadline]')){n.dataset.deadlineTaskState=draft.get('state');paintDeadline(n);}
     }});
-    const summary=div('task-detail-summary stack');main.parentElement.insertBefore(summary,main);
-    const due=(from,to)=>to?deadlineLabel(to,draft?draft.get('state'):task.state,from):'Без срока';
-    add(summary,div('card task-properties',
-        draft?draft.property('Ответственный',['resp_id'],()=>userBadge(draft.get('resp_id')),'resp_id'):taskProperty('Ответственный',userBadge(task.resp_id)),
-        draft?draft.property('Срок выполнения',['complete_from','complete_at'],()=>due(draft.get('complete_from'),draft.get('complete_at')),'dates'):taskProperty('Срок выполнения',due(task.complete_from,task.complete_at))));
-    add(summary,draft?draft.projectPanel():card(H('Проекты'),(task.projects||[]).length?task.projects.map(link=>div('linked-row',div('grow',projectBadge(link)),can('projects:read')?b('Доска',()=>go('board',{id:link.project_id,stageId:link.stage_id}),'quiet'):null)):p('Нет проектов','muted')));
+    const due=(from,to)=>h('span',{class:'description-deadline'},ico('calendar'),to?deadlineLabel(to,draft?draft.get('state'):task.state,from):'Без срока');
+    const properties=div('task-properties description-meta',
+        draft?draft.property('Ответственный',['resp_id'],()=>userBadge(draft.get('resp_id')),'resp_id'):userBadge(task.resp_id),
+        draft?draft.property('Срок выполнения',['complete_from','complete_at'],()=>due(draft.get('complete_from'),draft.get('complete_at')),'dates'):due(task.complete_from,task.complete_at));
+    const projectSection=draft?draft.projectPanel():div('task-project-section',H('Проекты'),(task.projects||[]).length?task.projects.map(link=>taskProjectRow(link,projectBadge(link))):p('Нет проектов','muted'));
     const grid=main.parentElement,description=taskDescription(task,writable,owner?.node===host?owner:null,draft);
-    grid.insertBefore(description,summary);
+    grid.insertBefore(description,main);
+    const heading=description.querySelector('.section-head')||description;
+    heading.prepend(properties);
     const descriptionActions=description.querySelector('.description-actions');
     if(descriptionActions){
         taskHeader.append(descriptionActions);
@@ -4027,14 +4045,15 @@ async function taskScreen(host, alive, currentRoute) {
         ], () => go('task', {id}), 'linked-button')) : p('Нет подзадач', 'muted')));
 
     const custom=div('task-custom-fields hidden');
-    add(side, card(H('Детали'),
+    const detailCard=card(H('Детали'),projectSection,
         infoRow('Постановщик', userBadge(task.created_by)),
         infoRow('Создана', dateText(task.created_at)),
         task.closed_at ? infoRow('Закрыта', dateText(task.closed_at)) : null,
         draft?draft.property('Отложена до',['delay_at'],()=>dateText(draft.get('delay_at')),'delay_at'):task.delay_at?infoRow('Отложена до',dateText(task.delay_at)):null,
         draft&&canReviewTask(task)?draft.property('Контроль завершения',['verifiable'],()=>draft.get('verifiable')?'Включён':'Выключен','verifiable'):infoRow('Контроль завершения',task.verifiable?'Включён':'Выключен'),
         task.rotate?infoRow('Повторение',task.rotate):null,
-        draft?draft.property('Соисполнители',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Соисполнители',userGroup(task.coworkers,task.resp_id||me.user.id)),custom));
+        draft?draft.property('Соисполнители',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Соисполнители',userGroup(task.coworkers,task.resp_id||me.user.id)),custom);
+    detailCard.classList.add('task-facts');grid.insertBefore(detailCard,main);
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
     // Show the complete server registry, including images already present in text.
     // A visible second representation is intentional; the file itself is not uploaded twice.
@@ -4380,11 +4399,14 @@ function commentsPanel(host,thread,alive,task,historyToggle){
             queryFactory:readable?null:historyQuery,accept:readable?null:()=>historyToggle.checked,
             extra:readable?{name:'history',id:'getTaskFeed',key:'events',query:historyQuery,accept:()=>historyToggle.checked,render:event=>taskEventCard(event,task)}:null
         });
-    let visible=false;
+    let visible=false,lastHeight=0,lastComposer=0;
     const visibility=new ResizeObserver(()=>{
         const shown=thread.clientHeight>0;
         if(shown&&!visible)thread.scrollTop=thread.scrollHeight;
-        visible=shown;
+        const height=thread.clientHeight, composerHeight=node.offsetHeight;
+        if(shown&&visible&&height<lastHeight&&composerHeight>lastComposer)
+            thread.scrollTop+=Math.min(lastHeight-height,composerHeight-lastComposer);
+        visible=shown;lastHeight=height;lastComposer=composerHeight;
     });
     visibility.observe(thread);
     const previousDispose=owner.dispose;
