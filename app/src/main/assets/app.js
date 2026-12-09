@@ -2255,7 +2255,51 @@ function control(f) {
         return value;
     }};
 }
-function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));const err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(!opts.inline&&result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');if(opts.inline)opts.inline.mount(content,submit,opts.cleanup);else modal(title,content,opts.cleanup,[b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit]);return {controls,content,submit};}
+function form(title,fields,onSubmit,opts={}){
+    const controls=fields.map(f=>[f,control(f)]);
+    const resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];
+    if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));
+    const err=div('error hidden');
+    const content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);
+    const submit=b(opts.submit||'Сохранить',async()=>{
+        if(busy)return;
+        busy=true;
+        submit.disabled=true;
+        err.classList.add('hidden');
+        const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);
+        for(const [el] of locked)el.readOnly=true;
+        let failed=false;
+        try{
+            const values={};
+            for(const [f,c] of controls){
+                const value=c.read();
+                if(value!==undefined)values[f.key]=value;
+            }
+            const previous=activeModal;
+            const result=await onSubmit(values);
+            if(!opts.inline&&result!==false&&activeModal===previous)closeModal();
+        }catch(e){
+            failed=true;
+            err.textContent=errText(e);
+            err.classList.remove('hidden');
+            err.scrollIntoView({block:'nearest'});
+        }finally{
+            for(const [el,previous] of locked)el.readOnly=previous;
+            busy=false;
+            submit.disabled=false;
+            if(failed&&opts.inline&&!activeModal){
+                // Locking the editor can drop focus even when the draft survives.
+                const editor=locked.find(([el,wasReadOnly])=>el.isConnected&&!wasReadOnly)?.[0];
+                editor?.__syncMarkdownLock?.();
+                editor?.__focusMarkdown?.();
+            }
+            presentTaskLink();
+        }
+    },'primary full');
+    if(opts.inline)opts.inline.mount(content,submit,opts.cleanup);
+    else modal(title,content,opts.cleanup,[b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit]);
+    return {controls,content,submit};
+}
 function picker({multiple=false,photo=false,accumulate=false}={}){
     let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();

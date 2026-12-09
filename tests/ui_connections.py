@@ -204,7 +204,9 @@ with sync_playwright() as pw:
     page.evaluate('window.__taskyFixture.failNextCommentWrite()')
     btn(page, 'Отправить').click()
     page.locator('.comment-composer .error').wait_for()
-    expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
+    editor = page.get_by_label('Комментарий', exact=True)
+    expect(editor).to_have_text(draft)
+    expect(editor).to_be_focused()
     flush(page)
     assert page.evaluate("window.__taskyFixture.preferences().drafts['5513'].text") == draft
     snapshot(page, 'comment-draft-after-error')
