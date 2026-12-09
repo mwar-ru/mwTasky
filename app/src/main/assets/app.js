@@ -119,7 +119,10 @@ function themeBackgroundEffects(a,dark,surfaces,text){
     const strength=a.intensity/100,worst=dark?'#ffffff':'#000000';
     // Use the opposite color as a conservative bound for every pixel of the
     // two translucent layers (including overlaps and gradient endpoints).
-    let noise=.085*a.noiseIntensity/100,pattern=a.pattern==='none'?0:a.pattern==='illustrations' ? .12+strength*.065:.085+strength*.045;
+    const baseline=a.pattern==='illustrations' ? .12+strength*.065 : .085+strength*.045;
+    const brightness=a.patternBrightness??40;
+    let noise=.085*a.noiseIntensity/100;
+    let pattern=a.pattern==='none'?0:brightness<=40?baseline*brightness/40:baseline+(.52-baseline)*(brightness-40)/60;
     const bounds=()=>surfaces.map(bg=>themeMix(themeMix(bg,worst,pattern),worst,noise));
     while((noise||pattern)&&bounds().some(bg=>themeContrast(bg,text)<4.65)){
         noise=noise<.001?0:noise*.9;pattern=pattern<.001?0:pattern*.9;
@@ -3282,7 +3285,10 @@ function appearanceSettings(){
     const patternChoices=[['none','Без узора'],['dots','Точки'],['grid','Сетка'],['diagonal','Диагональные линии'],['waves','Волны'],['diamonds','Ромбы'],['illustrations','Иллюстрации']];
     const pattern=h('select',{'aria-label':'Узор фона'},patternChoices.map(([value,text])=>h('option',{value,text,selected:original.pattern===value})));
     pattern.value=original.pattern;
-    const effectsField=div('field appearance-effects',label('Эффекты фона'),noiseStrength,div('field',label('Узор фона'),pattern),patternElementsField,p('Шум: 0% выключает эффект. Прозрачные карточки показывают общий фон страницы без повторения узора. Поля ввода, меню и диалоги остаются непрозрачными. Узоры используют оба акцента; при включённых градиентах плавно переходят между ними.','muted'));
+    const brightness=h('input',{type:'range',min:0,max:100,step:1,value:original.patternBrightness??40,'aria-label':'Яркость фонового узора'});
+    const brightnessValue=h('output',{class:'appearance-intensity-value'});
+    const brightnessField=div('field appearance-intensity',row(label('Яркость фонового узора'),brightnessValue),brightness);
+    const effectsField=div('field appearance-effects',label('Эффекты фона'),noiseStrength,div('field',label('Узор фона'),pattern),brightnessField,patternElementsField,p('Шум: 0% выключает эффект. Прозрачные карточки показывают общий фон страницы без повторения узора. Поля ввода, меню и диалоги остаются непрозрачными. Узоры используют оба акцента; при включённых градиентах плавно переходят между ними.','muted'));
     const palette=div('appearance-palette');palette.setAttribute('aria-label','Промежуточные оттенки');
     const swatches=Array.from({length:9},()=>div('appearance-palette-swatch'));add(palette,swatches);
     function sample(mode,title){
@@ -3301,10 +3307,10 @@ function appearanceSettings(){
     }
     const samples=[sample('light','Светлая тема'),sample('dark','Тёмная тема')];
     const previews=div('appearance-preview-grid',samples);
-    const current=()=>({smallCommentImages:smallImages.checked,mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),cardSpread:Number(spread.value),noiseIntensity:Number(noiseIntensity.value),pattern:pattern.value,patternElements:patternElements.checked});
+    const current=()=>({smallCommentImages:smallImages.checked,mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),cardSpread:Number(spread.value),noiseIntensity:Number(noiseIntensity.value),pattern:pattern.value,patternBrightness:Number(brightness.value),patternElements:patternElements.checked});
     const validColor=v=>/^#[a-f0-9]{6}$/i.test(v);
     const preview=()=>{
-        const value=current();spreadValue.textContent=value.cardSpread+'%';spread.setAttribute('aria-valuetext',spreadValue.textContent);noiseValue.textContent=value.noiseIntensity+'%';noiseIntensity.setAttribute('aria-valuetext',value.noiseIntensity+'%');intensityValue.textContent=value.intensity+'%';intensity.setAttribute('aria-valuetext',value.intensity+'%');for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
+        const value=current();brightness.disabled=value.pattern==='none';brightnessValue.textContent=brightness.value+'%';brightness.setAttribute('aria-valuetext',brightnessValue.textContent);spreadValue.textContent=value.cardSpread+'%';spread.setAttribute('aria-valuetext',spreadValue.textContent);noiseValue.textContent=value.noiseIntensity+'%';noiseIntensity.setAttribute('aria-valuetext',value.noiseIntensity+'%');intensityValue.textContent=value.intensity+'%';intensity.setAttribute('aria-valuetext',value.intensity+'%');for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
         if(!validColor(value.first)||!validColor(value.second))return;
         appearancePreview=P.normalizeAppearance(value);applyAppearance();
         for(const node of samples){paintPalette(node,appearancePreview,node.dataset.theme);node.querySelector('.appearance-wallpaper-sample').hidden=appearancePreview.pattern!=='illustrations';}
@@ -3316,8 +3322,9 @@ function appearanceSettings(){
         return div('field',label(title),div('appearance-color-row',swatch,hex));
     }
     const first=colorField('first','Цвет №1'),second=colorField('second','Цвет №2');
+    brightness.addEventListener('input',preview);brightness.addEventListener('change',preview);
     spread.addEventListener('input',preview);spread.addEventListener('change',preview);gradient.addEventListener('change',preview);intensity.addEventListener('input',preview);intensity.addEventListener('change',preview);noiseIntensity.addEventListener('input',preview);noiseIntensity.addEventListener('change',preview);pattern.addEventListener('change',preview);patternElements.addEventListener('change',preview);
-    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;smallImages.checked=false;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;spread.value=appearanceDefaults.cardSpread;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
+    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;smallImages.checked=false;brightness.value=40;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;spread.value=appearanceDefaults.cardSpread;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
     const editor=form('Оформление',[selectField('mode','Тема',modes,original.mode,{required:true})],async values=>{
         const value={...current(),mode:values.mode};if(!validColor(value.first)||!validColor(value.second))throw Error('Введите оба цвета в формате #RRGGBB.');
         if(epoch!==session)return false;const previous=preferences.appearance;preferences.appearance=P.normalizeAppearance(value);

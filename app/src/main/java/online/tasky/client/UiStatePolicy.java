@@ -28,7 +28,7 @@ final class UiStatePolicy {
                 if (!(input.get("gradient") instanceof Boolean)) throw invalid();
                 clean.put("gradient", input.get("gradient"));
             }
-            for (String key : new String[]{"intensity", "cardSpread"}) {
+            for (String key : new String[]{"intensity", "cardSpread", "patternBrightness"}) {
                 if (!input.containsKey(key)) continue;
                 long percent = ProfilePolicy.integer(input.get(key), false);
                 if (percent > 100) throw invalid();

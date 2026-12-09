@@ -24,6 +24,8 @@
         if(source.smallCommentImages===true)result.smallCommentImages=true;
         if(typeof source.gradient==='boolean')result.gradient=source.gradient;
         if(Number.isInteger(source.intensity)&&source.intensity>=0&&source.intensity<=100)result.intensity=source.intensity;
+        if(Number.isInteger(source.patternBrightness)&&source.patternBrightness>=0&&source.patternBrightness<=100&&source.patternBrightness!==40)
+            result.patternBrightness=source.patternBrightness;
         if(Number.isInteger(source.cardSpread)&&source.cardSpread>=0&&source.cardSpread<=100)result.cardSpread=source.cardSpread;
         // Old releases had an independent on/off checkbox. An explicitly off
         // legacy effect stays off; an enabled one keeps its saved strength.

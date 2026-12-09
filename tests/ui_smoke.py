@@ -886,11 +886,18 @@ with sync_playwright() as pw:
     tint_percent(100)
     assert page.evaluate(contrast_test)
     tint_percent(75)
+    brightness=page.get_by_role('slider',name='Яркость фонового узора')
+    expect(brightness).to_have_value('40')
+    brightness.fill('0')
+    assert all(v.count('data:image/svg+xml')==1 for v in page.evaluate(background_images))
+    brightness.fill('85')
+    assert all(v.count('data:image/svg+xml')==2 for v in page.evaluate(background_images))
+    assert page.evaluate(contrast_test)
     snapshot('appearance-both-themes')
     mode.select_option('system')
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
-    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True,'intensity':75,'cardSpread':100,'noise':True,'noiseIntensity':80,'pattern':'illustrations','patternElements':True}
+    expected={'mode':'system','first':'#9d174d','second':'#84cc16','gradient':True,'intensity':75,'cardSpread':100,'patternBrightness':85,'noise':True,'noiseIntensity':80,'pattern':'illustrations','patternElements':True}
     assert page.evaluate('window.__taskyFixture.preferences().appearance')==expected
     page.emulate_media(color_scheme='dark')
     page.wait_for_function("document.documentElement.dataset.theme==='dark'")
