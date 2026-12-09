@@ -506,6 +506,10 @@ with sync_playwright() as pw:
     comment_list.get_by_role('button', name='Ответить', exact=True).first.click()
     reply_banner = page.locator('.comment-composer .reply-banner')
     expect(reply_banner).to_be_visible()
+    original = comment_list.locator(':scope > [data-list-key]').filter(has=button('Ответить')).first
+    expect(reply_banner.locator('.user-name')).to_have_text(original.locator('.user-name').first.inner_text())
+    expect(reply_banner.locator('time')).to_have_text(original.locator('.row .muted').first.inner_text())
+    expect(reply_banner.locator('[data-tasky-avatar]')).to_be_visible()
     expect(editor).to_have_text('Текст до выбора ответа')
     reply_banner.get_by_role('button', name='Отменить ответ').click()
     expect(reply_banner).to_be_hidden()

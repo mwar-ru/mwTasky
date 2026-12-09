@@ -4197,7 +4197,8 @@ function commentForm(taskId, reply, composer, focus=false) {
     function paintReply(){
         banner.hidden=!replyId;
         if(!replyId)return;
-        replace(banner,b(composer.replyLabel(replyId),()=>composer.jump(replyId),'reply-quote'),
+        if(banner.firstElementChild?.dataset.replyTarget===replyId){composer.paintQuote(banner.firstElementChild);return;}
+        replace(banner,composer.quote(replyId),
             b('×',()=>composer.setReply(null),'icon-btn',{'aria-label':'Отменить ответ'}));
     }
     composer.paintReply=paintReply;
@@ -4299,11 +4300,20 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const node=div('comment-composer');
     const comments=new Map();
     const commentRow=id=>thread.querySelector('[data-list-key="'+CSS.escape('item:'+id)+'"]');
-    const composer={node,replyLabel(id){
-        const original=comments.get(String(id).toLowerCase());
-        if(!original)return 'Ответ на комментарий · '+id;
-        const excerpt=activityComment(original.text||'').trim().slice(0,120);
-        return 'Ответ · '+userLabel(original.owner_id)+' · '+(excerpt||'Вложение');
+    const composer={node,quote(id){
+        const button=b('',()=>composer.jump(id),'reply-quote',{'data-reply-target':String(id)});
+        composer.paintQuote(button);
+        return button;
+    },paintQuote(button){
+        const id=button.dataset.replyTarget,original=comments.get(id.toLowerCase());
+        if(button.childElementCount&&button._original===original)return;
+        button._original=original;
+        if(!original){replace(button,h('span',{text:'Ответ на комментарий · '+id}));return;}
+        const excerpt=activityComment(original.text||'').trim().slice(0,120)||'Вложение';
+        replace(button,userAvatar(original.owner_id,{size:'small'}),
+            h('span',{class:'reply-meta'},h('span',{class:'muted',text:'Ответ'}),userLabel(original.owner_id),
+                original.created_at?h('time',{text:dateText(original.created_at)}):null),
+            h('span',{class:'reply-excerpt',text:excerpt}));
     },async jump(id){
         const target=commentRow(id)||await timeline.findEarlier(()=>commentRow(id));
         if(!alive())return;
@@ -4344,7 +4354,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const timeline=listPage(thread,alive,readable?'listComments':'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},readable?'comments':'events',
         readable?comment=>{comments.set(String(comment.id).toLowerCase(),comment);return card(
             row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),p(dateText(comment.created_at),'muted'))),
-            comment.reply_id?b(composer.replyLabel(comment.reply_id),()=>composer.jump(comment.reply_id),'reply-quote',{'data-reply-target':comment.reply_id}):null,
+            comment.reply_id?composer.quote(comment.reply_id):null,
             markdown(comment.text,true,task),
             Object.keys(comment.reactions||{}).length?div('tags',Object.entries(comment.reactions).filter(([,v])=>v?.length)
                 .map(([key,users])=>div('reaction-users',chip(key+' '+users.length),users.map(id=>userAvatar(id,{size:'small'}))))):null,
@@ -4356,10 +4366,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
             empty:readable?'Записей пока нет':'Для просмотра истории включите «События».',
             listClass:'comment-list',oldestFirst:true,afterRender(){
                 composer.paintReply?.();
-                for(const quote of thread.querySelectorAll('[data-reply-target]')){
-                    const text=composer.replyLabel(quote.dataset.replyTarget);
-                    if(quote.textContent!==text)quote.textContent=text;
-                }
+                for(const quote of thread.querySelectorAll('[data-reply-target]'))composer.paintQuote(quote);
             },
             scroller:()=>getComputedStyle(thread).overflowY==='auto'?thread:null,
             queryFactory:readable?null:historyQuery,accept:readable?null:()=>historyToggle.checked,
