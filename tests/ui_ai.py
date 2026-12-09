@@ -61,8 +61,9 @@ with sync_playwright() as pw:
                         window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{content:'Часть ответа'}})});
                         return;
                     }
-                    const answer=window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
-                    for(const frame of [{message:{content:answer}},{done:true,prompt_eval_count:42,eval_count:3}]){
+                    const compact=last.startsWith('Сожми предыдущий контекст');
+                    const answer=compact?'Краткая сводка':window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
+                    for(const frame of [{message:{content:answer}},{done:true,prompt_eval_count:!compact&&window.__reportHighUsage?40000:42,eval_count:3}]){
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
                     }
                 }
@@ -82,6 +83,7 @@ with sync_playwright() as pw:
     expect(page.locator('.footnote')).to_contain_text('mwTasky 9.8.7')
     page.get_by_role('button', name='ИИ и промпты', exact=False).click()
     button('Ollama').click()
+    expect(page.get_by_label('Контекст по умолчанию, токенов')).to_have_value('32768')
     page.get_by_label('Контекст по умолчанию, токенов').fill('65536')
     button('Подключиться и получить модели').click()
     expect(page.get_by_label('Модель по умолчанию')).to_have_value('demo')
@@ -257,5 +259,38 @@ with sync_playwright() as pw:
     composer.fill('Можно продолжать')
     button('Отправить сообщение').click()
     expect(page.locator('.ai-message').last).to_contain_text('Ответ')
+    def set_compaction(enabled):
+        button('Настройки').click()
+        page.get_by_role('button', name='ИИ и промпты', exact=False).click()
+        button('Сжатие контекста').click()
+        auto = page.get_by_label('Автоматически сжимать контекст')
+        auto.set_checked(enabled)
+        threshold = page.get_by_label('Порог сжатия, %')
+        if enabled:
+            threshold.fill('50')
+        else:
+            expect(threshold).to_be_disabled()
+        button('Сохранить').click()
+        button('Закрыть').click()
+        button('Лента').click()
+        button('AI-анализ').click()
+
+    expect(button('Отправить сообщение')).to_be_enabled()
+    set_compaction(False)
+    page.evaluate('window.__reportHighUsage=true')
+    composer.fill('Без автоматического сжатия')
+    button('Отправить сообщение').click()
+    expect(button('Отправить сообщение')).to_be_enabled()
+    assert page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content') == 'Без автоматического сжатия'
+    message_count = page.locator('.ai-message').count()
+    button('Сжать контекст').click()
+    expect(page.locator('.ai-status')).to_contain_text('Контекст сжат')
+    expect(page.locator('.ai-message')).to_have_count(message_count)
+
+    set_compaction(True)
+    composer.fill('Превысить новый порог')
+    button('Отправить сообщение').click()
+    expect(page.locator('.ai-status')).to_contain_text('Контекст сжат')
+    assert page.evaluate("window.__modelBodies.at(-1).messages.at(-1).content.startsWith('Сожми предыдущий контекст')")
     assert not errors, errors
     browser.close()

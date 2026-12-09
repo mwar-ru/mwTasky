@@ -35,17 +35,21 @@
         if(['none','dots','grid','diagonal','waves','diamonds','illustrations'].includes(source.pattern))result.pattern=source.pattern;
         return result;
     }
+    const defaultAIContext=32768;
     function normalizeAI(raw){
         const source=object(raw);
         const initial=[{id:'ollama',name:'Ollama',url:'http://localhost:11434/v1',kind:'ollama'},{id:'llamacpp',name:'llama.cpp',url:'http://localhost:8080',kind:'llamacpp'}];
         const providers=(Array.isArray(source.providers)?source.providers:initial).filter(x=>x&&/^[a-zA-Z0-9_-]+$/.test(x.id)&&/^https?:\/\/[^?#@\s]+$/.test(x.url)).map(x=>({
             id:text(x.id,80),name:text(x.name,100),url:text(x.url,2048),kind:['ollama','llamacpp','openai','gemini','f5','f5conversation'].includes(x.kind)?x.kind:'compatible',
-            context:Math.max(1024,Math.min(131072,Number(x.context)||8192)),model:text(x.model,256),
+            context:Math.max(1024,Math.min(131072,Number(x.context)||defaultAIContext)),model:text(x.model,256),
             models:(Array.isArray(x.models)?x.models:[]).filter(s=>typeof s==='string').map(s=>text(s,256)),
             favorites:(Array.isArray(x.favorites)?x.favorites:[]).filter(s=>typeof s==='string').map(s=>text(s,256))
         }));
         const prompts=(Array.isArray(source.prompts)?source.prompts:[]).filter(x=>x&&['task','tasks','notifications'].includes(x.page)&&typeof x.body==='string').map(x=>({id:text(x.id,100),page:x.page,name:text(x.name,160),body:x.body,auto:x.auto===true}));
-        return {providers,preferred:providers.some(x=>x.id===source.preferred)?source.preferred:providers[0]?.id||'',prompts};
+        const threshold=Number(source.compactionThreshold);
+        return {providers,preferred:providers.some(x=>x.id===source.preferred)?source.preferred:providers[0]?.id||'',prompts,
+            autoCompact:source.autoCompact!==false,
+            compactionThreshold:Number.isInteger(threshold)&&threshold>=10&&threshold<=99?threshold:85};
     }
     function defaults() {
         return {
@@ -241,6 +245,7 @@
         return pending || tail !== work ? flush() : !failure;
     }
     window.TaskyPreferences = {
+        defaultAIContext,
         configure(options) { bridge = options.native; onError = options.onError || onError; onStatus = options.onStatus || onStatus; },
         defaults, normalize, normalizeAppearance, activate, save, flush, reset,
         status:() => ({ready, profileId, error:failure, pending:!!pending})

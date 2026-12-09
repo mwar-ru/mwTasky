@@ -272,7 +272,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -4350,7 +4350,7 @@ function aiSettings(){
             const known={'f5ai.ru':'f5','api.f5ai.ru':'f5','api.openai.com':'openai','generativelanguage.googleapis.com':'gemini'}[host];
             if(known){kind.value=known;kind.onchange();}
         });
-        const context=h('input',{type:'number',min:1024,max:131072,value:old?.context||8192});
+        const context=h('input',{type:'number',min:1024,max:131072,value:old?.context||P.defaultAIContext});
         const token=h('input',{type:'password',autocomplete:'off',placeholder:'Оставьте пустым, чтобы сохранить текущий'});
         const forget=h('input',{type:'checkbox'}),status=p('','muted');
         let models=[...(old?.models||[])],chosen=old?.model||'',favorites=new Set(old?.favorites||[]),identity=old?.id||aiId();
@@ -4366,7 +4366,7 @@ function aiSettings(){
         function values(){
             const base=aiCloud[kind.value]?.[1]||aiBase(url.value.trim());
             if(!name.value.trim()||!context.checkValidity())throw Error('Проверьте название и размер контекста.');
-            return {id:identity,url:base,name:name.value.trim(),kind:kind.value,context:Number(context.value)||8192,model:chosen,models,favorites:[...favorites]};
+            return {id:identity,url:base,name:name.value.trim(),kind:kind.value,context:Number(context.value)||P.defaultAIContext,model:chosen,models,favorites:[...favorites]};
         }
         async function credentials(v){if(epoch!==session)throw Error('Подключение изменено');if(token.value||forget.checked)await aiRequest(v,'secret',{token:forget.checked?'':token.value});}
         const discover=b('Подключиться и получить модели',async()=>{
@@ -4393,10 +4393,25 @@ function aiSettings(){
             config.prompts.some(x=>x.page===page&&x.id===item.id)?b(item.id==='tickets'?'Восстановить':'Удалить',()=>{config.prompts=config.prompts.filter(x=>x.page!==page||x.id!==item.id);save();prompts(page);},'quiet'):null));
         modal('Промпты',stack(aiSelect('Раздел',Object.entries(aiPages),page,prompts),list,b('Добавить промпт',()=>editor(null),'primary'),b('К провайдерам',aiSettings)));
     }
+    function compactionSettings(){
+        const enabled=h('input',{type:'checkbox',checked:config.autoCompact});
+        const threshold=h('input',{type:'number',min:10,max:99,step:1,value:config.compactionThreshold,required:true,disabled:!enabled.checked});
+        enabled.onchange=()=>{threshold.disabled=!enabled.checked;};
+        modal('Сжатие контекста',stack(
+            h('label',{class:'choice'},enabled,'Автоматически сжимать контекст'),
+            aiField('Порог сжатия, %',threshold),
+            b('Сохранить',()=>{
+                if(!threshold.checkValidity()){toast('Введите целый процент от 10 до 99');return;}
+                config.autoCompact=enabled.checked;
+                if(enabled.checked)config.compactionThreshold=Number(threshold.value);
+                save();aiSettings();
+            },'primary full',{'data-form-action':'true'})
+        ));
+    }
     replace(panel,info('Для анализа данных рекомендуются локальные модели. Выбранный сервер получит промпт, задачи, комментарии и историю из выборки.'),
         aiField('Предпочтительный провайдер',aiSelect('Предпочтительный провайдер',config.providers.map(x=>[x.id,x.name]),config.preferred,v=>{config.preferred=v;save();})),
         ...config.providers.map(x=>row(b(x.name,()=>providerEditor(x),'secondary grow'),b('Удалить',async()=>{try{await aiRequest(x,'secret',{token:''});config.providers=config.providers.filter(v=>v.id!==x.id);if(config.preferred===x.id)config.preferred=config.providers[0]?.id||'';save();aiSettings();}catch(e){toast(errText(e));}},'quiet'))),
-        b('Добавить провайдера',()=>providerEditor()),b('Настроить промпты',()=>prompts()));
+        b('Добавить провайдера',()=>providerEditor()),b('Настроить промпты',()=>prompts()),b('Сжатие контекста',compactionSettings));
     modal('ИИ и промпты',panel);
 }
 async function readSelection(op,path,query,live,backoff={until:0}){
@@ -4810,18 +4825,20 @@ function aiConsent(url){
         if(!node)resolve(false);
     });
 }
-async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
+async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCompact=false}={}){
     if(aiRunning.has(r.key))return;
     if((aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
     if(aiView?.record!==r||aiRunning.has(r.key))return;
     const epoch=session,abort=new AbortController(),run={record:r,abort,status:'Подготовка выборки…',current:null,start:Date.now()};
     const initial=!r.messages.length;
+    const {autoCompact,compactionThreshold}=preferences.ai;
+    if(manualCompact&&!r.memory.length)return;
     if(initial){
         // Scrolling through the setup form is independent of following chat messages.
         aiView.followLatest=true;
         aiView.autoTop=aiView.panel.querySelector('.ai-scroll')?.scrollTop||0;
     }
-    aiRunning.set(r.key,run);aiMarkRunning();r.draft='';aiRender();
+    aiRunning.set(r.key,run);aiMarkRunning();if(!manualCompact)r.draft='';aiRender();
     const live=()=>session===epoch&&aiRunning.get(r.key)===run;
     const check=()=>{if(!live())throw Error('Запрос отменён');};
     const checkRunning=()=>{check();abort.signal.throwIfAborted();};
@@ -4831,31 +4848,52 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
     const timer=setInterval(paint,350);
     let user;
     try{
-        if(initial){
-            const records=await aiCollect(r.scope,limit,()=>live()&&!abort.signal.aborted,status);checkRunning();
-            r.pendingPart=0;
-            user={role:'user',content:prompt,scope:r.scope,records,inputDataEstimate:aiEstimate(prompt)+records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0)};r.messages=[user];aiRememberPrompt(r.scope.page,prompt);
-        }else if(r.pendingPart!=null){user=r.messages[0];prompt=user.content;}else{user={role:'user',content:prompt};r.messages.push(user);}
-        r.provider=provider.id;r.model=model;r.context=context;r.thought=thought;r.error='';delete r.stopped;await save();
-        if(aiView?.record===r)aiRender();
         const memory=r.memory, max=Math.floor(context*.72);
         async function generate(messages,label){
             checkRunning();run.current=null;run.requestStarted=Date.now();
             run.inputEstimate=aiEstimate(JSON.stringify([aiSystem,...messages]));
             status(label);
-            const output=await aiStream(provider,model,thought,context,[aiSystem,...messages],o=>{if(live())run.current=o;},user.wire||=[],label,abort.signal);
+            const output=await aiStream(provider,model,thought,context,[aiSystem,...messages],o=>{if(live())run.current=o;},user?(user.wire||=[]):[],label,abort.signal);
             checkRunning();run.current=null;
             r.windowUsage={used:(output.input??run.inputEstimate)+(output.output??aiEstimate(output.content+output.thinking)),estimated:output.input==null||output.output==null,limit:context};
             return output;
         }
         async function compact(){
             if(!memory.length)return;
-            const summary=await generate([...memory,{role:'user',content:'Сожми предыдущий контекст. Сохрани для каждой релевантной задачи ссылку, ответственного, постановщика, дату, проекты, краткую суть, важные комментарии, тикеты и выводы по запросу.'}],'Сжимаю контекст…');
-            const reply=r.messages.at(-1);
-            if(reply?.role==='assistant')reply.wire=[...(reply.wire||[]),...summary.wire];
-            memory.splice(0,memory.length,{role:'assistant',content:summary.content});
-            r.windowUsage={used:aiEstimate(JSON.stringify([aiSystem,...memory])),estimated:true,limit:context};await save();
+            const instruction={role:'user',content:'Сожми предыдущий контекст. Сохрани для каждой релевантной задачи ссылку, ответственного, постановщика, дату, проекты, краткую суть, важные комментарии, тикеты и выводы по запросу.'};
+            const before=aiEstimate(JSON.stringify([aiSystem,...memory]));
+            const previousUsage=r.windowUsage;
+            run.compacting=true;
+            try{
+                const summary=await generate([...memory,instruction],'Сжимаю контекст…');
+                const compressed={role:'assistant',content:summary.content.trim()};
+                const used=aiEstimate(JSON.stringify([aiSystem,compressed]));
+                if(!compressed.content||used>=before){
+                    r.windowUsage=previousUsage;
+                    r.contextNotice='Модель не сократила контекст';
+                    return;
+                }
+                const reply=r.messages.findLast(message=>message.role==='assistant');
+                if(reply)reply.wire=[...(reply.wire||[]),...summary.wire];
+                memory.splice(0,memory.length,compressed);
+                r.windowUsage={used,estimated:true,limit:context};await save();
+                r.contextNotice='Контекст сжат';
+            }catch(error){error.compaction=true;throw error;}finally{run.compacting=false;}
         }
+        r.error='';delete r.stopped;delete r.contextNotice;
+        if(manualCompact){
+            user=r.messages.findLast(message=>message.role==='user');
+            r.context=context;
+            await compact();await save();
+            return;
+        }
+        if(initial){
+            const records=await aiCollect(r.scope,limit,()=>live()&&!abort.signal.aborted,status);checkRunning();
+            r.pendingPart=0;
+            user={role:'user',content:prompt,scope:r.scope,records,inputDataEstimate:aiEstimate(prompt)+records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0)};r.messages=[user];aiRememberPrompt(r.scope.page,prompt);
+        }else if(r.pendingPart!=null){user=r.messages[0];prompt=user.content;}else{user={role:'user',content:prompt};r.messages.push(user);}
+        r.provider=provider.id;r.model=model;r.context=context;r.thought=thought;delete r.compactNext;await save();
+        if(aiView?.record===r)aiRender();
         if(aiEstimate(prompt)>max*.45)throw Error('Промпт слишком длинный для выбранного контекста.');
         const reading=r.pendingPart!=null;
         const segments=reading?aiPackets(user.records,r.packetBudget||=Math.max(128,Math.floor(max*.48)-aiEstimate(prompt))):[''];
@@ -4870,8 +4908,11 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
             if(final)content+='\n\nСоставь один итоговый ответ по всей выборке. Объедини результаты всех частей по задачам. '+aiReportStyle;
             else if(multipart)content+='\nДай промежуточные выводы по этой части для дальнейшего объединения. Сохрани сведения по задачам: '+aiReportStyle;
             const entry={role:'user',content};
-            if(r.compactNext||aiEstimate(JSON.stringify([...memory,entry]))>max){await compact();delete r.compactNext;}
-            if(aiEstimate(JSON.stringify([...memory,entry]))>context*.77)throw Error('Даже после сжатия контекст слишком мал. Увеличьте размер контекста.');
+            const estimateInput=()=>aiEstimate(JSON.stringify([aiSystem,...memory,entry]));
+            const inputLimit=Math.floor(context*.77);
+            const threshold=context*compactionThreshold/100;
+            if(autoCompact&&estimateInput()>threshold)await compact();
+            if(estimateInput()>inputLimit)throw Error('Контекст слишком велик для запроса и ответа. Сожмите его кнопкой рядом со сбросом или увеличьте окно контекста.');
             const output=await generate([...memory,entry],synthesis?'Формирую общий итог':multipart?'Анализ части '+(index+1)+' из '+segments.length:'Формируется ответ…');
             user.tokens=(user.tokens||0)+(output.input??aiEstimate(JSON.stringify([aiSystem,...memory,entry])));
             user.estimated||=output.input==null;
@@ -4882,11 +4923,10 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
             memory.push({role:'assistant',content:output.content});
             r.messages.push({...output,final,label:final?'Итог · '+model:multipart?'Промежуточный ответ':model,tokens:output.output??aiEstimate(output.content+output.thinking),estimated:output.output==null});
             if(reading)r.pendingPart=index+1<steps?index+1:null;
-            const used=output.input!=null&&output.output!=null?output.input+output.output:aiEstimate(JSON.stringify(memory));
-            if(final&&used>=context*.85)r.compactNext=true;
+            const used=r.windowUsage.used;
             await save();
             if(aiView?.record===r)aiRender();
-            if(used>=context*.85&&!final)await compact();
+            if(autoCompact&&used>threshold)await compact();
         }
     }catch(e){
         if(live()){
@@ -4894,12 +4934,12 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit){
                 r.stopped=true;
                 if(initial&&!user)r.draft=prompt;
                 const partial=e.output||run.current;
-                if(partial&&(partial.content||partial.thinking||partial.wire?.some(part=>part.text))){
+                if(!manualCompact&&!e.compaction&&partial&&(partial.content||partial.thinking||partial.wire?.some(part=>part.text))){
                     r.messages.push({...partial,label:model+' · остановлено'});
                 }
             }else{
                 r.error=errText(e);
-                if(e.output)r.messages.push({...e.output,label:model+' · ошибка'});
+                if(!manualCompact&&!e.compaction&&e.output)r.messages.push({...e.output,label:model+' · ошибка'});
             }
             try{await save();}catch(storeError){r.error=[r.error,errText(storeError)].filter(Boolean).join(' · ');}
         }
@@ -4922,7 +4962,9 @@ function aiRender(){
         const select=aiSelect('Размышления',[['','Авто'],...modes.map(m=>[m,({on:'Think',off:'No think'})[m]||m])],r.thought||'',v=>r.thought=v);
         select.disabled=locked;thoughtBox.append(select);
     });
-    controls.append(b('Сброс',()=>confirmAction('Сбросить этот чат?','Переписка и данные этой выборки будут удалены с устройства.',async()=>{
+    const compact=b(ico('compress'),()=>aiAnalyze(r,provider,model,r.thought,r.context||provider?.context||P.defaultAIContext,'',0,{manualCompact:true}),
+        'icon-btn',{'aria-label':'Сжать контекст',title:'Сжать контекст',disabled:locked||!model||!r.memory.length});
+    controls.append(compact,b('Сброс',()=>confirmAction('Сбросить этот чат?','Переписка и данные этой выборки будут удалены с устройства.',async()=>{
         run?.abort.abort(Error('Генерация остановлена'));
         aiRunning.delete(r.key);aiMarkRunning();await aiDisk('delete',r.key);closeModal();
         if(aiView?.record===r){aiView.record={key:r.key,scope:r.scope,messages:[],memory:[],updated:Date.now()};aiRender();}
@@ -4934,7 +4976,7 @@ function aiRender(){
         const meter=(used,limit,estimated)=>
             'Контекст '+(estimated?'≈ ':'')+number(used)+' / '+number(limit)+' токенов ('+Math.round(100*used/limit)+'%)';
         if(!run){
-            status.textContent=[r.stopped?'Генерация остановлена':'',r.windowUsage?meter(r.windowUsage.used,r.windowUsage.limit,r.windowUsage.estimated):''].filter(Boolean).join(' · ');
+            status.textContent=[r.stopped?'Генерация остановлена':'',r.contextNotice,r.windowUsage?meter(r.windowUsage.used,r.windowUsage.limit,r.windowUsage.estimated):''].filter(Boolean).join(' · ');
             return;
         }
         if(run.abort.signal.aborted){status.textContent='Останавливаю генерацию…';return;}
@@ -4950,11 +4992,11 @@ function aiRender(){
             lines.push(meter(input+output,r.context,current?.input==null||current?.output==null));
         }else lines.push(Math.floor((Date.now()-run.start)/1000)+' с');
         status.textContent=lines.join(' · ');
-        const text=(run.current?.content||'')+'\u0000'+(run.current?.thinking||'');
+        const text=run.compacting?'':(run.current?.content||'')+'\u0000'+(run.current?.thinking||'');
         if(text!==shown){
             syncScrollIntent();
             shown=text;const expanded=partial.querySelector('details')?.open;
-            replace(partial,run.current?aiMarkup(run.current.content):null,run.current?.thinking?h('details',{open:expanded},h('summary',{},'Размышления'),aiMarkup(run.current.thinking)):null);
+            replace(partial,!run.compacting&&run.current?aiMarkup(run.current.content):null,!run.compacting&&run.current?.thinking?h('details',{open:expanded},h('summary',{},'Размышления'),aiMarkup(run.current.thinking)):null);
             positionLatest();
         }
     };
@@ -4964,7 +5006,7 @@ function aiRender(){
     composer.oninput=()=>{r.draft=composer.value;resize();};
     const inputLimit=h('input',{type:'number',min:0,step:1,value:r.limit??100,disabled:r.scope.page==='task'});
     inputLimit.oninput=()=>r.limit=inputLimit.value;
-    const context=h('input',{type:'number',min:1024,max:131072,step:1,value:r.context||provider?.context||8192});
+    const context=h('input',{type:'number',min:1024,max:131072,step:1,value:r.context||provider?.context||P.defaultAIContext});
     context.oninput=()=>r.context=Number(context.value);
     const templates=aiSelect('Промпт',[['','Свободный промпт'],...aiPrompts(r.scope.page).map(x=>[x.id,x.name])],'',id=>{
         composer.value=aiPrompts(r.scope.page).find(x=>x.id===id)?.body||'';composer.oninput();
@@ -4981,7 +5023,7 @@ function aiRender(){
         if((!composer.value.trim()&&r.pendingPart==null)||!provider||!model||locked)return;
         if(!context.checkValidity()||!inputLimit.checkValidity()){toast('Проверьте лимиты');return;}
         const prompt=composer.value.trim();
-        void aiAnalyze(r,provider,model,r.thought,Number(context.value)||8192,prompt,Number(inputLimit.value)||0);
+        void aiAnalyze(r,provider,model,r.thought,Number(context.value)||P.defaultAIContext,prompt,Number(inputLimit.value)||0);
 
     },(locked?'danger':'primary')+' ai-send',{'aria-label':sendLabel,title:locked?'Остановить генерацию':sendLabel,disabled:run?run.abort.signal.aborted:!model});
     composer.disabled=locked;composer.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();send.click();}};
@@ -5004,7 +5046,7 @@ function aiRender(){
     replace(panel,controls,scroll,status,div('ai-composer',composer,send));
     function positionLatest(){
         if(!view.followLatest)return;
-        const target=run?.current&&(run.current.content||run.current.thinking)?partial:messages.lastElementChild;
+        const target=!run?.compacting&&run?.current&&(run.current.content||run.current.thinking)?partial:messages.lastElementChild;
         if(target)scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
         view.autoTop=scroll.scrollTop;
     }
