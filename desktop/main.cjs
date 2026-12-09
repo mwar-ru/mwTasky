@@ -97,12 +97,27 @@ function run(options={}){
         const stillCurrent=()=>generation===epoch&&vault.active()?.id===id&&(vault.get(id)?.feed?.configVersion||0)===version;
         const get=async(op,args={})=>{checkScope(id,epoch);const r=await transport(A.request(op,args),p.token,sig);checkScope(id,epoch);if(r.status===429){const e=Error('Tasky rate limit');e.retryAfter=Math.max(30,Math.min(3600,Number(r.retryAfter)||60));throw e;}if(r.status!==200){let fields='';try{fields=Object.keys(JSON.parse(r.text)?.error?.fields||{}).filter(k=>/^[a-zA-Z0-9_\[\].-]{1,60}$/.test(k)).slice(0,8).join(', ');}catch{}const e=Error('Tasky HTTP '+r.status+' ('+op+(args.query?.category?' '+args.query.category:'')+(fields?'; поля: '+fields:'')+')');e.status=r.status;if(r.status===401||r.status===403)e.retryAfter=900;throw e;}return JSON.parse(r.text);};
         try{const identity=await get('getMe');if(!P.validMe(identity)||!P.sameIdentity(p,identity))throw Error('Connection identity changed; open the app to verify the key');if(!identity.apikey.scopes.includes('notifications:read')){const e=Error('Missing notifications:read');e.retryAfter=900;throw e;}
-            const old=structuredClone(p.feed||{}),scan=await F.scanFeed(get,old),events=await F.enrichFeed(get,identity,scan,cfg);if(!stillCurrent())return;vault.transaction(()=>{const f=vault.get(id).feed||={};f.alertedSequence??=f.sequence||0;F.mergeFeed(f,scan,events);f.lastPoll=new Date().toLocaleString('ru-RU');f.error='';});syncTray();const latest=vault.get(id).feed;if(require('./schedule.cjs').hasUnannounced(latest))publishNotice(id);}
+            const old=structuredClone(p.feed||{}),schedule=require('./schedule.cjs');
+            const verifyPending=cfg.unreadOnly&&schedule.allowed(cfg.schedule);
+            const recheck=verifyPending?F.unannouncedEvents(old):[];
+            const scan=await F.scanFeed(get,old,recheck),events=await F.enrichFeed(get,identity,scan,cfg);
+            if(!stillCurrent())return;
+            vault.transaction(()=>{
+                const f=vault.get(id).feed||={};f.alertedSequence??=f.sequence||0;
+                if(verifyPending)F.discardReadPending(f,scan);
+                F.mergeFeed(f,scan,events);f.lastPoll=new Date().toLocaleString('ru-RU');f.error='';
+            });
+            syncTray();
+            if((!cfg.unreadOnly||verifyPending)&&schedule.hasUnannounced(vault.get(id).feed))publishNotice(id);}
         catch(e){if(stillCurrent()){if(e.retryAfter)nextPoll=Math.max(nextPoll,Date.now()+e.retryAfter*1000);try{vault.transaction(()=>{const f=vault.get(id).feed||={};f.error=publicError(e);});}catch{}}}finally{polling=false;}
     }
     function acknowledge(id,through){if(!vault.get(id))return;vault.transaction(()=>{P.acknowledge(vault.get(id).feed,through);});if(vault.active()?.id===id){syncTray();if(!vault.get(id).feed.pending.length&&!vault.get(id).feed.overflow)closeNotice();}}
-    function publishNotice(id){const p=vault.get(id),f=p?.feed;if(!p||!f||vault.active()?.id!==id||!Notification.isSupported()||!P.settings(f.settings).enabled||!require('./schedule.cjs').allowed(P.settings(f.settings).schedule))return;const count=(f.pending?.length||0)+(f.overflow||0);if(!count)return;
-        closeNotice();const through=f.sequence||0;const object=new Notification({title:'\u0423 \u0432\u0430\u0441 '+count+' \u0443\u0432\u0435\u0434\u043e\u043c\u043b\u0435\u043d\u0438\u0439',body:P.groupSummary(f.pending||[],f.overflow||0).slice(0,3500),icon:nativeImage.createFromBuffer(iconPng(64)),timeoutType:'never',urgency:'normal'});const record={object,superseded:false};notification=record;
+    function publishNotice(id){const p=vault.get(id),f=p?.feed;if(!p||!f||vault.active()?.id!==id||!Notification.isSupported())return;
+        const cfg=P.settings(f.settings);
+        if(!cfg.enabled||!require('./schedule.cjs').allowed(cfg.schedule))return;
+        const pending=cfg.unreadOnly?F.unannouncedEvents(f):f.pending||[];
+        const overflow=cfg.unreadOnly?0:f.overflow||0,count=pending.length+overflow;if(!count)return;
+        closeNotice();const through=f.sequence||0;const object=new Notification({title:'\u0423 \u0432\u0430\u0441 '+count+' \u0443\u0432\u0435\u0434\u043e\u043c\u043b\u0435\u043d\u0438\u0439',body:P.groupSummary(pending,overflow).slice(0,3500),icon:nativeImage.createFromBuffer(iconPng(64)),timeoutType:'never',urgency:'normal'});const record={object,superseded:false};notification=record;
         object.on('click',()=>{if(vault.active()?.id!==id)return;notificationInbox=true;ensureWindow();signal('notification');});
         object.on('close',details=>{if(notification===record)notification=null;if(record.superseded||vault.active()?.id!==id)return;/* Linux and timed-out toasts must not acknowledge unseen events. */if(process.platform==='win32'&&details?.reason==='userCanceled'){try{acknowledge(id,through);}catch{}}});
         object.on('failed',()=>{try{vault.transaction(()=>{vault.get(id).feed.error='Системное уведомление не доставлено';});}catch{}});object.on('show',()=>{if(vault.get(id))try{vault.transaction(()=>{const feed=vault.get(id).feed;feed.alertedSequence=Math.max(feed.alertedSequence||0,through);});}catch{}});try{object.show();}catch{notification=null;}

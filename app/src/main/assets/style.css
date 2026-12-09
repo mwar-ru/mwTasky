@@ -1199,6 +1199,8 @@ textarea.markdown-storage[hidden] { display:none!important; }
 .ai-composer textarea {min-height:40px;padding:7px 10px;line-height:23px;resize:none;margin:0}
 .ai-composer .ai-send {width:40px;height:auto;min-height:0;align-self:stretch;display:grid;place-items:center;padding:0}
 .ai-thread,.ai-message {display:grid;gap:8px;min-width:0}
+.ai-event {border-inline-start:2px solid var(--accent);padding:4px 10px;color:var(--muted);font-size:.875rem;overflow-wrap:anywhere}
+.ai-event p {margin:2px 0 0}
 .ai-panel details {min-width:0;overflow-wrap:anywhere}
 .ai-panel summary {cursor:pointer}
 .ai-panel pre {max-width:100%;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 monospace}

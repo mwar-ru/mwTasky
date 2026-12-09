@@ -9,6 +9,29 @@ const ev=(id,date,owner_id=11,task_id=99,type='task_comment_created',data={text:
 test('notification baseline, ties, active/archive dedupe, enrichment and acknowledge',async()=>{const old=ev('a','2026-12-05 10:00:00'),tie=ev('b','2026-12-05 10:00:00'),next=ev('c','2026-12-05 10:00:01',22,99,'task_comment_created',{comment_id:'66f1c0a2b3e4d5f6a7b8c9d0'});let phase=0;const get=async(op,args)=>{if(op==='listUsers')return {users:[{id:11,name:'One'},{id:22,name:'Two'}]};if(op==='listComments')return {comments:[{id:'66f1c0a2b3e4d5f6a7b8c9d0',text:'full comment'}]};assert.equal(op,'listNotifications');assert.equal(args.query.limit,20);return {events:phase===0?[old]:args.query.category==='active'?[next,tie,old]:[tie,old],linked:{tasks:[{id:99,title:'Task name'}]}};};const feed={};let scan=await F.scanFeed(get,feed);assert.equal(scan.fresh.length,0);F.mergeFeed(feed,scan,[]);phase=1;scan=await F.scanFeed(get,feed);assert.equal(scan.fresh.length,2);const data=await F.enrichFeed(get,identity(1,11),scan,P.settings({enabled:true}));assert.equal(data[1].comment,'full comment');assert.equal(data[1].actor,'Two');assert.equal(data[0].task,'#99 Task name');assert.equal(F.mergeFeed(feed,scan,data),2);assert.equal(F.mergeFeed(feed,scan,data),0);assert.match(P.groupSummary(feed.pending),/full comment/);scan=await F.scanFeed(get,feed);assert.equal(scan.fresh.length,0);P.acknowledge(feed,1);assert.equal(feed.pending.length,1);assert.equal(feed.pending[0].id,'c');P.acknowledge(feed,2);assert.equal(feed.pending.length,0);});
 test('image size and version policy',()=>{const {iconPng}=require('../desktop/icon.cjs');for(const size of [16,24,32,48,64,128,256,512,1024])assert.deepEqual(N.boundedImage(iconPng(size)),{w:size,h:size});assert.throws(()=>N.boundedImage(Buffer.from('<svg></svg>')));const huge=iconPng(32);huge.writeUInt32BE(50000,16);assert.throws(()=>N.boundedImage(huge));assert.equal(P.newer('v0.6.1','0.6.0'),true);assert.equal(P.newer('v0.6.0','0.6.0'),false);assert.equal(P.newer('v0.7.0-beta.1','0.6.0'),false);});
 
+test('unread-only delivery skips read events and checks deferred items again',async()=>{
+    const deferred={...ev('queued','2026-12-05 10:00:00'),seq:2,readed:1};
+    const stillUnread={...ev('waiting','2026-12-05 10:00:01'),seq:3,readed:0};
+    const fresh={...ev('new','2026-12-05 10:00:03'),readed:0};
+    const alreadyRead={...ev('read','2026-12-05 10:00:04'),readed:1};
+    const feed={baseline:true,watermark:'2026-12-05 10:00:02',sequence:3,alertedSequence:1,pending:[deferred,stillUnread]};
+    const get=async(op,{query}={})=>{
+        if(op==='listUsers')return {users:[]};
+        assert.equal(op,'listNotifications');
+        assert.equal(query.created_from,deferred.date);
+        return {events:query.category==='active'?[alreadyRead,fresh,stillUnread]:[deferred]};
+    };
+    const scan=await F.scanFeed(get,feed,F.unannouncedEvents(feed));
+    const me=identity(1,11);
+    const unrestricted=await F.enrichFeed(get,me,scan,P.settings());
+    assert.deepEqual(unrestricted.map(event=>event.id),['new','read']);
+    const unread=await F.enrichFeed(get,me,scan,P.settings({unreadOnly:true}));
+    F.discardReadPending(feed,scan);
+    F.mergeFeed(feed,scan,unread);
+    assert.deepEqual(F.unannouncedEvents(feed).map(event=>event.id),['waiting','new']);
+    assert.equal(feed.watermark,alreadyRead.date);
+});
+
 test('unified transport: credentials only on canonical first hop, server-provided media uses OS route',async()=>{
     const calls=[];let guards=0;
     const request=async(url,headers)=>{calls.push({url:url.href,headers});return calls.length===1?{status:302,headers:{get:k=>k==='location'?'https://cdn.example.test/p.png':null},body:null}:{status:200,headers:{get:()=>null},body:null};};

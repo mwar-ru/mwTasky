@@ -235,6 +235,8 @@ with sync_playwright() as pw:
     expect(final).to_have_count(1)
     expect(page.locator('.ai-message').last).to_contain_text('Итог по задачам')
     assert page.get_by_text('Промежуточный ответ', exact=True).count() >= 2
+    expect(page.locator('.ai-event').first).to_contain_text('Включено авторазбиение')
+    expect(page.locator('.ai-event').last).to_contain_text('в итоговый ответ')
     expect(button('Отправить сообщение')).to_be_enabled()
     packet_requests = page.evaluate("""
         window.__modelBodies.map(body => body.messages.at(-1).content)
@@ -322,6 +324,7 @@ with sync_playwright() as pw:
     button('Сжать контекст').click()
     expect(page.locator('.ai-status')).to_contain_text('Контекст сжат')
     expect(page.locator('.ai-message')).to_have_count(message_count)
+    expect(page.locator('.ai-event').last).to_contain_text('Сводка истории готова')
 
     set_compaction(True)
     composer.fill('Превысить новый порог')
@@ -331,6 +334,7 @@ with sync_playwright() as pw:
     set_compaction(False, split=False)
     button('Сброс').click()
     button('Подтвердить').click()
+    expect(page.locator('.ai-event')).to_have_count(0)
     # Reset restores the preferred provider, which the cloud cases left on Gemini.
     # This scenario injects a context error through the Ollama fixture.
     page.get_by_label('Модель', exact=True).select_option(label='Ollama · demo')
@@ -339,6 +343,7 @@ with sync_playwright() as pw:
     composer.fill('Проанализируй ленту сразу')
     button('Проанализировать').click()
     expect(page.locator('.ai-scroll .error')).to_contain_text('Выборка не помещается')
+    expect(page.locator('.ai-event').last).to_contain_text('Провайдер отклонил отправленный запрос')
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(0)
     direct_request = page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
     assert 'Проанализируй ленту сразу' in direct_request
@@ -349,6 +354,12 @@ with sync_playwright() as pw:
     button('Продолжить анализ').click()
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
     expect(page.get_by_text('Промежуточный ответ', exact=True)).to_have_count(0)
+    expect(page.locator('.ai-event').filter(has_text='Автосжатие подготовит сводки по частям')).to_have_count(1)
+    expect(page.locator('.ai-event').filter(has_text='Сводка по части').first).to_be_visible()
+    assert not page.evaluate("""
+        window.__modelBodies.some(body => body.messages.some(message =>
+            message.content.includes('Автосжатие подготовит сводки по частям')))
+    """)
     expect(button('Отправить сообщение')).to_be_enabled()
     button('Настройки').click()
     page.get_by_role('button', name='ИИ и промпты', exact=False).click()

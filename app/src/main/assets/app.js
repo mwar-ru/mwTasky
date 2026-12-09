@@ -4105,11 +4105,12 @@ function notificationScheduleEditor(raw={}){
 async function deviceFeedScreen(host,alive){
     add(host,busyBox());const state=await native('deviceNotifications',{action:'read'});if(!alive())return;
     const cfg=state.settings||{},enabled=h('input',{type:'checkbox',checked:!!cfg.enabled}),fast=h('input',{type:'checkbox',checked:!!cfg.fast});
+    const unreadOnly=h('input',{type:'checkbox',checked:!!cfg.unreadOnly});
     const interval=h('select',{'aria-label':'Интервал проверки'},[30,60,120,300,900,1800,3600].map(seconds=>h('option',{value:String(seconds)},seconds<60?seconds+' сек.':seconds/60+' мин.')));interval.value=String(cfg.seconds||900);if(!interval.value)interval.value='900';
     const checks=Object.entries(noticeTypeNames).map(([id,title])=>({id,check:h('input',{type:'checkbox',checked:(cfg.types||Object.keys(noticeTypeNames)).includes(id)}),title}));
     const schedule=notificationScheduleEditor(cfg.schedule);
-    host._pageAction=b('Сохранить настройки',async event=>{const save=event.currentTarget;if(save.disabled||!alive())return;save.disabled=true;try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()}});if(alive())draw();}catch(e){toast(errText(e));}finally{save.disabled=false;}},'primary page-save');mountPageAction(host);
-    const result=div('stack');replace(host,card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),desktop?null:h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
+    host._pageAction=b('Сохранить настройки',async event=>{const save=event.currentTarget;if(save.disabled||!alive())return;save.disabled=true;try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,unreadOnly:unreadOnly.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()}});if(alive())draw();}catch(e){toast(errText(e));}finally{save.disabled=false;}},'primary page-save');mountPageAction(host);
+    const result=div('stack');replace(host,card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),h('label',{class:'choice'},unreadOnly,'Только непрочитанные'),desktop?null:h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
         info(desktop?'Проверка от 30 секунд, пока приложение работает, в том числе в системном трее. После полного выхода и во время сна компьютера проверки не выполняются.':'В быстром режиме — от 30 секунд. В обычном режиме Android запускает фоновую проверку не чаще 15 минут; после остановки быстрой службы используется обычный режим.'),
         checks.map(x=>h('label',{class:'choice'},x.check,x.title)),schedule.node,
         p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),info('Уведомление активного таймера отдельное: не зависит от этой настройки и расписания. После паузы его можно закрыть или возобновить таймер. '+(desktop?'Кнопки также доступны в трее.':'Фоновое обновление зависит от Android и разрешений уведомлений.')),state.permission===false?info(desktop?'Системные уведомления недоступны. Проверьте настройки ОС.':'Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
@@ -4937,6 +4938,7 @@ function aiMarkup(text,aiTasks){
     return node;
 }
 function aiMessage(msg,tasks){
+    if(msg.role==='analysis-event')return div('ai-event',h('strong',{text:'Ход анализа'}),p(msg.content));
     const body=div('card ai-message',h('strong',{text:msg.role==='user'?'Вы':msg.label||'Модель'}),aiMarkup(msg.content||'',tasks));
     body.dataset.role=msg.role;body.dataset.cardTone=msg.role==='user'?'1':'0';
     if(msg.final)body.dataset.final='true';
@@ -4991,6 +4993,12 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     const save=async()=>{check();r.updated=Date.now();await aiDisk('put',r.key,r);};
     const paint=()=>{if(aiView?.record===r)aiView.progress?.();};
     const status=value=>{run.status=value;paint();};
+    const number=value=>Math.round(value).toLocaleString('ru-RU');
+    const note=content=>{
+        check();
+        r.messages.push({role:'analysis-event',content});
+        if(aiView?.record===r)aiRender();
+    };
     const timer=setInterval(paint,350);
     let user;
     try{
@@ -5004,12 +5012,13 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             r.windowUsage={used:(output.input??run.inputEstimate)+(output.output??aiEstimate(output.content+output.thinking)),estimated:output.input==null||output.output==null,limit:context};
             return output;
         }
-        async function compact(source=memory){
+        async function compact(reason,source=memory){
             if(!source.length)return false;
             const instruction={role:'user',content:'Сожми предыдущий контекст. Сохрани для каждой релевантной задачи ID, точное название, ссылку или tasky-ref, ответственного, постановщика, дату, проекты и их этапы, краткую суть, важные комментарии, идентификаторы и выводы, относящиеся к запросу.'};
             const before=aiEstimate(JSON.stringify([aiSystem,...source]));
             const previousUsage=r.windowUsage;
             run.compacting=true;
+            note(reason+' Сжимаю историю. До сжатия: ≈ '+number(before)+' токенов.');
             try{
                 const summary=await generate([...source,instruction],'Сжимаю контекст…');
                 const compressed={role:'assistant',content:summary.content.trim()};
@@ -5017,12 +5026,15 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                 if(summary.cutShort||!compressed.content||used>=before){
                     r.windowUsage=previousUsage;
                     r.contextNotice='Модель не сократила контекст';
+                    note('История сохранена целиком. Модель не вернула более короткую полную сводку.');
+                    if(source===memory)await save();
                     return;
                 }
                 const reply=r.messages.findLast(message=>message.role==='assistant');
                 if(reply&&source===memory)reply.wire=[...(reply.wire||[]),...summary.wire];
                 memory.splice(0,memory.length,compressed);
                 r.windowUsage={used,estimated:true,limit:context};
+                note('Сводка истории готова: ≈ '+number(before)+' → '+number(used)+' токенов.');
                 if(source===memory)await save();
                 r.contextNotice='Контекст сжат';
                 return true;
@@ -5032,7 +5044,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         if(manualCompact){
             user=r.messages.findLast(message=>message.role==='user');
             r.context=context;
-            await compact();await save();
+            await compact('Запрошено ручное сжатие.');await save();
             return;
         }
         if(initial){
@@ -5060,13 +5072,17 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         const limitMessage=()=>reading&&!split()
             ?'Выборка не помещается в окно контекста. Увеличьте окно или включите автоматическое разбиение.'
             :'Достигнут лимит контекста. Сожмите историю кнопкой рядом со сбросом или увеличьте окно контекста.';
-        function useSummaries(smaller=false){
+        function useSummaries(reason,smaller=false){
             mode='summaries';
             if(smaller)budget=Math.max(128,Math.floor(standardBudget/2));
             segments=packets(budget);
+            note(reason+' Авторазбиение выключено. Автосжатие подготовит сводки по частям. Всего частей: '+segments.length+'.');
             status('Сжимаю данные выборки перед итоговым ответом…');
         }
         let directSelection=mode==='direct'?user.records.map(record=>JSON.stringify(record)).join('\n'):'';
+        if(mode==='parts'&&segments.length>1&&!r.pendingPart){
+            note('Включено авторазбиение. Выборка разделена на '+segments.length+' частей.');
+        }
         for(let index=0;index<steps();index++){
             if(reading&&index<r.pendingPart)continue;
             const final=reading&&index===steps()-1;
@@ -5084,28 +5100,37 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             else if(intermediate)content+='\nДай промежуточные выводы по этой части для дальнейшего объединения. Соблюдай критерии отбора и группировки, заданные пользователем. Передай в итог ID, название и ссылку каждой упомянутой задачи, а также факты и идентификаторы, которые нужны для ответа.';
             const entry={role:'user',content};
             let compacted=false;
-            if(autoCompact&&memory.length&&estimateInput(entry)>Math.min(threshold,inputLimit)){
-                await compact();compacted=true;
+            const before=estimateInput(entry), compactLimit=Math.min(threshold,inputLimit);
+            if(autoCompact&&memory.length&&before>compactLimit){
+                await compact('Оценка входа для следующего запроса ≈ '+number(before)+' токенов при пороге '+number(compactLimit)+'.');
+                compacted=true;
             }
-            if(estimateInput(entry)>inputLimit){
-                if(mode==='direct'&&autoCompact){useSummaries();directSelection='';index=-1;continue;}
+            const estimated=compacted?estimateInput(entry):before;
+            if(estimated>inputLimit){
+                const reason='Запрос ещё не отправлен. Оценка входа ≈ '+number(estimated)+' токенов, лимит входа — '+number(inputLimit)+' из '+number(context)+'.';
+                if(mode==='direct'&&autoCompact){useSummaries(reason);directSelection='';index=-1;continue;}
+                note(reason);
                 throw Error(limitMessage());
             }
-            const label=synthesis?'Формирую общий итог':mode==='summaries'?'Сжимаю данные выборки':
+            const label=synthesis?'Формирую общий итог':mode==='summaries'?'Сжимаю данные выборки: часть '+(index+1)+' из '+segments.length:
                 multipart()?'Анализ части '+(index+1)+' из '+segments.length:'Формируется ответ…';
+            if(synthesis)note('Объединяю результаты '+segments.length+' частей в итоговый ответ.');
             let output;
             run.silentPart=mode==='summaries'&&intermediate;
             try{
                 output=await generate([...memory,entry],label);
             }catch(error){
                 if(!error.contextLimit)throw error;
+                const reason='Провайдер отклонил отправленный запрос из-за размера контекста.';
                 if(autoCompact&&!compacted&&memory.length){
-                    await compact();
+                    await compact(reason);
+                    note('Повторяю запрос после попытки сжать историю.');
                     try{output=await generate([...memory,entry],label);}
                     catch(retry){if(!retry.contextLimit)throw retry;}
                 }
                 if(!output){
-                    if(mode==='direct'&&autoCompact){useSummaries(true);directSelection='';index=-1;continue;}
+                    if(mode==='direct'&&autoCompact){useSummaries(reason,true);directSelection='';index=-1;continue;}
+                    note(reason);
                     error.message=limitMessage();throw error;
                 }
             }finally{run.silentPart=false;}
@@ -5122,8 +5147,10 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                 const inputForSummary=aiEstimate(JSON.stringify([aiSystem,...turn]));
                 const source=inputForSummary<inputLimit*.95?turn:[...memory,{role:'user',content:prompt},{role:'assistant',content:end}];
                 try{
-                    const compressed=aiEstimate(JSON.stringify([aiSystem,...source]))<inputLimit*.95&&await compact(source);
+                    const compressed=aiEstimate(JSON.stringify([aiSystem,...source]))<inputLimit*.95
+                        &&await compact('Модель остановилась на лимите генерации. Готовлю продолжение.',source);
                     if(compressed&&estimateInput(continuation)<=inputLimit){
+                        note('Продолжаю итоговый ответ с места остановки.');
                         const part=await generate([...memory,continuation],'Продолжаю итоговый ответ…');
                         const first=output;
                         output={...part,content:first.content+'\n'+part.content,thinking:[first.thinking,part.thinking].filter(Boolean).join('\n'),
@@ -5156,9 +5183,12 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                 if(split())r.packetBudget=budget;
             }
             const used=r.windowUsage.used;
+            if(mode==='summaries'&&intermediate)note('Сводка по части '+(index+1)+' из '+segments.length+' готова.');
             await save();
             if(aiView?.record===r)aiRender();
-            if(autoCompact&&!output.cutShort&&used>threshold)await compact();
+            if(autoCompact&&!output.cutShort&&used>threshold){
+                await compact('После ответа окно заполнено '+(r.windowUsage.estimated?'примерно ':'')+'на '+number(used/context*100)+'% при пороге автосжатия '+compactionThreshold+'%.');
+            }
         }
     }catch(e){
         if(live()){
@@ -5264,8 +5294,9 @@ function aiRender(){
     const previousTop=oldScroll?.scrollTop||0;
     if(view.followLatest==null)view.followLatest=true;
     if(oldScroll)syncScrollIntent(oldScroll);
+    const newMessages=messages.querySelectorAll(':scope > .ai-message');
     oldScroll?.querySelectorAll('.ai-message').forEach((old,index)=>{
-        const next=messages.children[index];
+        const next=newMessages[index];
         if(!next)return;
         const sections=next.querySelectorAll(':scope > details');
         old.querySelectorAll(':scope > details').forEach((section,i)=>{
