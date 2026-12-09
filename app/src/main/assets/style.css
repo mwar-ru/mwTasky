@@ -1197,3 +1197,7 @@ textarea.markdown-storage[hidden] { display:none!important; }
 .ai-value {color:var(--text)}
 
 .ai-toggle.ai-running::after {content:'';position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:currentColor}
+
+.ai-scroll {overflow-anchor:none}
+.ai-message[data-role=user] {background:color-mix(in srgb,var(--card-tone-1,var(--surface)) 91%,var(--accent))}
+.ai-message[data-role=assistant] {background:var(--card-tone-0,var(--surface2))}

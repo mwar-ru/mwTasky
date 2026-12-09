@@ -1,4 +1,5 @@
 """CI checks for local and cloud model conversations with the shipped UI."""
+import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
@@ -42,7 +43,9 @@ with sync_playwright() as pw:
                 if(p.action==='ollama'){
                     window.__modelBodies??=[];window.__modelBodies.push(JSON.parse(p.bodyText));
                     if(window.__modelBodies.length===1)await new Promise(resolve=>{window.__finishFirstAnswer=resolve;document.documentElement.dataset.heldAnswer='1';});
-                    for(const frame of [{message:{content:'Ответ'}},{done:true,prompt_eval_count:42,eval_count:3}]){
+                    const last=JSON.parse(p.bodyText).messages.at(-1).content;
+                    const answer=window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
+                    for(const frame of [{message:{content:answer}},{done:true,prompt_eval_count:42,eval_count:3}]){
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
                     }
                 }
@@ -164,5 +167,50 @@ with sync_playwright() as pw:
         button('Сброс').click()
         button('Подтвердить').click()
         expect(button('Проанализировать')).to_be_visible()
+    # Force multiple packets and a final report taller than the viewport.
+    task_record = next(json.loads(line) for line in first.splitlines() if line.startswith('{"task":'))
+    assert {'responsible', 'creator', 'created_at', 'projects'} <= task_record['facts'].keys()
+    page.evaluate("""id => {
+        window.__longSummary=true;
+        window.__taskyFixture.remoteEditTask(id,{body_markdown:'large selection '.repeat(1800)});
+    }""", task_record['task']['id'])
+    page.get_by_label('Модель', exact=True).select_option(label='Ollama · demo')
+    page.get_by_label('Окно контекста, токенов').fill('8192')
+    page.get_by_label('Лимит задач · 0 без ограничения').fill('1')
+    page.get_by_label('Сообщение для ИИ').fill('Подведи итоги')
+    button('Проанализировать').click()
+    final = page.locator('.ai-message[data-final=true]')
+    expect(final).to_have_count(1)
+    expect(page.locator('.ai-message').last).to_contain_text('Итог по задачам')
+    assert page.get_by_text('Промежуточный ответ', exact=True).count() >= 2
+    assert final.evaluate("el=>Math.abs(el.getBoundingClientRect().top-el.closest('.ai-scroll').getBoundingClientRect().top)<3")
+    bubble_colors = page.locator('.ai-message').evaluate_all("els=>els.map(el=>getComputedStyle(el).backgroundColor)")
+    assert bubble_colors[0] != bubble_colors[-1]
+    page.locator('.ai-scroll').evaluate('el=>el.scrollTop=0')
+    page.get_by_label('Сообщение для ИИ').fill('Уточни')
+    button('Отправить сообщение').click()
+    expect(page.locator('.ai-message').last).to_contain_text('Ответ')
+    assert page.locator('.ai-scroll').evaluate('el=>el.scrollTop') < 2
+    # Distinct notifications for the same task survive, while repeated IDs and
+    # alternate numeric representations of the task ID do not duplicate data.
+    page.evaluate("""() => {
+        window.__longSummary=false;
+        const notification={id:'extra-notice',task_id:'5513',type:'resp_changed',readed:0};
+        window.__fixtureExtraNotifications=[notification,{...notification}];
+    }""")
+    button('Лента').click()
+    button('AI-анализ').click()
+    page.get_by_label('Модель', exact=True).select_option(label='Ollama · demo')
+    page.get_by_label('Окно контекста, токенов').fill('65536')
+    page.get_by_label('Лимит событий · 0 без ограничения').fill('2')
+    page.get_by_label('Сообщение для ИИ').fill('Подведи итоги по уведомлениям')
+    button('Проанализировать').click()
+    expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
+    feed_input = page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
+    feed_records = [json.loads(line) for line in feed_input.splitlines() if line.startswith('{')]
+    assert sum('notification' in entry for entry in feed_records) == 2
+    assert [entry['task']['id'] for entry in feed_records if 'task' in entry] == [5513]
+    assert len({entry['event']['id'] for entry in feed_records if 'event' in entry}) == sum(
+        'event' in entry for entry in feed_records)
     assert not errors, errors
     browser.close()
