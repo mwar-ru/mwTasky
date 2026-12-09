@@ -2267,7 +2267,34 @@ function picker({multiple=false,photo=false,accumulate=false}={}){
     function onTextChanged(){if(!editor)return;const present=new Set(pendingIds(editor.value));const removed=selected.filter(f=>f.presentation==='image'&&!present.has(String(f.id)));if(!removed.length)return;selected=selected.filter(f=>!removed.includes(f));release(removed.map(f=>f.id));if(removed.some(f=>f.uploadedLink||f.uploadUncertain))toast('Уже загруженные файлы остались во вложениях задачи.');render();}
     function addMarkers(next){const images=next.filter(f=>f.presentation==='image');if(!editor||!images.length)return;const start=selection?.start??editor.selectionStart,end=selection?.end??editor.selectionEnd;const before=editor.value.slice(0,start),after=editor.value.slice(end);const chunk=(before&&!before.endsWith('\n\n')?'\n\n':'')+images.map(pendingImageMarker).join('\n\n')+'\n\n';if(editor.maxLength>0&&before.length+chunk.length+after.length>editor.maxLength)throw Error('Достигнут лимит текста');return {start,end,chunk};}
     async function accept(fs,source='auto'){if(!Array.isArray(fs)||!fs.length)return;fs=[...new Map(fs.map(f=>[f.id,f])).values()];if(disposed||epoch!==session){await release(fs.map(x=>x.id));return;}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await release(fs.map(x=>x.id));throw Error('Требуется JPEG или PNG');}if(accumulate)fs=fs.filter(f=>!selected.some(x=>x.id===f.id));const room=accumulate?10-selected.length:multiple?10:1;if(fs.length>room){await release(fs.map(x=>x.id));throw Error('Можно прикрепить не более '+(multiple?10:1)+' файлов');}const old=selected;const next=fs.map(f=>({...f,source,presentation:photo?'image':attachmentPresentation(f,source)}));let placement;try{placement=addMarkers(next);}catch(e){await release(next.map(f=>f.id));throw e;}selected=accumulate?[...selected,...next]:next;if(!accumulate)await release(old.filter(x=>!next.some(f=>f.id===x.id)).map(x=>x.id));if(placement){editor.setRangeText(placement.chunk,placement.start,placement.end,'end');selection={start:editor.selectionStart,end:editor.selectionEnd};editor.dispatchEvent(new Event('input',{bubbles:true}));editor.__showMarkdownPreview?.();}render();}
-    async function run(fn){if(busy||loading||disposed||epoch!==session)return;loading=true;choose.disabled=true;paste.disabled=true;const wasReadOnly=editor?.readOnly;selection=editor?{start:editor.selectionStart,end:editor.selectionEnd}:null;if(editor)editor.readOnly=true;try{await fn();}catch(e){if(!disposed&&epoch===session)toast(errText(e));}finally{loading=false;choose.disabled=false;paste.disabled=false;status.textContent='';if(editor){editor.readOnly=!!wasReadOnly;if(selection&&editor.isConnected&&epoch===session&&!disposed){editor.setSelectionRange(selection.start,selection.end);(editor.__focusMarkdown||(()=>editor.focus()))();}}selection=null;box.dispatchEvent(new Event('attachmentqueuechange',{bubbles:true}));}}
+    async function run(fn){
+        if(busy||loading||disposed||epoch!==session)return;
+        loading=true;
+        box.setAttribute('aria-busy','true');
+        choose.disabled=true;paste.disabled=true;
+        const wasReadOnly=editor?.readOnly;
+        selection=editor?{start:editor.selectionStart,end:editor.selectionEnd}:null;
+        if(editor)editor.readOnly=true;
+        try{await fn();}
+        catch(e){if(!disposed&&epoch===session)toast(errText(e));}
+        finally{
+            choose.disabled=false;paste.disabled=false;
+            status.textContent='';
+            if(editor){
+                editor.readOnly=!!wasReadOnly;
+                // The observer runs asynchronously, after focus would be attempted.
+                editor.__syncMarkdownLock?.();
+                if(selection&&editor.isConnected&&epoch===session&&!disposed){
+                    editor.setSelectionRange(selection.start,selection.end);
+                    (editor.__focusMarkdown||(()=>editor.focus()))();
+                }
+            }
+            selection=null;
+            loading=false;
+            box.removeAttribute('aria-busy');
+            box.dispatchEvent(new Event('attachmentqueuechange',{bubbles:true}));
+        }
+    }
     const api={node:stack(choose,paste,accumulate?p('Ctrl+V или перетаскивание: картинки вставляются в позицию курсора, документы — в очередь. Выбор файлов: только документы. До 10 файлов.','muted attachment-hint'):null,status,box),bindEditor:el=>{editor=el;el.__renderPendingPreview=previewLocal;el.addEventListener('input',onTextChanged);},get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},refresh:render,setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{fs=await uniqueTransferredFiles(fs);if(disposed||epoch!==session)return;if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([{...f,mime:f.mime||attachmentMime(file)}],'auto');}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files,'auto');else if(result?.text){if(editor&&selection)editor.setSelectionRange(selection.start,selection.end);insert(result.text);if(editor)selection={start:editor.selectionStart,end:editor.selectionEnd};}else toast('В буфере обмена нет файлов или текста');}),draftText:text=>[replacePendingImages(text,selected,f=>f.uploadedLink||'').replace(/mw-pending:[A-Za-z0-9_-]*/gi,''),...selected.filter(f=>f.presentation==='document'&&f.uploadedLink).map(f=>f.uploadedLink)].filter(x=>x&&x.trim()).join('\n\n'),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
     return api;
 }
@@ -4247,7 +4274,8 @@ function commentsPanel(host,thread,alive,task,historyToggle){
         if(event.target.closest('.rich-editor'))node.classList.add('expanded');
     });
     node.addEventListener('focusout',event=>{
-        if(!node.contains(event.relatedTarget)&&!busy&&!activeModal)node.classList.remove('expanded');
+        if(node.contains(event.relatedTarget)||busy||activeModal||node.querySelector('.picked-files[aria-busy="true"]'))return;
+        node.classList.remove('expanded');
     });
     const readable=can('comments:read');
     const historyQuery=()=>historyToggle.checked?{limit:30}:null;
