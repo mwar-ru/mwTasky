@@ -61,8 +61,12 @@ with sync_playwright() as pw:
                         window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{content:'Часть ответа'}})});
                         return;
                     }
+                    if(window.__rejectDirectContext&&last.includes('Выборка ')&&!last.includes('Часть ')){
+                        window.taskyAiChunk({job:p.job,line:JSON.stringify({error:{code:'context_length_exceeded',message:'context length exceeded'}})});
+                        return window.taskyReply(id,true,{});
+                    }
                     const compact=last.startsWith('Сожми предыдущий контекст');
-                    const answer=compact?'Краткая сводка':window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
+                    const answer=compact?'Краткая сводка':last==='Уточни этапы'?'Т`12345`, T`23456`, `34567`':window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
                     for(const frame of [{message:{content:answer}},{done:true,prompt_eval_count:!compact&&window.__reportHighUsage?40000:42,eval_count:3}]){
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
                     }
@@ -87,6 +91,17 @@ with sync_playwright() as pw:
     page.get_by_label('Контекст по умолчанию, токенов').fill('65536')
     button('Подключиться и получить модели').click()
     expect(page.get_by_label('Модель по умолчанию')).to_have_value('demo')
+    button('Сохранить').click()
+    button('Системный промпт').click()
+    system_prompt = page.get_by_label('Текст системного промпта')
+    default_prompt = system_prompt.input_value()
+    assert 'названием текущего этапа' in default_prompt
+    assert 'Т`12345`, T`12345`, `12345`' in default_prompt
+    custom_prompt = default_prompt + '\nНачинай ответ с резюме.'
+    prompt_notes = page.get_by_label('Замечания к системному промпту')
+    custom_notes = 'Указывай, если обсуждение требует продолжения.'
+    system_prompt.fill(custom_prompt)
+    prompt_notes.fill(custom_notes)
     button('Сохранить').click()
     button('Закрыть').click()
     button('Задачи').click()
@@ -121,6 +136,11 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-thread')).to_contain_text('Ответ')
     first = page.evaluate('window.__modelBodies[0].messages.at(-1).content')
     assert '"task":' in first and '"comment":' in first and '"event":' in first
+    assert page.evaluate('window.__modelBodies[0].messages[0].content') == (
+        custom_prompt + '\n\nЗамечания к системному промпту:\n' + custom_notes)
+    task_facts = [json.loads(line)['facts'] for line in first.splitlines() if line.startswith('{"task":')]
+    assert task_facts and all(project['stage_name'] for facts in task_facts for project in facts['projects'])
+    assert 'Период по датам постановки задач: ' + task_facts[0]['created_at'][:10] in first
     page.get_by_label('Сообщение для ИИ').fill('Уточни')
     page.get_by_label('Сообщение для ИИ').press('Control+Enter')
     expect(page.locator('.ai-message')).to_have_count(4)
@@ -229,7 +249,7 @@ with sync_playwright() as pw:
     # alternate numeric representations of the task ID do not duplicate data.
     page.evaluate("""() => {
         window.__longSummary=false;
-        const notification={id:'extra-notice',task_id:'5513',type:'resp_changed',readed:0};
+        const notification={id:'extra-notice',task_id:'5513',type:'resp_changed',readed:0,date:'2026-12-03 15:00:00'};
         window.__fixtureExtraNotifications=[notification,{...notification}];
     }""")
     button('Лента').click()
@@ -241,6 +261,7 @@ with sync_playwright() as pw:
     button('Проанализировать').click()
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
     feed_input = page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
+    assert 'Период уведомлений по их датам: 2026-12-03 — 2026-12-04.' in feed_input
     feed_records = [json.loads(line) for line in feed_input.splitlines() if line.startswith('{')]
     assert sum('notification' in entry for entry in feed_records) == 2
     assert [entry['task']['id'] for entry in feed_records if 'task' in entry] == [5513]
@@ -259,10 +280,11 @@ with sync_playwright() as pw:
     composer.fill('Можно продолжать')
     button('Отправить сообщение').click()
     expect(page.locator('.ai-message').last).to_contain_text('Ответ')
-    def set_compaction(enabled):
+    def set_compaction(enabled, split=True):
         button('Настройки').click()
         page.get_by_role('button', name='ИИ и промпты', exact=False).click()
         button('Сжатие контекста').click()
+        page.get_by_label('Автоматически разбивать выборку').set_checked(split)
         auto = page.get_by_label('Автоматически сжимать контекст')
         auto.set_checked(enabled)
         threshold = page.get_by_label('Порог сжатия, %')
@@ -292,5 +314,42 @@ with sync_playwright() as pw:
     button('Отправить сообщение').click()
     expect(page.locator('.ai-status')).to_contain_text('Контекст сжат')
     assert page.evaluate("window.__modelBodies.at(-1).messages.at(-1).content.startsWith('Сожми предыдущий контекст')")
+    set_compaction(False, split=False)
+    button('Сброс').click()
+    button('Подтвердить').click()
+    page.get_by_label('Лимит событий · 0 без ограничения').fill('1')
+    page.evaluate('window.__rejectDirectContext=true')
+    composer.fill('Проанализируй ленту сразу')
+    button('Проанализировать').click()
+    expect(page.locator('.ai-scroll .error')).to_contain_text('Выборка не помещается')
+    expect(page.locator('.ai-message[data-final=true]')).to_have_count(0)
+    assert 'Часть ' not in page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
+
+    set_compaction(True, split=False)
+    page.evaluate('window.__reportHighUsage=false')
+    button('Продолжить анализ').click()
+    expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
+    expect(page.get_by_text('Промежуточный ответ', exact=True)).to_have_count(0)
+    expect(button('Отправить сообщение')).to_be_enabled()
+    button('Настройки').click()
+    page.get_by_role('button', name='ИИ и промпты', exact=False).click()
+    button('Системный промпт').click()
+    expect(system_prompt).to_have_value(custom_prompt)
+    expect(prompt_notes).to_have_value(custom_notes)
+    button('Восстановить стандартный').click()
+    expect(system_prompt).to_have_value(default_prompt)
+    expect(prompt_notes).to_have_value(custom_notes)
+    prompt_notes.fill('')
+    button('Сохранить').click()
+    button('Закрыть').click()
+    button('Лента').click()
+    button('AI-анализ').click()
+    composer.fill('Уточни этапы')
+    button('Отправить сообщение').click()
+    expect(button('Отправить сообщение')).to_be_enabled()
+    tickets = page.locator('.ai-message').last
+    expect(tickets.locator('code')).to_have_text(['12345', '23456', '34567'])
+    expect(tickets).to_contain_text('Т12345, T23456, 34567')
+    assert page.evaluate('window.__modelBodies.at(-1).messages[0].content') == default_prompt
     assert not errors, errors
     browser.close()
