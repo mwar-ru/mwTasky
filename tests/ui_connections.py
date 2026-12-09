@@ -78,7 +78,7 @@ def profiles(page):
 
 
 def open_connections(page):
-    nav(page, 'Ещё')
+    nav(page, 'Настройки')
     page.get_by_text('Подключения', exact=True).click()
     page.get_by_role('heading', name='Подключения', exact=True).wait_for()
 
@@ -129,21 +129,30 @@ with sync_playwright() as pw:
         window.__savedList = document.querySelector('.tasks-list');
         window.__savedScroll = null;
         window.addEventListener('click', () => {
-            window.__savedScroll = window.scrollY;
+            window.__savedScroll = document.querySelector(".page-scroll").scrollTop;
         }, {capture: true, once: true});
     }""")
     list_count = page.evaluate("window.__requests.filter(r => r.operation === 'listTasks').length")
     row.click()
     assert page.evaluate('Number.isFinite(window.__savedScroll) && window.__savedScroll > 0'), 'Navigation must start from a scrolled list'
+    assert page.evaluate('window.scrollY') == 0
+    bounds = page.locator('.page-scroll').evaluate('''el => ({
+        top: el.getBoundingClientRect().top,
+        bottom: el.getBoundingClientRect().bottom,
+        header: document.querySelector('.topbar').getBoundingClientRect().bottom,
+        nav: document.querySelector('.bottom-nav').getBoundingClientRect().top
+    })''')
+    assert abs(bounds['top'] - bounds['header']) <= 1, bounds
+    assert abs(bounds['bottom'] - bounds['nav']) <= 1, bounds
     page.get_by_role('heading', name='Составить план релиза', exact=True).wait_for()
     btn(page, 'Назад').click()
     task_title(page, 'Составить план релиза').wait_for()
     try:
-        page.wait_for_function('Math.abs(window.scrollY - window.__savedScroll) <= 2')
+        page.wait_for_function('Math.abs(document.querySelector(".page-scroll").scrollTop - window.__savedScroll) <= 2')
     except Exception as error:
         details = page.evaluate("""() => ({
-            expected: window.__savedScroll, actual: window.scrollY,
-            maxScroll: document.scrollingElement.scrollHeight - document.scrollingElement.clientHeight,
+            expected: window.__savedScroll, actual: document.querySelector(".page-scroll").scrollTop,
+            maxScroll: document.querySelector(".page-scroll").scrollHeight - document.querySelector(".page-scroll").clientHeight,
             sameList: document.querySelector('.tasks-list') === window.__savedList
         })""")
         raise AssertionError(f'List scroll restoration failed: {details}') from error
@@ -307,7 +316,7 @@ with sync_playwright() as pw:
     expect(page.locator('.top-account')).to_have_text('Команда Восток')
 
     # Session exit retains all profiles. Removing one is a separate confirmation.
-    nav(page, 'Ещё')
+    nav(page, 'Настройки')
     btn(page, 'Выйти из подключения').click()
     btn(page, 'Подтвердить').click()
     page.get_by_label('API-ключ', exact=True).wait_for()
@@ -349,7 +358,7 @@ with sync_playwright() as pw:
 
     # An unexpected identity change is never applied to the live UI session.
     old_profile = legacy.evaluate('window.__taskyFixture.activeProfileId()')
-    nav(legacy, 'Ещё')
+    nav(legacy, 'Настройки')
     legacy.get_by_text('Аккаунт', exact=True).click()
     btn(legacy, 'Проверить подключение').wait_for()
     legacy.evaluate('window.__taskyFixture.changeIdentityOnNextMe({accountId:9999})')

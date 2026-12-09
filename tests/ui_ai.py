@@ -78,7 +78,7 @@ with sync_playwright() as pw:
     expect(page.locator('.update-history')).to_contain_text('Исправления')
     button('Готово').click()
     expect(page.locator('.timer-dock')).to_have_attribute('data-task-id','5516')
-    button('Ещё').click()
+    button('Настройки').click()
     expect(page.locator('.footnote')).to_contain_text('mwTasky 9.8.7')
     page.get_by_role('button', name='ИИ и промпты', exact=False).click()
     button('Ollama').click()
@@ -146,7 +146,7 @@ with sync_playwright() as pw:
 
     for kind in ('f5', 'f5conversation', 'openai', 'gemini'):
         button('AI-анализ').click()
-        button('Ещё').click()
+        button('Настройки').click()
         page.get_by_role('button', name='ИИ и промпты', exact=False).click()
         button('Добавить провайдера').click()
         page.get_by_label('Совместимость').select_option(kind)

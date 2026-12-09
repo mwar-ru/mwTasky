@@ -117,7 +117,7 @@ with sync_playwright() as pw:
     assert page.locator('[data-task-activity]').evaluate_all('nodes=>nodes.some(n=>n.getBoundingClientRect().top>=innerHeight)')
     page.evaluate('window.__taskyFixture.releaseHeld()')
     page.wait_for_function("[...document.querySelectorAll('[data-task-activity]')].every(n=>!n.textContent.includes('загрузка'))")
-    page.evaluate("document.getElementById('activity-ci-layout').remove();window.scrollTo(0,0)")
+    page.evaluate("document.getElementById('activity-ci-layout').remove();document.querySelector('.page-scroll').scrollTo(0,0)")
     activity=page.locator('.task-row[data-task-row-id="5513"] .task-last-activity')
     expect(activity).to_be_visible()
     page.wait_for_function("!document.querySelector('.task-row[data-task-row-id=\"5513\"] .task-last-activity')?.textContent.includes('загрузка')")
@@ -162,7 +162,7 @@ with sync_playwright() as pw:
     page.evaluate("window.__taskListNode = document.querySelector('.tasks-list')")
     start_button = button('Запустить таймер задачи #5513')
     start_button.scroll_into_view_if_needed()
-    scroll_before = page.evaluate('window.scrollY')
+    scroll_before = page.locator('.page-scroll').evaluate('el=>el.scrollTop')
     # Two immediate taps must cause only one mutation while the bridge is busy.
     start_button.evaluate('(button) => { button.click(); button.click(); }')
     expect(button('Приостановить таймер задачи #5513')).to_be_enabled()
@@ -171,7 +171,7 @@ with sync_playwright() as pw:
     assert page.evaluate("window.__requests.filter(r => r.operation === 'taskTimer' && JSON.parse(r.body.text).action === 'start').length") == 1
     assert page.evaluate("window.__requests.filter(r => r.operation === 'listTasks').length") == list_request_count
     assert page.evaluate("document.querySelector('.tasks-list') === window.__taskListNode")
-    assert abs(page.evaluate('window.scrollY') - scroll_before) <= 2
+    assert abs(page.locator('.page-scroll').evaluate('el=>el.scrollTop') - scroll_before) <= 2
     expect(task_title('Составить план релиза')).to_have_count(1)
     page.wait_for_function('window.__taskyFixture.history() === 5513')
     assert_no_horizontal_overflow()
@@ -204,7 +204,7 @@ with sync_playwright() as pw:
 
     nav('Проекты')
     expect(dock).to_have_attribute('data-task-id', '5513')
-    nav('Ещё')
+    nav('Настройки')
     expect(dock).to_have_count(0)
     page.get_by_text('Сотрудники', exact=True).click()
     expect(dock).to_have_attribute('data-task-id', '5513')
@@ -364,7 +364,7 @@ with sync_playwright() as pw:
     coworkers = page.locator('.detail-row').filter(has_text='Соисполнители')
     coworkers.scroll_into_view_if_needed()
     avatar_loaded(coworkers, 17)
-    page.evaluate('window.scrollTo(0,0)')
+    page.evaluate('document.querySelector(".page-scroll").scrollTo(0,0)')
     snapshot('task')
     expect(button('Изменить')).to_have_count(0)
     button('Изменить ответственного').click()
@@ -645,7 +645,7 @@ with sync_playwright() as pw:
 
     # Shared two-endpoint palette, both live theme samples regardless of selected mode,
     # gradient toggling, contrast across the full fill, migration/persistence and cancel.
-    nav('Ещё')
+    nav('Настройки')
     page.get_by_text('Оформление',exact=True).click()
     mode=page.get_by_label('Тема',exact=True)
     first=page.get_by_label('Цвет №1 — HEX',exact=True)
@@ -847,7 +847,7 @@ with sync_playwright() as pw:
     assert page.evaluate('window.__taskyFixture.preferences().appearance')=={'mode':'system','first':'#4c85f5','second':'#7da8ff','gradient':False,'intensity':0,'cardSpread':35,'noise':False,'noiseIntensity':0,'pattern':'none','patternElements':False}
 
     # Device-global updater preferences are independent from the appearance/profile.
-    nav('Ещё')
+    nav('Настройки')
     page.get_by_text('Настройки обновлений',exact=True).click()
     download_updates=page.get_by_label('Автоматически скачивать обновления',exact=True)
     install_updates=page.get_by_label('Автоматически устанавливать обновления',exact=True)
@@ -867,8 +867,10 @@ with sync_playwright() as pw:
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
 
-    # Progress and ready update button, including the same state on re-entering More.
-    nav('Ещё')
+    # The progress indicator belongs to the dedicated update settings.
+    nav('Настройки')
+    expect(page.locator('.update-control')).to_have_count(0)
+    page.get_by_text('Настройки обновлений',exact=True).click()
     page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.7.1',percent:42,receivedBytes:42*1048576,totalBytes:100*1048576,bytesPerSecond:2*1048576,lastDataAt:Date.now()+10000})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
     expect(page.locator('.update-control progress')).to_be_visible()
@@ -884,6 +886,7 @@ with sync_playwright() as pw:
     button('Установить обновление').click()
     page.wait_for_function('window.__updateInstalls===1')
     page.evaluate("window.__taskyFixture.updateState({phase:'idle'})")
+    button('Закрыть').click()
 
     # Project board moves and reports keep their original API contracts.
     nav('Проекты')
@@ -936,20 +939,20 @@ with sync_playwright() as pw:
     avatar_loaded(page.locator('.notification-card'), 17)
     snapshot('notifications')
     expect(button('На устройстве')).to_have_count(0)
-    nav('Ещё')
+    nav('Настройки')
     page.locator('.content .menu-item').filter(has_text='Уведомления устройства').click()
     page.get_by_label('График уведомлений', exact=True).wait_for()
     # Simulate a system notification click from the device-notification settings.
     page.evaluate('window.__taskyFixture.openNotification()')
     heading('Лента').wait_for()
     page.get_by_text('Вас упомянули в комментарии', exact=True).wait_for()
-    nav('Ещё')
+    nav('Настройки')
     page.locator('.content .menu-item').filter(has_text='Уведомления устройства').click()
     page.get_by_label('График уведомлений', exact=True).select_option('week')
     page.get_by_label('Начало рабочего времени', exact=True).fill('08:00')
     page.get_by_label('Конец рабочего времени', exact=True).fill('15:00')
     page.get_by_label('Сб', exact=True).check()
-    page.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
+    page.evaluate('document.querySelector(".page-scroll").scrollTo(0,document.querySelector(".page-scroll").scrollHeight)')
     assert page.locator('.topbar .page-save').evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
     page.locator('.schedule-editor').evaluate("el => el.dataset.oldEditor='1'")
     button('Сохранить настройки').click()
@@ -967,7 +970,7 @@ with sync_playwright() as pw:
     expect(page.get_by_label('Выходных дней подряд', exact=True)).to_have_value('3')
     expect(page.get_by_label('Первый рабочий день цикла', exact=True)).to_have_value('2026-12-03')
     snapshot('notification-schedule-cycle')
-    nav('Ещё')
+    nav('Настройки')
     page.get_by_text('Сотрудники', exact=True).click()
     person = page.locator('.person-card').filter(has_text='Анна Смирнова')
     person.wait_for()
@@ -993,7 +996,8 @@ with sync_playwright() as pw:
     expect(missing_photo.locator('img')).to_have_count(0)
 
     # Real task URLs and accessible named controls replace the expert forms.
-    nav('Ещё')
+    nav('Настройки')
+    page.get_by_text('Настройки обновлений',exact=True).click()
     button('Проверить обновления').click()
     expect(page.locator('.update-control .update-details')).to_have_text('Установлена последняя версия 9.8.7')
     expect(button('Скачать и установить обновление')).to_be_hidden()
@@ -1004,6 +1008,7 @@ with sync_playwright() as pw:
     page.wait_for_function('window.__updateInstalls === 2')
     expect(page.locator('.update-control .update-title')).to_have_text('Установка обновления…')
     page.evaluate("window.__taskyFixture.updateState({phase:'idle'})")
+    button('Закрыть').click()
     expect(page.get_by_text('Все методы API', exact=True)).to_have_count(0)
     page.get_by_text('Открыть ссылку на задачу', exact=True).click()
     page.get_by_label('Ссылка Tasky', exact=True).fill('https://d2118.tasky.online/tasks/5513')
@@ -1011,7 +1016,7 @@ with sync_playwright() as pw:
     heading('Обновлённый договор').wait_for()
     page.evaluate("window.__taskyFixture.openLink('https://d2118.tasky.online/tasks/5513')")
     heading('Обновлённый договор').wait_for()
-    nav('Ещё')
+    nav('Настройки')
     page.get_by_text('Изображения', exact=True).click()
     page.get_by_label('Автоматически загружать превью', exact=True).select_option('no')
     button('Сохранить').click()
@@ -1034,7 +1039,7 @@ with sync_playwright() as pw:
     expect(remote_manual.locator('img')).to_have_count(0)
     button('Загрузить превью Изображение по ссылке').click()
     expect(remote_manual.locator('img')).to_be_visible()
-    nav('Ещё')
+    nav('Настройки')
     signed_out_profile = page.evaluate('window.__taskyFixture.activeProfileId()')
     button('Выйти из подключения').click()
     button('Подтвердить').click()

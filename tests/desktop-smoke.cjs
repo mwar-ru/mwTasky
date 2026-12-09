@@ -146,6 +146,14 @@ const deadline=Date.now()+60000;
         assert.ok(Math.abs(layout.width-width)<=32,'Window width not applied: '+JSON.stringify(layout));
         assert.ok(layout.scroll<=layout.client+2&&layout.left>=-1&&layout.right<=layout.client+2,'Horizontal overflow: '+JSON.stringify(layout));
         if(layout.width<=600)assert.ok(layout.navTop>0&&Math.abs(layout.navBottom-layout.height)<=2,'Narrow navigation is not at bottom');
+        const scrollBounds=await js(`(()=>{
+            const scroll=document.querySelector('.page-scroll').getBoundingClientRect();
+            const top=document.querySelector('.topbar').getBoundingClientRect().bottom;
+            const bottom=innerWidth<=600?document.querySelector('.bottom-nav').getBoundingClientRect().top:innerHeight;
+            return {top:scroll.top,bottom:scroll.bottom,expectedTop:top,expectedBottom:bottom};
+        })()`);
+        assert.ok(Math.abs(scrollBounds.top-scrollBounds.expectedTop)<=1&&Math.abs(scrollBounds.bottom-scrollBounds.expectedBottom)<=1,
+            'Page scroll area overlaps navigation: '+JSON.stringify(scrollBounds));
         if(await js(`!!document.querySelector('.topbar.has-filters')`))await assertFilterGeometry(label+' filter arrow geometry at width '+width);
         if(createLabel)await assertHeaderActions(label+' header actions at width '+width,createLabel);
     }

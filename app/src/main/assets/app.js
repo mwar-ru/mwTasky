@@ -272,7 +272,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -657,7 +657,7 @@ async function logout() {
 }
 function login(error = '', stored = false) {
     screenEpoch++;
-    app.classList.remove('desktop-session','desktop-companion-open','side-layout','side-compact','has-timer-dock','dock-collapsed');
+    app.classList.remove('page-shell','desktop-session','desktop-companion-open','side-layout','side-compact','has-timer-dock','dock-collapsed');
     replace(app, div('login-wrap', div('login-logo', '✓'), H('Tasky — ваши подключения', 1),
         p('Выберите сохранённое рабочее пространство или добавьте API-ключ.', 'login-intro'),
         savedProfiles.length ? card(H('Сохранённые подключения'), profileList()) : null,
@@ -666,7 +666,7 @@ function login(error = '', stored = false) {
             savedProfiles.find(profile => profile.id === activeProfileId) || {id:activeProfileId}), 'secondary full') : null,
         card(H('Вход по API-ключу'), tokenConnectionForm(error)),
         desktopStorageWarning?info('Защищённое хранилище недоступно: подключения сохраняются только до выхода. '+desktopStorageWarning):p('Ключи хранятся зашифрованно на этом устройстве. Текст токена обратно в интерфейс не передаётся.', 'footnote'),
-        updateControl()));
+        b('Настройки обновлений',updateSettings,'secondary full')));
 }
 async function startSession(data, profileId) {
     clearSession();
@@ -830,10 +830,11 @@ function pruneSnapshots() {
         invalidateView(candidate);
     }
 }
+function pageScroller(){return app.querySelector('.page-scroll');}
 function leaveView() {
     const view = currentView;
     if (!view) return;
-    view.scroll = window.scrollY;
+    view.scroll = pageScroller()?.scrollTop||0;
     currentView = null;
     if (view.valid && cacheableView(view)) {
         viewSnapshots.delete(view.key);
@@ -846,7 +847,7 @@ function go(name, args = {}, replaceHistory = false) {
     if(currentView?.beforeLeave?.(()=>go(name,args,replaceHistory)))return;
     if (closeModal() === false) return;
     persistCurrentUi();
-    if (!replaceHistory) history.push({route:{...route}, key:currentView?.key, scroll:window.scrollY, context:filterContext()});
+    if (!replaceHistory) history.push({route:{...route}, key:currentView?.key, scroll:pageScroller()?.scrollTop||0, context:filterContext()});
     leaveView();
     route = normalizedRoute(name, args);
     draw({restore:true});
@@ -878,19 +879,18 @@ window.taskyBack=back;
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
 function sideLayout(){return desktop?innerWidth>600:innerWidth>=650&&innerWidth>innerHeight;}
 function compactSidebar(){return sideLayout()&&innerWidth<=900;}
-function syncTaskHeaderOffset(){const topbar=app.querySelector('.topbar');if(topbar){const top=parseFloat(getComputedStyle(topbar).top)||0;app.style.setProperty('--task-control-top',(top+topbar.offsetHeight)+'px');}}
 function syncLayout(){
     const side=sideLayout(),compact=compactSidebar();
     const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
 
     if(changed&&me)refreshTimerDock();
-    syncTaskHeaderOffset();schedulePageLoad();
+    schedulePageLoad();
 }
 function nav(){
     const items=[['tasks','Задачи','tasks:read','tasks'],['projects','Проекты','projects:read','projects'],['notifications','Лента','notifications:read','notifications']];
     if(desktop)items.push(['reports','Отчёты','reports:read','tasks'],['people','Сотрудники','account:read','user'],['timer','Трекер времени','tasks:read','clock']);
-    items.push(['more',desktop?'Настройки':'Ещё',null,'more']);
+    items.push(['more','Настройки',null,'gear']);
     const active=desktop&&['reports','people','timer'].includes(route.name)?route.name:rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},
         div('desktop-brand',div('brand-mark',ico('tasks')),div('grow',h('strong',{text:'mwTasky'}))),
@@ -915,9 +915,21 @@ function desktopCompanion(){
     return panel;
 }
 function refreshDesktopCompanion(){if(!desktop||route.name!=='task')return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;if(old)old.replaceWith(next);else app.append(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
-function renderShell(main){aiClose();const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;const companion=desktopCompanion();if(desktop){app.classList.add('desktop-session');app.classList.toggle('desktop-companion-open',!!companion);}replace(app,header(),main,nav(),companion);mountPageAction(main);syncLayout();syncFilterHeader(main);schedulePageLoad();if(companion)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;}
+function renderShell(main){
+    aiClose();
+    const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;
+    const companion=desktopCompanion();
+    app.classList.add('page-shell');
+    if(desktop){app.classList.add('desktop-session');app.classList.toggle('desktop-companion-open',!!companion);}
+    const scroll=div('page-scroll',main);
+    scroll.addEventListener('scroll',schedulePageLoad,{passive:true});
+    replace(app,header(),scroll,nav(),companion);
+    mountPageAction(main);syncLayout();syncFilterHeader(main);schedulePageLoad();
+    if(companion)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;
+}
 
-const titles={deviceFeed:'Уведомления устройства',tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Ещё',connections:'Подключения',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
+
+const titles={deviceFeed:'Уведомления устройства',tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Настройки',connections:'Подключения',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
 const filterRoutes=new Set(['tasks','projects','notifications','board','people','reports','reportProject']);
 function filterKey(r=route){return r.name+(r.name==='board'||r.name==='reportProject'?':'+r.id:'');}
 function filtersOpen(r=route){return expandedFilters.get(filterKey(r))===true;}
@@ -981,7 +993,7 @@ function setFilters(open,scroll=true,drag=null){if(aiPanel)return;
     const motion=drag||(panel?measureFilterPanel(panel):null);
     expandedFilters.set(filterKey(),open);
     syncFilterHeader(host);
-    if(scroll)window.scrollTo(0,0);
+    if(scroll)pageScroller()?.scrollTo(0,0);
     if(motion)settleFilters(host,open,motion);
     schedulePageLoad();
 }
@@ -1071,7 +1083,7 @@ async function refreshPage(){
     finally{if(epoch===session){manualRefreshing=false;refreshRunning=false;clearPull();schedulePageLoad();}}
 }
 let gesture=null,skipGestureClickUntil=0;
-function scrollableAtTop(target){for(let n=target;n&&n!==document.body;n=n.parentElement){if(n.scrollTop>1&&/auto|scroll/.test(getComputedStyle(n).overflowY))return false;}return window.scrollY<=1;}
+function scrollableAtTop(target){for(let n=target;n&&n!==document.body;n=n.parentElement){if(n.scrollTop>1&&/auto|scroll/.test(getComputedStyle(n).overflowY))return false;}return true;}
 function cancelGesture(){
     const g=gesture;gesture=null;
     if(g?.drag)settleFilters(g.view.node,g.kind==='close',g.drag);
@@ -1099,7 +1111,7 @@ document.addEventListener('touchmove',event=>{
     if(!g.drag){
         const panel=g.view.node.querySelector('.filter-panel');
         if(!panel){cancelGesture();return;}
-        window.scrollTo(0,0);
+        pageScroller()?.scrollTo(0,0);
         g.drag=measureFilterPanel(panel);
     }
     const drag=g.drag;
@@ -1132,10 +1144,15 @@ if(desktop){
     document.addEventListener('wheel',()=>{if(scrollGesture)stop();},{passive:true,capture:true});window.addEventListener('blur',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
 }
 function schedulePageLoad(){
-    if(pageLoadFrame)return;pageLoadFrame=requestAnimationFrame(()=>{pageLoadFrame=0;const view=currentView;if(!view?.valid||!view.node.isConnected||!foreground||document.hidden||activeModal||profileBusy||busy||manualRefreshing||refreshRunning)return;for(const load of view.autoPages||[])load();});
+    if(pageLoadFrame)return;pageLoadFrame=requestAnimationFrame(()=>{pageLoadFrame=0;const view=currentView;if(!view?.valid||!view.node.isConnected||aiPanel||!foreground||document.hidden||activeModal||profileBusy||busy||manualRefreshing||refreshRunning)return;for(const load of view.autoPages||[])load();});
 }
-window.addEventListener('scroll',schedulePageLoad,{passive:true});
-function nearPageEnd(footer){const rect=footer.getBoundingClientRect();return footer.isConnected&&rect.top<=innerHeight+Math.min(innerHeight,650)&&rect.bottom>=0;}
+function nearPageEnd(footer){
+    if(!footer.isConnected)return false;
+    const scroll=pageScroller();
+    if(!scroll)return false;
+    const bounds=scroll.getBoundingClientRect(),rect=footer.getBoundingClientRect();
+    return rect.top<=bounds.bottom+Math.min(bounds.height,650)&&rect.bottom>=bounds.top;
+}
 
 function screenError(host,e,retry){replace(host,div('error',errText(e)),b('Повторить',retry,'secondary full'));if(e.status===401)add(host,b('Подключения',()=>go('connections'),'quiet full'));if(e.data?.task_id&&can('tasks:read'))add(host,b('Открыть задачу #'+e.data.task_id,()=>go('task',{id:e.data.task_id}),'secondary full'));}
 function draw(options = {}) {
@@ -1143,7 +1160,7 @@ function draw(options = {}) {
     screenEpoch++;
     const key = options.key || viewKey();
     const previous=currentView, smooth=!!(options.smooth&&previous?.node?.isConnected&&previous.route.name===route.name);
-    const previousScroll=smooth?window.scrollY:0;
+    const previousScroll=smooth?(pageScroller()?.scrollTop||0):0;
     if (!options.restore && currentView) invalidateView(currentView);
     let view = options.restore ? viewSnapshots.get(key) : null;
     if (view && (!view.valid || view.session !== session)) { invalidateView(view); view = null; }
@@ -1156,9 +1173,9 @@ function draw(options = {}) {
         V.refresh();
         const epoch = session;
         const targetScroll = options.scroll ?? view.scroll ?? 0;
-        window.scrollTo(0, targetScroll);
+        pageScroller()?.scrollTo(0,targetScroll);
         requestAnimationFrame(() => {
-            if (epoch === session && currentView === view && view.valid) window.scrollTo(0, targetScroll);
+            if (epoch === session && currentView === view && view.valid) pageScroller()?.scrollTo(0,targetScroll);
         });
         persistPreferences();
         schedulePageLoad();
@@ -1176,15 +1193,16 @@ function draw(options = {}) {
         }
         const motionKey=n=>(n.parentElement?.dataset.listScope||'')+'|'+n.dataset.listKey;
         const before=new Map([...previous.node.querySelectorAll('[data-list-key]')].map(n=>[motionKey(n),{rect:n.getBoundingClientRect(),fingerprint:n._listFingerprint,node:n,scope:n.parentElement?.dataset.listScope}]));
-        renderShell(main);refreshTimerUi();V.refresh();window.scrollTo(0,previousScroll);
+        renderShell(main);refreshTimerUi();V.refresh();pageScroller()?.scrollTo(0,previousScroll);
+        const viewport=pageScroller().getBoundingClientRect();
         const rows=[...main.querySelectorAll('[data-list-key]')];
         if(rows.length&&before.size){
-            for(const node of rows){const old=before.get(motionKey(node)),rect=node.getBoundingClientRect();if(rect.bottom<0||rect.top>window.innerHeight)continue;
+            for(const node of rows){const old=before.get(motionKey(node)),rect=node.getBoundingClientRect();if(rect.bottom<viewport.top||rect.top>viewport.bottom)continue;
                 if(!old)animateNode(node,[{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'});
                 else{const dy=old.rect.top-rect.top,changed=old.fingerprint!==node._listFingerprint;if(Math.abs(dy)>1||changed)animateNode(node,[{opacity:changed?.65:1,transform:`translateY(${dy}px)`},{opacity:1,transform:'translateY(0)'}],{duration:240,easing:'ease-out'});}
             }
             const nextKeys=new Set(rows.map(motionKey));
-            if(motionAllowed())for(const [key,old] of before){if(nextKeys.has(key)||old.rect.bottom<0||old.rect.top>innerHeight||old.node.classList.contains('recent-done-heading'))continue;const target=[...main.querySelectorAll('.animated-list')].find(list=>list.dataset.listScope===old.scope);if(!target)continue;const ghost=exitGhost(old.node,old.rect,target.getBoundingClientRect());target.append(ghost);playExit(ghost);}
+            if(motionAllowed())for(const [key,old] of before){if(nextKeys.has(key)||old.rect.bottom<viewport.top||old.rect.top>viewport.bottom||old.node.classList.contains('recent-done-heading'))continue;const target=[...main.querySelectorAll('.animated-list')].find(list=>list.dataset.listScope===old.scope);if(!target)continue;const ghost=exitGhost(old.node,old.rect,target.getBoundingClientRect());target.append(ghost);playExit(ghost);}
         }else if(previous.node.textContent!==main.textContent)animateNode(main,[{opacity:.75},{opacity:1}],{duration:180,easing:'ease-out'});
     }
     const alive = () => view.valid && view.session === session;
@@ -1199,9 +1217,14 @@ function draw(options = {}) {
         try { completion=Promise.resolve(handler(main, alive, route)).then(()=>Promise.all(view.initialLoads||[])).catch(error => { view.stageFailed=true;if (alive()) screenError(main, error, draw); }).finally(commitView); }
         catch (error) { view.stageFailed=true;if (alive()) screenError(main, error, draw); commitView(); }
     }
-    if (options.restore) window.scrollTo(0, options.scroll || 0);
     persistPreferences();
-    return completion.then(()=>{if(alive()&&view.node.isConnected)syncFilterHeader(view.node);schedulePageLoad();return view;});
+    return completion.then(()=>{
+        if(alive()&&view.node.isConnected){
+            if(options.restore&&options.scroll&&currentView===view)pageScroller()?.scrollTo(0,options.scroll);
+            syncFilterHeader(view.node);
+        }
+        schedulePageLoad();return view;
+    });
 }
 function allViews() {
     return [...new Set([currentView, ...viewSnapshots.values()].filter(Boolean))];
@@ -2119,9 +2142,10 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
     const old = new Map([...list.children].filter(n=>n.dataset.listKey!==undefined).map(n=>[n.dataset.listKey,n]));
     const motion=motionAllowed()&&list.isConnected;
     const positions=new Map(motion?[...old].map(([key,node])=>[key,node.getBoundingClientRect()]):[]);
-    const scroll=window.scrollY,headerBottom=Math.max(0,document.querySelector('.topbar')?.getBoundingClientRect().bottom||0);
+    const scroller=list.closest('.page-scroll'),bounds=scroller?.getBoundingClientRect();
+    const scroll=scroller?.scrollTop||0,headerBottom=bounds?.top||0,viewportBottom=bounds?.bottom??window.innerHeight;
     const incoming=new Map(entries.map(entry=>[entry.key,entry]));
-    const anchor=preserveScroll&&scroll>0?[...old].find(([key,node])=>key.startsWith('item:')&&incoming.get(key)?.fingerprint===node._listFingerprint&&node.getBoundingClientRect().bottom>headerBottom&&node.getBoundingClientRect().top<window.innerHeight):null;
+    const anchor=preserveScroll&&scroll>0?[...old].find(([key,node])=>key.startsWith('item:')&&incoming.get(key)?.fingerprint===node._listFingerprint&&node.getBoundingClientRect().bottom>headerBottom&&node.getBoundingClientRect().top<viewportBottom):null;
     const anchorTop=anchor?.[1].getBoundingClientRect().top;
     if(motion)for(const node of old.values())node._listMotion?.cancel();
     const liveKeys=new Set(entries.map(e=>e.key)), fresh=new Set(), changed=new Set();
@@ -2132,7 +2156,7 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
         for(const [key,node] of old){
             if(liveKeys.has(key)||node.classList.contains('recent-done-heading'))continue;
             const rect=positions.get(key);
-            if(!rect||rect.bottom<0||rect.top>window.innerHeight)continue;
+            if(!rect||rect.bottom<headerBottom||rect.top>viewportBottom)continue;
             ghosts.push(exitGhost(node,rect,bounds));
         }
     }
@@ -2159,13 +2183,13 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
     for(const node of desired){if(node===cursor)cursor=cursor.nextElementSibling;else list.insertBefore(node,cursor);}
     if(preserveScroll&&scroll>0){
         const nextAnchor=anchor&&desired.find(node=>node.dataset.listKey===anchor[0]);
-        if(nextAnchor)window.scrollBy(0,nextAnchor.getBoundingClientRect().top-anchorTop);
-        else window.scrollTo(0,scroll);
+        if(nextAnchor)scroller.scrollBy(0,nextAnchor.getBoundingClientRect().top-anchorTop);
+        else scroller.scrollTo(0,scroll);
     }
     if(!motion)return;
     for(const node of desired){
         const key=node.dataset.listKey, before=positions.get(key), after=node.getBoundingClientRect();
-        if(after.bottom<0||after.top>window.innerHeight)continue;
+        if(after.bottom<headerBottom||after.top>viewportBottom)continue;
         if(fresh.has(key))animateNode(node,[{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'translateY(0)'}],{duration:210,easing:'ease-out'});
         else if(before){
             const dx=before.left-after.left,dy=before.top-after.top;
@@ -3594,7 +3618,7 @@ async function taskScreen(host, alive, currentRoute) {
         draft?draft.property('Ответственный',['resp_id'],()=>userBadge(draft.get('resp_id')),'resp_id'):taskProperty('Ответственный',userBadge(task.resp_id)),
         draft?draft.property('Срок выполнения',['complete_from','complete_at'],()=>due(draft.get('complete_from'),draft.get('complete_at')),'dates'):taskProperty('Срок выполнения',due(task.complete_from,task.complete_at))));
     add(summary,draft?draft.projectPanel():card(H('Проекты'),(task.projects||[]).length?task.projects.map(link=>div('linked-row',div('grow',projectBadge(link)),can('projects:read')?b('Доска',()=>go('board',{id:link.project_id,stageId:link.stage_id}),'quiet'):null)):p('Нет проектов','muted')));
-    const grid=main.parentElement,description=taskDescription(task,writable,owner?.node===host?owner:null,draft);grid.insertBefore(description,main);const descriptionActions=description.querySelector('.description-actions');if(descriptionActions)host.querySelector('.task-header').append(descriptionActions);syncTaskHeaderOffset();
+    const grid=main.parentElement,description=taskDescription(task,writable,owner?.node===host?owner:null,draft);grid.insertBefore(description,main);const descriptionActions=description.querySelector('.description-actions');if(descriptionActions)host.querySelector('.task-header').append(descriptionActions);
     const subtasks = new Map((result.linked?.subtasks || []).map(item => [String(item.id), item]));
     add(main, card(section('Подзадачи', writable ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
         (task.subtasks || []).length ? task.subtasks.map(id => b([
@@ -4146,13 +4170,11 @@ async function desktopSettings(){
     try{
         const state=await native('desktopSettings',{action:'read'});
         const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable}),auto=h('input',{type:'checkbox',checked:state.autoStart});
-        const {updates,download,install,fields}=updateSettingsFields(state);
         const status=div('stack');
         const diagnose=b('Проверить сеть',async()=>{diagnose.disabled=true;replace(status,busyBox());try{const d=await native('networkDiagnostics');replace(status,info('Подключение: '+(d.online?'доступно':'нет сети')+' · '+(d.proxy==='system'?'системный прокси':'прямое соединение')),d.apiStatus!=null?p('Tasky API: HTTP '+d.apiStatus,'muted'):null,d.lastError?div('error',d.lastError):null);}catch(e){replace(status,div('error',errText(e)));}finally{diagnose.disabled=false;}},'secondary full');
         modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,
-            H('Обновления',3),fields,updateControl(),b('История обновлений',()=>updateHistory(desktopSettings),'secondary full'),
             H('Сеть',3),p('Используются системные настройки сети.','muted'),diagnose,b('Повторить загрузку изображений',async()=>{try{await native('retryNetwork');toast('Повторяем загрузку');}catch(e){toast(errText(e));}},'secondary full'),status,
-            b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked,autoCheckUpdates:updates.checked,autoDownloadUpdates:download.checked,autoInstallUpdates:install.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full',{'data-form-action':'true'})));
+            b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full',{'data-form-action':'true'})));
     }catch(e){toast(errText(e));}
 }
 function retryMediaAfterNetwork(){V.reset();V.refresh();refreshBackoffUntil=0;if(preferences.autoImagePreviews!==false)for(const button of document.querySelectorAll('[data-preview-failed]'))button.click();void refreshCurrent();}
@@ -4177,14 +4199,13 @@ function moreScreen(host) {
         !can('tasks:read') && can('tasks:write') ? menu('Создать задачу', 'Ключ разрешает создание без чтения', () => taskForm(), 'plus') : null,
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
-        desktop?menu('Настройки ПК','Трей, автозапуск, сеть и обновления',desktopSettings):null,
+        desktop?menu('Настройки ПК','Трей, автозапуск и сеть',desktopSettings):null,
         menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),
         desktop?menu('Внешний конфиг профиля','Общие настройки в выбранной папке',profileConfigSettings):null,
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
         menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
-        updateControl(),
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
         menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
@@ -4483,7 +4504,7 @@ function aiMarkRunning(host=app){
     button.classList.toggle('ai-running',running);
     button.title=running?'Анализ выполняется · показать или скрыть чат':'AI-анализ';
 }
-function aiClose(){aiOpening++;aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');}
+function aiClose(){aiOpening++;aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');schedulePageLoad();}
 async function aiToggle(){
     if(aiPanel){const running=aiRunning.has(aiView.record.key);aiClose();if(running)toast('Анализ продолжается в фоне');return;}
     if(activeModal||busy||currentView?.node.querySelector('[data-description-dirty=true]')){toast('Завершите редактирование перед анализом');return;}

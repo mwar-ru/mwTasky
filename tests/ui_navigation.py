@@ -68,7 +68,7 @@ with sync_playwright() as pw:
     assert len([q for q in requests('listTasks') if q.get('cursor')==['page2'] and q.get('state[]')==['open']])==1
     expect(row(5513)).to_have_count(1)
     expect(page.get_by_role('button',name='Показать ещё',exact=True)).to_have_count(0)
-    page.evaluate('window.scrollTo(0,0)')
+    page.evaluate('document.querySelector(".page-scroll").scrollTo(0,0)')
     swipe(page.locator('.topbar-main'),64,track=True,cancel=True)
     expect(panel).to_be_hidden()
     expect(toggle).to_have_attribute('aria-expanded','false')
@@ -93,7 +93,7 @@ with sync_playwright() as pw:
     page.keyboard.press('Enter');expect(panel).to_be_hidden()
     # Changes are animated without losing an unchanged row; both touch refresh
     # and F5 use the same path. Do not count animations from the initial load.
-    page.evaluate('window.scrollTo(0,0)')
+    page.evaluate('document.querySelector(".page-scroll").scrollTo(0,0)')
     page.wait_for_timeout(400)
     page.evaluate("window.__oldRow=document.querySelector('[data-task-row-id=\"5513\"]');window.__motionEvents=[];window.__taskyFixture.remoteState(5514,'deferred')")
     swipe(row(5513).locator('.task-row-main'),115)
@@ -219,7 +219,7 @@ with sync_playwright() as pw:
     page.locator('.topbar').get_by_role('button',name='Назад',exact=True).click()
     expect(page.locator('.topbar h1')).to_have_text('Проекты')
     for menu,title in [('Сотрудники','Сотрудники'),('Отчёты','Отчёты')]:
-        nav('Ещё');page.locator('.content .menu-item').filter(has_text=menu).click()
+        nav('Настройки');page.locator('.content .menu-item').filter(has_text=menu).click()
         expect(page.locator('.topbar h1')).to_have_text(title)
         panel.wait_for(state='attached');check_header()
     assert not errors,errors

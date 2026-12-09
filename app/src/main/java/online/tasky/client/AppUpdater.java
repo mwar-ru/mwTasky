@@ -82,8 +82,8 @@ final class AppUpdater {
     private boolean installerStarted(Candidate c){return recordKey(c).equals(prefs.getString("installerStarted", ""));}
     private void cancelNotice(){try{activity.getSystemService(NotificationManager.class).cancel(NOTICE);}catch(Exception ignored){}}
     private void notifyUpdate(Candidate c,boolean downloaded){
-        if(downloaded)message("Обновление скачано. Откройте «Ещё» и нажмите «Установить обновление».");
-        else message("Доступно обновление "+c.version+". Откройте «Ещё» для скачивания.");
+        if(downloaded)message("Обновление скачано. Откройте «Настройки обновлений» и нажмите «Установить обновление».");
+        else message("Доступно обновление "+c.version+". Откройте «Настройки обновлений» для скачивания.");
         try{
             NotificationManager manager=activity.getSystemService(NotificationManager.class);
             manager.createNotificationChannel(new NotificationChannel(CHANNEL,"Обновления приложения",NotificationManager.IMPORTANCE_DEFAULT));
@@ -91,7 +91,7 @@ final class AppUpdater {
             if(!manager.areNotificationsEnabled())return;
             Intent launch=new Intent(activity,MainActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent tap=PendingIntent.getActivity(activity,NOTICE,launch,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            String body=downloaded?"Скачано. Откройте «Ещё», чтобы установить.":"Доступна новая версия. Откройте приложение, чтобы скачать.";
+            String body=downloaded?"Скачано. Откройте «Настройки обновлений», чтобы установить.":"Доступна новая версия. Откройте приложение, чтобы скачать.";
             manager.notify(NOTICE,new Notification.Builder(activity,CHANNEL).setSmallIcon(R.drawable.ic_notification).setContentTitle("mwTasky "+c.version).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body)).setContentIntent(tap).setAutoCancel(true).build());
         }catch(Exception ignored){}
     }
