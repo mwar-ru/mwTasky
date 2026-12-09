@@ -1,5 +1,6 @@
 """CI checks for local and cloud model conversations with the shipped UI."""
 import json
+import re
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 
@@ -66,7 +67,10 @@ with sync_playwright() as pw:
                         return window.taskyReply(id,true,{});
                     }
                     const compact=last.startsWith('Сожми предыдущий контекст');
-                    const answer=compact?'Краткая сводка':last==='Уточни этапы'?'Т`12345`, T`23456`, `34567`':window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
+                    let answer=compact?'Краткая сводка':window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
+                    if(last==='Уточни этапы'){
+                        answer='Т`12345`, T`23456`, `34567`\\n\\n`#5513` [Название модели](tasky-ref:5513)\\n\\n`5513` [ссылка недоступна]\\n\\n[https://d2118.tasky.online/tasks/5513]';
+                    }
                     for(const frame of [{message:{content:answer}},{done:true,prompt_eval_count:!compact&&window.__reportHighUsage?40000:42,eval_count:3}]){
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
                     }
@@ -232,6 +236,16 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-message').last).to_contain_text('Итог по задачам')
     assert page.get_by_text('Промежуточный ответ', exact=True).count() >= 2
     expect(button('Отправить сообщение')).to_be_enabled()
+    packet_requests = page.evaluate("""
+        window.__modelBodies.map(body => body.messages.at(-1).content)
+            .filter(text => text.startsWith('Подведи итоги\\n') && text.includes('Часть '))
+    """)
+    assert len(packet_requests) >= 2
+    for request in packet_requests:
+        refs = next(line for line in request.splitlines() if line.startswith('Справочник задач этой части: '))
+        assert json.loads(refs.split(': ', 1)[1]) == [{
+            'id': str(task_record['task']['id']), 'title': task_record['task']['title'], 'url': task_record['link']
+        }]
     geometry = final.evaluate("""el=>{
         const scroll=el.closest('.ai-scroll');
         return {offset:el.getBoundingClientRect().top-scroll.getBoundingClientRect().top,
@@ -353,8 +367,23 @@ with sync_playwright() as pw:
     button('Отправить сообщение').click()
     expect(button('Отправить сообщение')).to_be_enabled()
     tickets = page.locator('.ai-message').last
-    expect(tickets.locator('code')).to_have_text(['12345', '23456', '34567'])
+    expect(tickets.locator('code')).to_have_text(['12345', '23456', '34567', '#5513', '#5513'])
     expect(tickets).to_contain_text('Т12345, T23456, 34567')
+    task_url = 'https://d2118.tasky.online/tasks/5513'
+    task_links = tickets.get_by_role('link', name='Подготовить договор для клиента', exact=True)
+    expect(task_links).to_have_count(3)
+    expect(task_links.first).to_have_attribute('href', task_url)
+    task_links.first.click(button='right')
+    check_copy(button('Копировать ссылку'), task_url)
+    task_links.nth(1).dispatch_event('pointerdown', {'pointerType': 'touch', 'isPrimary': True, 'pointerId': 7})
+    expect(button('Копировать ссылку')).to_be_visible()
+    task_links.nth(1).dispatch_event('pointerup', {'pointerType': 'touch', 'isPrimary': True, 'pointerId': 7})
+    check_copy(button('Копировать ссылку'), task_url)
+    tickets.get_by_role('button', name='Копировать', exact=True).click()
+    expect(page.locator('html')).to_have_attribute(
+        'data-fixture-clipboard', re.compile(r'\]\(https://d2118\.tasky\.online/tasks/5513\)'))
     assert page.evaluate('window.__modelBodies.at(-1).messages[0].content') == default_prompt
+    task_links.last.click()
+    expect(page.locator('.ai-panel')).to_have_count(0)
     assert not errors, errors
     browser.close()
