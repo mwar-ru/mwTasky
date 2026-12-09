@@ -1466,3 +1466,47 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .kanban-mini-stage {flex:1;min-width:0;border-top:3px solid;background:var(--surface2)}
 .kanban-mini-viewport {position:absolute;inset-block:0;box-sizing:border-box;border:2px solid var(--accent-ink);border-radius:4px;pointer-events:none}
 :root[data-board-minimap=false] .kanban-minimap {display:none}
+
+#app.page-shell .page-scroll:has(> .content > .kanban-viewport) {scrollbar-gutter:auto;overflow-y:auto}
+#app.page-shell .page-scroll > .content:has(> .kanban-viewport) {width:100%;max-width:none;height:100%;margin:0;padding:0;gap:6px}
+.content:has(> .kanban-viewport) > :not(.kanban-viewport,.kanban-controls) {margin-inline:8px;flex-shrink:0}
+.kanban-viewport {position:relative;flex:1 0 120px;min-height:0;min-width:0}
+.kanban-viewport > .kanban-board {position:absolute;inset:0;height:100%;padding-bottom:0;overflow:auto}
+.kanban-viewport > .kanban-minimap {position:absolute;right:8px;bottom:16px;margin:0}
+.has-timer-dock .kanban-viewport > .kanban-minimap {bottom:calc(var(--timer-dock-height) + 18px)}
+.kanban-column h2 {display:flex;align-items:center;justify-content:space-between;gap:4px}
+.kanban-column .stage-create {display:grid;place-items:center;flex:none;min-width:32px;min-height:32px;padding:4px}
+#app.page-shell .board-head {position:relative}
+.board-identity {grid-column:2 / -1;grid-row:1 / 3;display:flex;align-items:center;gap:6px;min-width:0;margin-right:90px}
+.with-timer-title .board-identity {margin-right:calc(25% + 90px)}
+.board-identity .project-icon {flex:none;width:32px;height:32px}
+.board-heading {min-width:0;flex:0 1 auto}
+.board-heading .eyebrow {font-size:9px;line-height:11px;margin:0}
+#app .board-heading h1 {margin:0;font-size:clamp(16px,2vw,21px);line-height:1.12}
+.board-badges {display:grid;grid-template-rows:repeat(2,15px);grid-auto-flow:column;gap:2px;max-width:45%;overflow:auto;scrollbar-width:none;flex:none}
+.board-badges .chip {font-size:10px;line-height:13px;min-height:0;padding:0 4px;white-space:nowrap}
+#app .board-menu {position:absolute;right:52px;top:50%;transform:translateY(-50%);width:32px;min-height:32px;padding:4px}
+#app .board-head .header-timer {margin-right:36px}
+#app.in-ai .board-menu {display:none}
+.kanban-board {border-top:1px solid var(--line)}
+.kanban-column {flex-basis:clamp(350px,calc((100% - 30px)/4),410px)}
+@media(max-width:390px){.kanban-column {flex-basis:96%}}
+.board-moves {display:grid;grid-template-columns:1fr repeat(4,auto) 1fr;align-items:center;gap:2px}
+.board-moves button {min-width:28px;min-height:25px;padding:0 4px;font:600 16px/1 system-ui}
+.board-moves button:first-child {justify-self:start}
+.board-moves button:last-child {justify-self:end}
+.kanban-viewport .kanban-controls {position:absolute;right:8px;top:auto;bottom:54px}
+.has-timer-dock .kanban-viewport .kanban-controls {bottom:calc(var(--timer-dock-height) + 56px)}
+.kanban-viewport:has(.board-scrollbar:not([hidden])) > .kanban-board {height:calc(100% - 12px)}
+.kanban-board::-webkit-scrollbar:horizontal {height:0}
+#app .board-scrollbar {appearance:none;position:absolute;bottom:0;left:0;width:100%;height:12px;min-height:0;z-index:3;margin:0;padding:0;border:0;border-radius:0;background:var(--surface2);cursor:pointer}
+.board-scrollbar::-webkit-slider-thumb {appearance:none;width:var(--thumb);height:10px;border-radius:5px;background:var(--muted)}
+#app .sidebar-scroll-next {min-height:28px;flex:none;border:0;position:relative;background:var(--surface2);z-index:1}
+.sidebar-scroll-next .icon-svg {width:16px;height:16px}
+#app .sidebar-scroll-next:disabled {opacity:1;color:var(--line)}
+.sidebar-scroll-next::after {content:"";position:absolute;inset-inline:0;height:12px;pointer-events:none}
+.sidebar-scroll-next.up::after {top:100%;background:linear-gradient(to bottom,var(--surface2),transparent)}
+.sidebar-scroll-next.down::after {bottom:100%;background:linear-gradient(to top,var(--surface2),transparent)}
+#app :is(.primary,.header-create,[data-timer-control],.nav-btn.active),#app :is(.primary,.header-create,[data-timer-control],.nav-btn.active):hover {background-origin:border-box;background-repeat:no-repeat}
+.ai-glyph {background:var(--primary-fill);background-clip:text;-webkit-background-clip:text;color:transparent}
+.format-hint {background:var(--surface2);border:1px solid var(--element-line);color:var(--text);border-radius:4px;padding:3px 6px;font-size:12px;margin:0}
