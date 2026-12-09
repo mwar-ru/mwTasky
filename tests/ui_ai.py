@@ -85,6 +85,12 @@ with sync_playwright() as pw:
                         return window.taskyReply(id,true,{});
                     }
                     const compact=last.startsWith('Сожми предыдущий контекст');
+                    if(compact&&window.__failEnrichmentCompaction){
+                        window.__failEnrichmentCompaction=false;
+                        window.__reportHighUsage=false;
+                        window.taskyAiChunk({job:p.job,line:JSON.stringify({error:'Сжатие прервано'})});
+                        return window.taskyReply(id,true,{});
+                    }
                     if(compact)window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{thinking:'Сохраняю ключевые факты'}})});
                     let answer=compact?'Краткая сводка':window.__longSummary&&last.includes('Составь один итоговый ответ')?'Итог по задачам. '.repeat(170):'Ответ';
                     if(last==='Уточни этапы'){
@@ -492,7 +498,7 @@ with sync_playwright() as pw:
     page.evaluate("""() => {
         window.__rejectDirectContext=false;
         window.__taskyFixture.remoteEditTask(5513,{body_markdown:
-            'Для проверки нужна задача №5516. См. [связь](https://d2118.tasky.online/tasks/5514). Тикет T5515. https://other.tasky.online/tasks/5515'});
+            'Для проверки нужна задача №5516. См. [связь](https://d2118.tasky.online/tasks/5514). Тикет T5515. https://other.tasky.online/tasks/5515. [старая](https://d2118.tasky.online/tasks/999999)'});
     }""")
     button('Лента').click()
     button('AI-анализ').click()
@@ -503,9 +509,19 @@ with sync_playwright() as pw:
     button('Проанализировать').click()
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
     expect(button('Отправить сообщение')).to_be_enabled()
-    page.get_by_text('Упомянутые задачи · 2',exact=True).click()
+    page.get_by_text('Упомянутые задачи · 3',exact=True).click()
     expect(page.locator('.ai-related-item').filter(has_text='#5516')).to_contain_text('задача №5516')
-    expect(page.locator('.ai-related-item').filter(has_text='#5514')).to_contain_text('https://d2118.tasky.online/tasks/5514')
+    related_link=page.locator('.ai-related-item').filter(has_text='#5514').get_by_role('link', name='связь', exact=True)
+    expect(related_link).to_be_visible()
+    expect(related_link).to_have_attribute('href','https://d2118.tasky.online/tasks/5514')
+    id_link=page.get_by_role('link', name='#5516', exact=True)
+    expect(id_link).to_have_attribute('href','https://d2118.tasky.online/tasks/5516')
+    page.get_by_role('link',name='старая',exact=True).click()
+    expect(page.locator('details[data-ai-related]').get_by_role('status')).to_have_text('Задача #999999 не найдена.')
+    expect(page.locator('.ai-panel')).to_be_visible()
+    button('Исключить задачу #999999').click()
+    button('Исключить задачу #5516').click()
+    expect(page.get_by_text('Упомянутые задачи · 1',exact=True)).to_be_visible()
     expect(page.locator('.ai-related-item > .row code',has_text='#5515')).to_have_count(0)
     button('Добавить в контекст найденные задачи').click()
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(2)
@@ -513,7 +529,7 @@ with sync_playwright() as pw:
     enriched=page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
     assert 'Уточни итоги с учётом добавленных задач' in enriched
     records=[json.loads(line) for line in enriched.splitlines() if line.startswith('{')]
-    assert {item['task']['id'] for item in records if 'task' in item and item.get('context_source')=='related'} == {5514,5516}
+    assert {item['task']['id'] for item in records if 'task' in item and item.get('context_source')=='related'} == {5514}
     expect(button('Добавить в контекст найденные задачи')).to_have_count(0)
     auto_enrich.check()
     button('Сброс').click()
@@ -535,6 +551,8 @@ with sync_playwright() as pw:
     expect(page.locator('html')).to_have_attribute('data-enrichment','waiting')
     expect(button('STOP')).to_be_enabled()
     auto_enrich.check()
+    expect(page.locator('.ai-status')).to_contain_text('Автонасыщение: проверю упомянутые задачи после ответа')
+    page.evaluate('() => {window.__reportHighUsage=true;window.__failEnrichmentCompaction=true;}')
     page.evaluate('() => window.__finishEnrichmentOriginal()')
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(2)
     expect(button('Отправить сообщение')).to_be_enabled()

@@ -5,6 +5,7 @@ const desktopBridge=window.TaskyDesktop||null, desktop=!!desktopBridge||window._
 let desktopStorageWarning='';
 if(desktop)document.documentElement.classList.add('tasky-desktop');
 let sequence=0, pending=new Map(), session=0, dataRevision=0, me=null, route={name:'tasks'}, history=[], screenEpoch=0, activeModal=null, busy=false, loadingLogin=false;
+let activeImageScreen=null;
 const cache=new Map(), inflight=new Map(), users=new Map(), groups=new Map(), projects=new Map(), stages=new Map();let directorySnapshot=null;let customFields=[], activeTimer=null, timerLoadedAt=0;
 const timerTasks = new Map(), timerStates = new Map();
 const activityCache=new Map(), taskTitles=new Map(), titleRetries=new Map();let activityWorker=null,activityNext=0,activityBackoff=0,sharedReload=false;
@@ -234,7 +235,7 @@ const viewSnapshots = new Map();
 const expandedFilters=new Map();
 let sideTimerExpanded=false, manualRefreshing=false, pageLoadFrame=0;
 let currentView = null, nextViewId = 0;
-let queuedTaskLink = null, receivingLink = false, receiveLinkAgain = false, presentedLink = null;
+let queuedTaskLink = null, receivingLink = false, receiveLinkAgain = false, presentedLink = null, taskLinkSequence=0;
 P.configure({native, onError:message => {
     if (message !== preferenceNotice) { preferenceNotice = message; toast(message); }
 }, onStatus:preferenceStatus});
@@ -390,6 +391,7 @@ async function call(id, args = {}, force = false) {
 }
 
 function clearSession() {
+    closeImageScreen();
     aiClose();historyScanRetry=0;
     aiRestoredProfile=null;aiUnread.clear();
     session++;
@@ -848,6 +850,7 @@ function go(name, args = {}, replaceHistory = false, applyViewState) {
     if (!me || profileBusy) return;
     if(currentView?.beforeLeave?.(()=>go(name,args,replaceHistory,applyViewState)))return;
     if (closeModal() === false) return;
+    closeImageScreen();
     persistCurrentUi();
     if (!replaceHistory) history.push({route:{...route}, key:currentView?.key, scroll:pageScroller()?.scrollTop||0, context:filterContext()});
     leaveView();
@@ -862,6 +865,7 @@ function tab(name) {
     go(name, {}, true);
 }
 function back() {
+    if(activeImageScreen){closeImageScreen();return true;}
     if(aiPanel&&!activeModal){aiClose();return true;}
     if (profileBusy) return true;
     if (activeModal) { if (!busy) closeModal(); return true; }
@@ -881,7 +885,7 @@ function back() {
 }
 window.taskyBack=back;
 document.addEventListener('keydown',event=>{
-    if(!event.defaultPrevented&&event.key==='Escape'&&me&&(desktop||aiPanel||route.name==='aiSettings')){
+    if(!event.defaultPrevented&&event.key==='Escape'&&me&&(activeImageScreen||desktop||aiPanel||route.name==='aiSettings')){
         event.preventDefault();if(!event.repeat)back();
     }
 });
@@ -1156,7 +1160,7 @@ if(desktop){
     document.addEventListener('wheel',()=>{if(scrollGesture)stop();},{passive:true,capture:true});window.addEventListener('blur',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
 }
 function schedulePageLoad(){
-    if(pageLoadFrame)return;pageLoadFrame=requestAnimationFrame(()=>{pageLoadFrame=0;const view=currentView;if(!view?.valid||!view.node.isConnected||aiPanel||!foreground||document.hidden||activeModal||profileBusy||busy||manualRefreshing||refreshRunning)return;for(const load of view.autoPages||[])load();});
+    if(pageLoadFrame)return;pageLoadFrame=requestAnimationFrame(()=>{pageLoadFrame=0;const view=currentView;if(!view?.valid||!view.node.isConnected||aiPanel||activeImageScreen||!foreground||document.hidden||activeModal||profileBusy||busy||manualRefreshing||refreshRunning)return;for(const load of view.autoPages||[])load();});
 }
 function nearPageEnd(footer){
     if(!footer.isConnected)return false;
@@ -1218,6 +1222,16 @@ function draw(options = {}) {
         }else if(previous.node.textContent!==main.textContent)animateNode(main,[{opacity:.75},{opacity:1}],{duration:180,easing:'ease-out'});
     }
     const alive = () => view.valid && view.session === session;
+    function fail(error){
+        view.stageFailed=true;
+        if(!alive())return;
+        const entity=view.route.name==='task'?'Задача':(['board','reportProject'].includes(view.route.name)?'Проект':null);
+        if(error.status===404&&entity&&currentView===view&&!smooth&&history.length){
+            const message=entity+' #'+view.route.id+(entity==='Задача'?' не найдена.':' не найден.');
+            if(back()){toast(message);return;}
+        }
+        screenError(main,error,draw);
+    }
     const handler = {
         tasks:tasksScreen, projects:projectsScreen, notifications:notificationsScreen, more:moreScreen,
         connections:connectionsScreen, task:taskScreen, board:boardScreen, people:peopleScreen,
@@ -1226,8 +1240,8 @@ function draw(options = {}) {
     }[route.name];
     let completion=Promise.resolve();
     if (handler) {
-        try { completion=Promise.resolve(handler(main, alive, route)).then(()=>Promise.all(view.initialLoads||[])).catch(error => { view.stageFailed=true;if (alive()) screenError(main, error, draw); }).finally(commitView); }
-        catch (error) { view.stageFailed=true;if (alive()) screenError(main, error, draw); commitView(); }
+        try { completion=Promise.resolve(handler(main, alive, route)).then(()=>Promise.all(view.initialLoads||[])).catch(fail).finally(commitView); }
+        catch (error) { fail(error);commitView(); }
     }
     persistPreferences();
     return completion.then(()=>{
@@ -1339,7 +1353,19 @@ async function copyTaskLink(task) {
 function queueTaskLink(url) {
     const link=parseTaskLink(url);
     if(!link){toast('Укажите ссылку Tasky вида https://домен.tasky.online/tasks/…');return false;}
-    queuedTaskLink=link; presentedLink=null; presentTaskLink(); return true;
+    taskLinkSequence++;queuedTaskLink=link; presentedLink=null; presentTaskLink(); return true;
+}
+async function openVerifiedTask(id,stillCurrent,report=toast){
+    const epoch=session;
+    try{
+        if(!can('tasks:read'))throw Error('У этого подключения нет права чтения задач.');
+        const result=await call('getTask',{path:{task_id:id}},true);
+        if(!result.task)throw Error('Tasky не вернул карточку задачи.');
+        if(epoch===session&&stillCurrent())go('task',{id});
+    }catch(error){
+        if(epoch!==session||!stillCurrent())return;
+        report(error.status===404?'Задача #'+id+' не найдена.':'Не удалось открыть задачу #'+id+': '+errText(error));
+    }
 }
 async function receiveTaskLink() {
     if(receivingLink){receiveLinkAgain=true;return;} receivingLink=true;
@@ -1350,9 +1376,10 @@ function presentTaskLink() {
     const link=queuedTaskLink;
     if(!link||!me||profileBusy||busy||timerBusy||activeModal)return;
     if(workspaceDomain(me.account.domain)===link.domain){
-        if(!can('tasks:read')){queuedTaskLink=null;toast('У этого подключения нет права чтения задач.');return;}
-        if(closeModal()===false)return;
-        queuedTaskLink=null;presentedLink=null;go('task',{id:link.id});return;
+        const owner=currentView,conversation=aiView?.record,opening=taskLinkSequence;
+        queuedTaskLink=null;presentedLink=null;
+        void openVerifiedTask(link.id,()=>opening===taskLinkSequence&&owner===currentView&&conversation===aiView?.record&&!activeModal);
+        return;
     }
     if(presentedLink===link)return;
     // Never use a task ID from one domain against another account's API key.
@@ -1496,12 +1523,52 @@ function imageGestures(view,image,slider,readout,options={}){
     image.addEventListener('load',fit);const resize=typeof ResizeObserver==='function'?new ResizeObserver(fit):null;resize?.observe(view);if(!options.inline)window.addEventListener('resize',fit);
     fit();paint();return {reset:()=>setScale(1),dispose:()=>{resize?.disconnect();window.removeEventListener('resize',fit);image.removeEventListener('load',fit);slider?.removeEventListener('input',input);view.removeEventListener('click',guard,true);view.removeEventListener('pointerdown',down);view.removeEventListener('pointermove',move);if(desktop)view.removeEventListener('wheel',wheel);for(const ev of ['pointerup','pointercancel','lostpointercapture'])view.removeEventListener(ev,up);pointers.clear();}};
 }
-function imageViewer(task,file,url,title){
-    const epoch=session,body=div('image-viewer',busyBox()),zoom=h('input',{type:'range',min:100,max:300,value:100,step:1,'aria-label':'Масштаб изображения',disabled:true}),percent=h('span',{class:'zoom-percent',text:'100%'});let gestures=null;
-    const reset=b('Сброс',()=>gestures?.reset(),'quiet',{'aria-label':'Сбросить масштаб',disabled:true}),tools=row(label('Масштаб'),zoom,percent,reset);
-    const sheet=modal(title||'Изображение',stack(body,tools,p(desktop?'Колесо мыши или жест двумя пальцами — масштаб. Перетаскивайте увеличенное изображение.':'Разведите или сведите два пальца. Увеличенное изображение можно перемещать.','muted zoom-hint'),file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary full'):b('Копировать ссылку',()=>native('copy',{text:url}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'secondary full')),()=>gestures?.dispose());
-    if(!sheet)return;sheet.classList.add('image-sheet');
-    function load(){gestures?.dispose();gestures=null;zoom.disabled=true;reset.disabled=true;zoom.value=100;percent.textContent='100%';replace(body,busyBox());resolvedPreview(task,file,url,false).then(src=>{if(epoch!==session||!sheet.isConnected)return;const image=h('img',{src,alt:title||'Изображение',draggable:'false'});replace(body,image);zoom.disabled=false;reset.disabled=false;gestures=imageGestures(body,image,zoom,percent);}).catch(e=>{if(sheet.isConnected)replace(body,info('Не удалось показать изображение: '+errText(e)),b('Повторить',load,'secondary'));});}load();
+function closeImageScreen(){
+    if(!activeImageScreen)return;
+    const viewer=activeImageScreen;
+    activeImageScreen=null;viewer.node.remove();viewer.dispose();
+    document.body.classList.remove('image-screen-open');
+    for(const [node,wasInert] of viewer.behind)node.inert=wasInert;
+    if(viewer.trigger?.isConnected)viewer.trigger.focus({preventScroll:true});
+    schedulePageLoad();
+}
+function imageViewer(task,file,url,title,trigger=document.activeElement){
+    if(profileBusy)return;
+    closeImageScreen();
+    const epoch=session,name=title||file?.name||'Изображение';
+    const body=div('image-viewer',busyBox());
+    const zoom=h('input',{type:'range',min:100,max:300,value:100,step:1,'aria-label':'Масштаб изображения',disabled:true});
+    const percent=h('span',{class:'zoom-percent',text:'100%'});
+    let gestures=null;
+    const reset=b('Сброс',()=>gestures?.reset(),'quiet',{'aria-label':'Сбросить масштаб',disabled:true});
+    const returnButton=b(ico('back'),back,'icon-btn',{'aria-label':'Назад',title:'Назад'});
+    const action=file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary'):
+        b('Копировать ссылку',()=>native('copy',{text:url}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'secondary');
+    const screen=h('section',{class:'image-screen','aria-label':'Просмотр изображения'},
+        h('header',{class:'image-screen-header'},returnButton,h('h1',{text:name,title:name})),body,
+        h('footer',{class:'image-screen-controls'},row(label('Масштаб'),zoom,percent,reset),action));
+    const behind=[app,activeModal?.node,...document.querySelectorAll('.desktop-menubar,.desktop-menu-popup')]
+        .filter(Boolean).map(node=>[node,node.inert]);
+    for(const [node] of behind)node.inert=true;
+    activeImageScreen={node:screen,behind,trigger,dispose:()=>gestures?.dispose()};
+    document.body.classList.add('image-screen-open');document.body.append(screen);
+    returnButton.focus({preventScroll:true});
+    async function load(){
+        gestures?.dispose();gestures=null;
+        zoom.disabled=true;reset.disabled=true;zoom.value=100;percent.textContent='100%';replace(body,busyBox());
+        try{
+            const src=await resolvedPreview(task,file,url,false);
+            if(epoch!==session||activeImageScreen?.node!==screen)return;
+            const image=h('img',{src,alt:name,draggable:'false'});
+            replace(body,image);zoom.disabled=false;reset.disabled=false;
+            gestures=imageGestures(body,image,zoom,percent);
+        }catch(error){
+            if(epoch===session&&activeImageScreen?.node===screen){
+                replace(body,stack(info('Не удалось показать изображение: '+errText(error)),b('Повторить',load,'secondary')));
+            }
+        }
+    }
+    void load();
 }
 const inlineGestures=new Map();let inlineCleanup=null;
 function trackInlineGesture(node,controller){
@@ -1511,7 +1578,7 @@ function trackInlineGesture(node,controller){
 }
 function imageTile(task,file,url,title){
     const name=title||file?.name||'Изображение',preview=h('span',{class:'attachment-preview'},ico('image'),h('span',{text:'Загрузка превью…'}));
-    const tile=b([preview,h('span',{class:'attachment-name',text:name})],()=>imageViewer(task,file,url,title),'attachment-image',{'aria-label':'Просмотр '+name});
+    const tile=b([preview,h('span',{class:'attachment-name',text:name})],event=>imageViewer(task,file,url,title,event.currentTarget),'attachment-image',{'aria-label':'Просмотр '+name});
     const epoch=session,eligible=!!file||!!url&&url.startsWith('https://'),automatic=eligible&&preferences.autoImagePreviews!==false,wrapper=h('span',{class:'inline-image'},tile);
     let loading=false,loaded=false,gestures=null;
     const reset=b('Сбросить масштаб',()=>gestures?.reset(),'quiet inline-zoom-reset',{'aria-label':'Сбросить масштаб превью '+name});reset.hidden=true;
@@ -1559,7 +1626,7 @@ function mdLinkNode(link,links,depth,task){
     if(pending)return atom(h('span',{class:'pending-inline-preview','data-pending-attachment':pending[1]},ico('image'),h('span',{text:title||'Изображение'})));
     const url=markdownUrl(raw),attached=links?attachmentFor(task,url||raw,title,image):null;
     if(links&&task?.aiOutput){
-        const node=aiTaskLinkNode(raw,url,title,task.aiTasks);
+        const node=aiTaskLinkNode(raw,url,title,task.aiTasks,task.openTask);
         if(node)return node;
     }
     if(links&&attached){const forced=explicitDocumentLink(url,task,attached);const inline=!forced&&(image||!canonicalAttachmentLink(url,task,attached)&&(fileIsImage(attached)||imageUrl(url)));return atom(markAttachment(inline?imageTile(task,attached,url,title):fileTile(task,attached),attached,inline?'image':'document',forced));}
@@ -1582,14 +1649,14 @@ function mdInline(value,links=true,depth=0,task=null){
         if(links&&task?.aiOutput&&(match=/^`#?([1-9]\d*)`\s+\[(ссылка недоступна|https:\/\/[^\s\]]+)\](?!\()/i.exec(rest))
             &&task.aiTasks?.has(match[1])&&(match[2].toLowerCase()==='ссылка недоступна'
                 ||parseTaskLink(match[2])?.url===(task.aiTasks.get(match[1]).url||null))){
-            const link=aiTaskLinkNode('tasky-ref:'+match[1],null,'',task.aiTasks);
+            const link=aiTaskLinkNode('tasky-ref:'+match[1],null,'',task.aiTasks,task.openTask);
             node=h('span',{},h('code',{text:'#'+match[1]}),' ',link);end=i+match[0].length;
         }
         else if((match=/^(`+)([\s\S]*?)\1(?!`)/.exec(rest))&&match[2]){let value=match[2];if(value.startsWith(' ')&&value.endsWith(' ')&&value.trim())value=value.slice(1,-1);node=h('code',{text:value});end=i+match[0].length;}
         else if((match=/^\[mention=([1-9]\d*)\|([^\]\r\n]+)\]/i.exec(rest))&&Number.isSafeInteger(Number(match[1]))){node=mdLinkNode({title:match[2],url:'user:'+match[1],image:false,source:match[0]},links,depth,task);end=i+match[0].length;}
         else if((source[i]==='['||rest.startsWith('!['))&&(match=readMdLink(source,i))){match.source=source.slice(i,match.end);node=mdLinkNode(match,links,depth,task);end=match.end;}
         else if(links&&task?.aiOutput&&(match=/^\[(https:\/\/[^\s\]]+)\]/i.exec(rest))&&parseTaskLink(match[1])){
-            node=aiTaskLinkNode(match[1],match[1],match[1],task.aiTasks);end=i+match[0].length;
+            node=aiTaskLinkNode(match[1],match[1],match[1],task.aiTasks,task.openTask);end=i+match[0].length;
         }
         else if((match=/^(?:<(https?:\/\/[^<>\s]+)>|(https?:\/\/[^\s<>]+))/.exec(rest))){
             let url=match[1]||match[2];if(!match[1]){url=url.replace(/[.,!?;:]+$/,'');while(url.endsWith(')')&&(url.match(/\)/g)||[]).length>(url.match(/\(/g)||[]).length)url=url.slice(0,-1);}
@@ -1787,7 +1854,33 @@ function markdownEditor(el,contextTask=null){
     new MutationObserver(el.__syncMarkdownLock).observe(el,{attributes:true,attributeFilter:['readonly']});
     el.__showMarkdownPreview=()=>{el.__renderPendingPreview?.(visual);};el.__refreshMarkdownPreview=el.__showMarkdownPreview;
     el.addEventListener('input',()=>{if(!writing){delete el.dataset.richTooLong;render();}});
-    visual.addEventListener('input',()=>{sync();remember();});for(const name of ['keyup','pointerup','focusout'])visual.addEventListener(name,remember);
+    let linking=false;
+    function linkAfterSpace(event){
+        if(linking||event.inputType!=='insertText'||![' ','\u00a0'].includes(event.data)||event.isComposing)return;
+        const caret=currentRange(),node=caret?.startContainer;
+        if(!caret?.collapsed||node?.nodeType!==Node.TEXT_NODE||node.parentElement.closest('a,code,pre,[data-md-atom]'))return;
+        const match=/(?:^|\s)(https?:\/\/[^\s<>`]+)[ \u00a0]$/i.exec(node.data.slice(0,caret.startOffset));
+        if(!match)return;
+        const raw=match[1].replace(/[.,!?;:]+$/,'');
+        const url=safeWebLink(raw);
+        if(!url)return;
+        const range=document.createRange(),start=caret.startOffset-1-match[1].length;
+        range.setStart(node,start);range.setEnd(node,start+raw.length);
+        const selection=window.getSelection(),block=node.parentElement;
+        const anchors=new Set(block.querySelectorAll('a'));
+        const end=caret.cloneRange();
+        selection.removeAllRanges();selection.addRange(range);
+        linking=true;
+        // A separate native editing command leaves the typed space in the undo history.
+        try{document.execCommand('createLink',false,url);}
+        finally{linking=false;}
+        const anchor=[...block.querySelectorAll('a')].find(item=>!anchors.has(item)&&item.textContent===raw);
+        const tail=anchor?.nextSibling;
+        if(tail?.nodeType===Node.TEXT_NODE)end.setStart(tail,Math.min(tail.length,match[1].length-raw.length+1));
+        end.collapse(true);selection.removeAllRanges();selection.addRange(end);
+    }
+    visual.addEventListener('input',event=>{if(linking)return;linkAfterSpace(event);sync();remember();});
+    for(const name of ['keyup','pointerup','focusout'])visual.addEventListener(name,remember);
     visual.addEventListener('keydown',e=>{const range=currentRange(),node=range?.startContainer,code=(node?.nodeType===1?node:node?.parentElement)?.closest('pre');if(code&&(e.key==='Tab'||e.key==='Enter'&&!e.ctrlKey&&!e.metaKey)){e.preventDefault();document.execCommand('insertText',false,e.key==='Tab'?'\t':'\n');sync();remember();}});
     visual.addEventListener('paste',e=>{
         if(transferredFiles(e.clipboardData).length||!e.clipboardData||el.readOnly||busy)return;
@@ -2040,7 +2133,7 @@ function control(f) {
         return value;
     }};
 }
-function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));const err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');modal(title,content,opts.cleanup,[b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit].filter(Boolean));return {controls,content,submit};}
+function form(title,fields,onSubmit,opts={}){const controls=fields.map(f=>[f,control(f)]),resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));const err=div('error hidden'),content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);const submit=b(opts.submit||'Сохранить',async()=>{if(busy)return;busy=true;submit.disabled=true;err.classList.add('hidden');const locked=[...content.querySelectorAll('textarea')].filter(el=>el.__renderPendingPreview).map(el=>[el,el.readOnly]);for(const [el] of locked)el.readOnly=true;try{let values={};for(const [f,c] of controls){const v=c.read();if(v!==undefined)values[f.key]=v;}const previous=activeModal;const result=await onSubmit(values);if(!opts.inline&&result!==false&&activeModal===previous)closeModal();}catch(e){err.textContent=errText(e);err.classList.remove('hidden');err.scrollIntoView({block:'nearest'});}finally{for(const [el,previous] of locked)el.readOnly=previous;busy=false;submit.disabled=false;presentTaskLink();}},'primary full');const cancel=b(opts.inline?'Свернуть':'Отмена',()=>{if(!busy){if(opts.inline)opts.inline.collapse();else closeModal();}},'quiet');if(opts.inline)opts.inline.mount(content,row(cancel,submit),opts.cleanup);else modal(title,content,opts.cleanup,[cancel,submit]);return {controls,content,submit};}
 function picker({multiple=false,photo=false,accumulate=false}={}){
     let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
@@ -2231,7 +2324,8 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     let pending=null,autoFailed=false,initializing=true;
     const auto=owned&&!window.__fixtureManualPagination;
     const list=div('list animated-list'+(opts.listClass?' '+opts.listClass:'')),footer=div('page-footer'),summary=div('list-summary');
-    list.dataset.listScope=id+':'+key;add(host,summary,list,footer);
+    list.dataset.listScope=id+':'+key;
+    add(host,summary,opts.oldestFirst?footer:list,opts.oldestFirst?list:footer);
     function pageEntry(result,query){
         const items=Array.isArray(result[key])?result[key]:[];
         return {result,items,next:A.nextPage(id,result,query,items.length)};
@@ -2276,12 +2370,19 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
             if(stream.config.heading&&section.length)entries.push({key:'heading:'+stream.config.name,fingerprint:stream.config.heading,node:()=>h('h3',{class:'recent-done-heading',text:stream.config.heading})});
             entries.push(...section);
         }
+        if(opts.oldestFirst)entries.reverse().sort((a,b)=>activityDate(a.item).localeCompare(activityDate(b.item)));
         if(!entries.length)entries.push({key:'empty',fingerprint:'empty:'+String(streams.some(st=>st.query)),node:()=>empty(opts.accept&&streams.some(st=>st.query)?(auto?'Ищем совпадения на следующих страницах…':'На загруженных страницах совпадений нет. Нажмите «Показать ещё».'):opts.empty||'Ничего не найдено')});
+        const scroll=opts.oldestFirst&&currentView===owner?pageScroller():null;
+        const height=list.scrollHeight,atBottom=scroll&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<=4;
         reconcileList(list,entries,renderItem,owned&&currentView===owner&&list.isConnected);
+        if(scroll&&!initializing){
+            if(atBottom)scroll.scrollTop=scroll.scrollHeight;
+            else if(confirmServer===false)scroll.scrollTop+=list.scrollHeight-height;
+        }
         const count=entries.filter(e=>e.item).length;
         summary.textContent=allTotals&&!opts.accept?'Найдено: '+total+' · показано: '+count:count?'Загружено: '+count:'';
         const hasMore=streams.some(stream=>stream.query);
-        if(hasMore){if(auto)replace(footer,div('page-sentinel',p('Следующие элементы загрузятся автоматически','muted')));else if(!footer.querySelector('[data-list-more]'))replace(footer,b('Показать ещё',next,'secondary full',{'data-list-more':'true'}));}
+        if(hasMore){if(auto&&!opts.oldestFirst)replace(footer,div('page-sentinel',p('Следующие элементы загрузятся автоматически','muted')));else if(!footer.querySelector('[data-list-more]'))replace(footer,b(opts.oldestFirst?'Загрузить ранние комментарии':'Показать ещё',next,'secondary full',{'data-list-more':'true'}));}
         else if(footer.childElementCount||opts.end)replace(footer,opts.end?p(opts.end,'muted'):null);
         pruneSnapshots();
     }
@@ -2303,7 +2404,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                 if(page.next&&(JSON.stringify(page.next)===JSON.stringify(query)||previous.includes(JSON.stringify(page.next))))page.next=null;
                 loaded.push({...stream,pages:[...stream.pages,page],depth:Math.max(stream.depth,stream.pages.length+1),query:page.next,total:stream.total??(typeof result.total==='number'?result.total:null)});
             }
-            if(!alive())return;streams=loaded;if(owned)owner.listDepth=Math.max(...streams.map(st=>st.depth));show();
+            if(!alive())return;streams=loaded;if(owned)owner.listDepth=Math.max(...streams.map(st=>st.depth));show(!opts.oldestFirst);
         }catch(error){autoFailed=true;if(owned&&!owner.node.isConnected)owner.stageFailed=true;if(alive())replace(footer,div('error',errText(error)),b('Повторить',next,'secondary full'));}
     });}
     async function refresh(force=false){
@@ -2331,8 +2432,12 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     }
     if(owned){owner.refreshers.push(refresh);if(!owner.initialLoads)owner.initialLoads=[];if(opts.extra?.name==='recent')owner.renderRecentState=()=>show(false);}
     const depth=owned?Math.max(1,owner.listDepth||1):1;
-    if(auto){owner.autoPages??=[];owner.autoPages.push(()=>{if(!initializing&&!pending&&!autoFailed&&alive()&&currentView===owner&&streams.some(st=>st.query)&&nearPageEnd(footer))void next();});}
-    const initial=(async()=>{try{for(let i=0;i<depth&&streams.some(st=>st.query);i++){await next();if(!alive()||!streams.some(st=>st.pages.length>i))break;}}finally{initializing=false;schedulePageLoad();}})();
+    if(auto){owner.autoPages??=[];owner.autoPages.push(()=>{if(!initializing&&!pending&&!autoFailed&&alive()&&currentView===owner&&streams.some(st=>st.query)&&(opts.oldestFirst?pageScroller()?.scrollTop<120:nearPageEnd(footer)))void next();});}
+    const initial=(async()=>{try{for(let i=0;i<depth&&streams.some(st=>st.query);i++){await next();if(!alive()||!streams.some(st=>st.pages.length>i))break;}}finally{
+        initializing=false;
+        if(opts.oldestFirst&&alive()&&currentView===owner){const scroll=pageScroller();if(scroll)scroll.scrollTop=scroll.scrollHeight;}
+        schedulePageLoad();
+    }})();
     if(owned)owner.initialLoads.push(initial);
     return next;
 }
@@ -2826,7 +2931,7 @@ function resumeTimerSync() {
     tickTimerCounters();
     loadTimer();
 }
-function canRefresh(manual=false){return !aiPanel && foreground&&document.visibilityState!=='hidden'&&!!me&&!profileBusy&&!activeModal&&!busy&&!timerBusy&&!document.activeElement?.closest(manual?'textarea,[contenteditable=true],[contenteditable=plaintext-only]':'input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')&&!currentView?.node.querySelector('[data-description-dirty=true],.task-inline-fields');}
+function canRefresh(manual=false){return !aiPanel&&!activeImageScreen&&foreground&&document.visibilityState!=='hidden'&&!!me&&!profileBusy&&!activeModal&&!busy&&!timerBusy&&!document.activeElement?.closest(manual?'textarea,[contenteditable=true],[contenteditable=plaintext-only]':'input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')&&!currentView?.node.querySelector('[data-description-dirty=true],.task-inline-fields,.comment-composer.expanded');}
 async function refreshCurrent(){
     if(!foreground||document.visibilityState==='hidden'||!me||profileBusy||refreshRunning||Date.now()<refreshBackoffUntil)return;
     refreshRunning=true;const epoch=session,view=currentView;
@@ -3674,7 +3779,7 @@ async function taskScreen(host, alive, currentRoute) {
     // Show the complete server registry, including images already present in text.
     // A visible second representation is intentional; the file itself is not uploaded twice.
     const registryRow=file=>div('linked-row',div('grow',fileTile(task,file)),
-        fileIsImage(file)?b(ico('image'),()=>imageViewer(task,file,null,file.name),'icon-btn',{'aria-label':'Открыть изображение '+file.name,title:'Открыть изображение'}):null,
+        fileIsImage(file)?b(ico('image'),event=>imageViewer(task,file,null,file.name,event.currentTarget),'icon-btn',{'aria-label':'Открыть изображение '+file.name,title:'Открыть изображение'}):null,
         can('tasks:delete')?b('×',()=>confirmAction('Удалить файл?','Файл «'+(file.name||file.id)+'» будет удалён безвозвратно.',()=>mutate('deleteTaskFile',{path:{task_id:task.id,file_id:file.id}})),'danger-text',{'aria-label':'Удалить файл '+file.name}):null);
     add(side,div('card attachment-registry',section('Вложения',writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),
         files.map(registryRow),
@@ -3809,7 +3914,7 @@ async function moveStageForm(t,link,provided,onMove=null){
 }
 function uploadFile(task_id){const pick=picker();form('Прикрепить файл',[],async()=>{if(pick.get().length!==1)throw Error('Выберите один файл');await mutate('uploadTaskFile',{path:{task_id},files:pick.get()});},{extra:pick.node,cleanup:pick.cleanup,submit:'Загрузить',intro:'Изображения до 15 МБ, другие файлы до 100 МБ. При обрыве связи сначала проверьте список файлов.'});}
 async function downloadFile(task_id,file){if(busy)return;busy=true;toast('Загружаем файл…');try{const r=await call('downloadTaskFile',{path:{task_id,file_id:file.id},filename:file.name});toast(r.saved?'Файл сохранён':'Сохранение отменено');}catch(e){toast(errText(e));}finally{busy=false;}}
-function manageDraftLimit(taskId, reply) {
+function manageDraftLimit(taskId, reply, composer) {
     const entries = Object.entries(preferences.drafts).sort((a, b) => b[1].updatedAt - a[1].updatedAt);
     modal('Сохранено 20 черновиков', stack(
         info('Новый черновик не заменит существующий. Очистите ненужный черновик, затем продолжите.'),
@@ -3821,19 +3926,20 @@ function manageDraftLimit(taskId, reply) {
                     delete preferences.drafts[id];
                     persistPreferences(true);
                     if (!(await P.flush())) throw Error('Не удалось сохранить удаление черновика. Повторите попытку.');
-                    commentForm(taskId, reply);
+                    commentForm(taskId, reply, composer);
                 }), 'danger-text')))));
 }
-function commentForm(taskId, reply) {
+function commentForm(taskId, reply, composer) {
+    if(!composer.node.isConnected)return;
     const key = String(taskId), existing = preferences.drafts[key];
     const requestedReply = reply?.id ? String(reply.id).toLowerCase() : null;
-    if (!existing && Object.keys(preferences.drafts).length >= 20) { manageDraftLimit(taskId, reply); return; }
+    if (!existing && Object.keys(preferences.drafts).length >= 20) { manageDraftLimit(taskId, reply, composer); return; }
     if (reply && existing?.text && (existing.replyId || null) !== requestedReply) {
         confirmAction('Заменить черновик ответа?', 'Для этой задачи уже сохранён другой черновик. Его текст будет удалён.', async () => {
             delete preferences.drafts[key];
             persistPreferences(true);
             if (!(await P.flush())) throw Error('Не удалось очистить предыдущий черновик.');
-            commentForm(taskId, reply);
+            commentForm(taskId, reply, composer);
         });
         return;
     }
@@ -3905,6 +4011,7 @@ function commentForm(taskId, reply) {
         draw();
         toast(saved ? (protectedFallback?'Комментарий отправлен. У некоторых изображений защищённые ссылки; файлы доступны во вложениях.':'Комментарий отправлен') : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
     }, {
+        inline:composer,
         extra:stack(pick.node, draftState, clearDraft),
         cleanup:() => {
             if (!sent) saveDraft();
@@ -3924,10 +4031,69 @@ function commentForm(taskId, reply) {
     draftState.textContent = textarea.value ? 'Восстановлен сохранённый черновик' :
         'Текст сохраняется на устройстве. После перезапуска файлы нужно прикрепить заново.';
     activeDraftSaver = saveDraft;
-    if (activeModal) activeModal.beforeClose = () => sent || epoch !== session || saveDraft();
+    composer.beforeCollapse=()=>sent||epoch!==session||saveDraft();
+    composer.focus=()=>textarea.__focusMarkdown?.();
+    composer.focus();
 }
 
-function commentsPanel(host,alive,t){if(can('comments:write'))add(host,b('+ Комментарий',()=>commentForm(t.id),'primary full'));if(!can('comments:read')){add(host,info('Ключ позволяет писать, но не читать комментарии.'));return;}listPage(host,alive,'listComments',{path:{task_id:t.id},query:{limit:30}},'comments',c=>card(row(userAvatar(c.owner_id),div('grow',h('strong',{},userLabel(c.owner_id)),p(dateText(c.created_at),'muted'))),c.reply_id?p('Ответ на комментарий','muted'):null,markdown(c.text,true,t),Object.keys(c.reactions||{}).length?div('tags',Object.entries(c.reactions).filter(([,v])=>v?.length).map(([k,v])=>div('reaction-users',chip(k+' '+v.length),v.map(id=>userAvatar(id,{size:'small'}))))):null,row(can('comments:write')?b('Ответить',()=>commentForm(t.id,c),'quiet'):null,String(c.owner_id)===String(me?.user?.id)?b('Копировать текст',()=>native('copy',{text:markdown(c.text||'',false).textContent||''}).then(()=>toast('Текст скопирован')).catch(e=>toast(errText(e))),'quiet'):null,can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',()=>mutate('deleteComment',{path:{task_id:t.id,comment_id:c.id}})),'danger-text'):null)),{empty:'Комментариев пока нет'});}
+function commentsPanel(host,alive,task){
+    const writable=can('comments:write'),owner=currentView;
+    const node=div('comment-composer');
+    const composer={node,mount(content,actions,cleanup){
+        composer.cleanup=cleanup;
+        content.classList.add('comment-composer-fields');
+        actions.classList.add('comment-composer-actions');
+        replace(node,content,actions);
+        node.classList.add('expanded');
+        node.scrollIntoView({block:'nearest'});
+    },collapse(){
+        if(composer.beforeCollapse?.()===false)return false;
+        dispose();
+        showInput();
+        return true;
+    }};
+    function dispose(){
+        composer.cleanup?.();
+        composer.cleanup=null;
+        composer.beforeCollapse=null;
+        composer.focus=null;
+    }
+    function open(reply){
+        if(!alive()||busy)return;
+        if(!reply&&composer.focus){composer.focus();return;}
+        if(composer.cleanup&&!composer.collapse())return;
+        commentForm(task.id,reply,composer);
+    }
+    function showInput(){
+        const draft=preferences.drafts[String(task.id)];
+        const input=h('input',{type:'text','aria-label':'Написать комментарий',
+            placeholder:draft?.text?'Продолжить черновик':'Написать комментарий…',readonly:true,
+            onclick:()=>open(),onkeydown:event=>{
+                if(event.key==='Enter'||event.key===' '){event.preventDefault();open();}
+            }});
+        node.classList.remove('expanded');
+        replace(node,input);
+    }
+    if(can('comments:read')){
+        listPage(host,alive,'listComments',{path:{task_id:task.id},query:{limit:30}},'comments',comment=>card(
+            row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),p(dateText(comment.created_at),'muted'))),
+            comment.reply_id?p('Ответ на комментарий','muted'):null,
+            markdown(comment.text,true,task),
+            Object.keys(comment.reactions||{}).length?div('tags',Object.entries(comment.reactions).filter(([,v])=>v?.length)
+                .map(([key,users])=>div('reaction-users',chip(key+' '+users.length),users.map(id=>userAvatar(id,{size:'small'}))))):null,
+            row(writable?b('Ответить',()=>open(comment),'quiet'):null,
+                String(comment.owner_id)===String(me?.user?.id)?b('Копировать текст',()=>native('copy',{text:markdown(comment.text||'',false).textContent||''}).then(()=>toast('Текст скопирован')).catch(error=>toast(errText(error))),'quiet'):null,
+                can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',
+                    ()=>mutate('deleteComment',{path:{task_id:task.id,comment_id:comment.id}})),'danger-text'):null)
+        ),{empty:'Комментариев пока нет',listClass:'comment-list',oldestFirst:true});
+    }else add(host,info('Ключ позволяет писать, но не читать комментарии.'));
+    if(writable){
+        add(host,node);showInput();
+        owner.dispose=dispose;
+        owner.beforeLeave=()=>!!composer.cleanup&&(busy||composer.beforeCollapse?.()===false);
+    }
+}
+
 const eventNames=Object.freeze({
     status_changed_closed:'Задача завершена',status_changed:'Статус изменён',state_changed:'Статус изменён',status_changed_open:'Задача открыта заново',
     text_changed:'Описание изменено',body_changed:'Описание изменено',resp_changed:'Ответственный изменён',title_changed:'Название изменено',
@@ -4689,6 +4855,10 @@ function aiRelatedTasks(records){
     }
     const result=[...matches.values()];aiRelatedCache.set(records,result);return result;
 }
+function aiRelatedCandidates(record,records){
+    const excluded=new Set(record.excludedRelated);
+    return aiRelatedTasks(records).filter(item=>!excluded.has(item.id));
+}
 function aiSelectionPeriod(page,records){
     const notifications=page==='notifications';
     const label=notifications?'Период уведомлений по их датам':'Период по датам постановки задач';
@@ -5191,7 +5361,7 @@ function aiCopy(text){
     const request=value.length>90000&&navigator.clipboard?navigator.clipboard.writeText(value):native('copy',{text:value});
     request.then(()=>toast('Скопировано'),e=>toast(errText(e)));
 }
-function aiTaskLinkNode(raw,url,label,tasks){
+function aiTaskLinkNode(raw,url,label,tasks,openTask){
     const internal=/^tasky-ref:([1-9]\d*)$/.exec(raw);
     const link=parseTaskLink(url);
     const domain=workspaceDomain(me?.account?.domain);
@@ -5199,7 +5369,13 @@ function aiTaskLinkNode(raw,url,label,tasks){
     if(!task&&!link)return null;
     const href=task?.url||link?.url;
     const title=task?.title||label||('#'+task?.id);
-    const open=()=>href?openMarkdownLink(href):can('tasks:read')?go('task',{id:Number(task.id)}):toast('У этого подключения нет права чтения задач.');
+    const id=task?.id??(link&&link.domain===domain?link.id:null);
+    const open=()=>{
+        if(openTask&&id)return openTask(Number(id));
+        if(href)return openMarkdownLink(href);
+        if(can('tasks:read'))go('task',{id:Number(task.id)});
+        else toast('У этого подключения нет права чтения задач.');
+    };
     if(!href)return b(title,open,'md-link quiet');
     let pressTimer,start,suppressClick=false;
     function showMenu(){
@@ -5336,7 +5512,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     if(aiRunning.has(r.key))return;
     if(!consented&&provider&&model&&(aiCloud[provider.kind]||!aiLocal(provider.url))&&!await aiConsent(provider.url))return;
     if((!background&&aiView?.record!==r)||aiRunning.has(r.key))return;
-    const epoch=session,abort=new AbortController(),run={record:r,abort,status:'Подготовка выборки…',current:null,start:Date.now(),answerReady:background};
+    const epoch=session,abort=new AbortController(),run={record:r,abort,status:'Подготовка выборки…',current:null,start:Date.now(),answerReady:background,isEnrichment:enrich||manualCompact};
     const initial=!r.messages.length;
     r.autoEnrich??=preferences.ai.autoEnrich;
     if(!manualCompact&&!enrich&&r.pendingPart==null){
@@ -5458,8 +5634,9 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         }
         if(enrich){
             user=r.messages[0];prompt=user.content;
+            if(background)note('Автонасыщение: загружаю упомянутые задачи для уточнения ответа.');
             const existing=user.records;
-            const records=await addRelated(existing,aiRelatedTasks(existing),false);
+            const records=await addRelated(existing,aiRelatedCandidates(r,existing),false);
             if(records===existing){
                 note('Упомянутые задачи пока недоступны. Предыдущий ответ сохранён.');
                 await save();return;
@@ -5478,7 +5655,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             let records=selection;
             if(r.autoEnrich)try{
                 run.enrichmentAttempted=true;
-                records=await addRelated(selection,aiRelatedTasks(selection),true);
+                records=await addRelated(selection,aiRelatedCandidates(r,selection),true);
             }
             catch(error){
                 checkRunning();
@@ -5627,7 +5804,10 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             else if(!continued)memory.push(entry);
             memory.push({role:'assistant',content:output.content});
             if(mode!=='summaries'||final)post({...output,final:final&&!output.cutShort,label:output.cutShort?'Неполный ответ · '+model:final?'Итог · '+model:intermediate?'Промежуточный ответ':model,tokens:output.output??aiEstimate(output.content+output.thinking),estimated:output.output==null});
-            if(!intermediate&&!output.cutShort&&output.content)run.answerReady=true;
+            if(!intermediate&&output.content){
+                run.receivedAnswer=true;
+                if(!output.cutShort)run.answerReady=true;
+            }
             if(reading){
                 r.pendingPart=index+1<steps()?index+1:null;
                 if(r.pendingPart==null)delete r.enriching;
@@ -5661,9 +5841,9 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     }
     finally{
         clearInterval(timer);
-        const enrichAfter=live()&&run.enrichAfter&&r.autoEnrich&&!run.enrichmentAttempted&&!enrich&&!manualCompact
-            &&!abort.signal.aborted&&!run.failed&&run.answerReady&&r.pendingPart==null
-            &&aiRelatedTasks(r.messages[0]?.records).length>0;
+        const enrichAfter=live()&&r.autoEnrich&&!run.enrichmentAttempted&&!run.isEnrichment
+            &&!abort.signal.aborted&&run.receivedAnswer&&r.pendingPart==null
+            &&aiRelatedCandidates(r,r.messages[0]?.records).length>0;
         if(!enrichAfter&&live()&&(run.answerReady||run.failed)){
             r.readyAt=Date.now();
             r.readyStatus=run.failed?'error':'ready';
@@ -5708,18 +5888,41 @@ function aiRender(){
     }),'quiet'));
     const records=r.messages[0]?.records,tasks=aiTaskIndex(records);
     const latestFinal=r.messages.findLast(message=>message.final);
-    const related=latestFinal?aiRelatedTasks(records):[];
+    const related=latestFinal?aiRelatedCandidates(r,records):[];
     function renderMessage(message){
         if(message.role==='analysis-thinking')return null;
         const node=aiMessage(message,tasks);
         if(message!==latestFinal||!related.length)return node;
         const unavailable=new Set(r.relatedUnavailable);
-        const details=h('details',{},h('summary',{},'Упомянутые задачи · '+related.length));
+        const details=h('details',{'data-ai-related':'true'},h('summary',{},'Упомянутые задачи · '+related.length));
         details.ontoggle=()=>{
             if(!details.open||details.children.length>1)return;
-            details.append(stack(related.map(item=>div('ai-related-item',
-                row(h('code',{text:'#'+item.id}),unavailable.has(item.id)?p('Недоступна при последней попытке','muted'):null),
-                item.quotes.map(quote=>p('В #'+quote.sourceId+': «'+quote.quote+'»','muted'))))));
+            const status=h('p',{class:'error',role:'status',hidden:true});
+            let opening=0;
+            function openRelated(id){
+                const request=++opening;
+                status.hidden=true;
+                void openVerifiedTask(id,()=>details.isConnected&&request===opening&&aiView?.record===r,message=>{
+                    status.textContent=message;
+                    status.hidden=false;
+                });
+            }
+            const quoteContext={aiOutput:true,aiTasks:tasks,openTask:openRelated};
+            details.append(status,stack(related.map(item=>{
+                const id=Number(item.id),caption='#'+item.id;
+                const url=workspaceDomain(me?.account?.domain)?currentTaskUrl(id):null;
+                const link=url?aiTaskLinkNode(url,url,caption,null,openRelated):b(caption,()=>openRelated(id),'quiet md-link');
+                link.replaceChildren(h('code',{text:caption}));
+                const remove=(r.autoEnrich??config.autoEnrich)?null:b('×',async()=>{
+                    if(aiRunning.has(r.key)||aiView?.record!==r)return;
+                    r.excludedRelated=[...new Set([...(r.excludedRelated||[]),item.id])];
+                    aiRender();
+                    try{await aiDisk('put',r.key,r);}catch(error){toast(errText(error));}
+                },'quiet icon-btn ai-related-remove',{'aria-label':'Исключить задачу '+caption,title:'Исключить задачу '+caption,disabled:locked});
+                return div('ai-related-item',row(link,unavailable.has(item.id)?p('Недоступна при последней попытке','muted'):null,remove),
+                    item.quotes.map(quote=>h('p',{class:'muted markdown'},'В #'+quote.sourceId+': «',
+                        mdInline(quote.quote,true,0,quoteContext),'»')));
+            })));
         };
         node.append(details,b('Добавить в контекст найденные задачи',()=>aiAnalyze(
             r,provider,model,r.thought,r.context||provider?.context||P.defaultAIContext,'',0,{enrich:true}),
@@ -5745,6 +5948,7 @@ function aiRender(){
         }
         if(run.abort.signal.aborted){status.textContent='Останавливаю генерацию…';return;}
         const lines=[run.status];
+        if(r.autoEnrich&&!run.isEnrichment&&!run.enrichmentAttempted)lines.push('Автонасыщение: проверю упомянутые задачи после ответа');
         if(run.requestStarted){
             const current=run.current;
             const elapsed=Math.floor((Date.now()-run.requestStarted)/1000);
@@ -5805,7 +6009,8 @@ function aiRender(){
         if(!next)return;
         const sections=next.querySelectorAll(':scope > details');
         old.querySelectorAll(':scope > details').forEach((section,i)=>{
-            if(section.open&&sections[i]?.firstElementChild.textContent===section.firstElementChild.textContent){
+            if(section.open&&(sections[i]?.firstElementChild.textContent===section.firstElementChild.textContent
+                ||section.dataset.aiRelated&&sections[i]?.dataset.aiRelated)){
                 sections[i].open=true;sections[i].ontoggle?.();
             }
         });
@@ -5816,9 +6021,15 @@ function aiRender(){
     const autoEnrich=h('input',{type:'checkbox',checked:r.autoEnrich??config.autoEnrich,onchange:event=>{
         r.autoEnrich=event.currentTarget.checked;
         config.autoEnrich=r.autoEnrich;
-        if(run)run.enrichAfter=r.autoEnrich;
         persistPreferences(true);
-        if(!run&&r.messages.length)void aiDisk('put',r.key,r).catch(error=>toast(errText(error)));
+        if(run)view.progress?.();
+        else{
+            if(r.messages.length)void aiDisk('put',r.key,r).catch(error=>toast(errText(error)));
+            aiRender();
+            if(r.autoEnrich&&latestFinal&&related.length&&r.pendingPart==null&&provider&&model){
+                void aiAnalyze(r,provider,model,r.thought,r.context||provider.context||P.defaultAIContext,'',0,{enrich:true});
+            }
+        }
     }});
     replace(panel,p(scopeLabel,'ai-scope muted'),controls,h('label',{class:'choice ai-enrich'},autoEnrich,'Автонасыщение контекста дополнительными задачами'),
         scroll,status,div('ai-composer',composer,send));

@@ -435,6 +435,16 @@ with sync_playwright() as pw:
     expect(inline_comment.locator('img')).to_be_visible()
     snapshot('comments-inline-image')
     inline_comment.click()
+    image_screen = page.locator('.image-screen')
+    expect(image_screen).to_be_visible()
+    expect(page.locator('.overlay')).to_have_count(0)
+    assert image_screen.evaluate("""el => {
+        const r=el.getBoundingClientRect();
+        return r.top===0 && r.left===0 && r.width===innerWidth && r.height===innerHeight &&
+            document.elementFromPoint(innerWidth/2,4).closest('.image-screen')===el &&
+            document.elementFromPoint(innerWidth/2,innerHeight-4).closest('.image-screen')===el &&
+            document.querySelector('#app').inert;
+    }""")
     viewer = page.locator('.image-viewer')
     expect(viewer.locator('img')).to_be_visible()
     page.wait_for_function("document.querySelector('.image-viewer img')?.naturalWidth > 0")
@@ -465,17 +475,36 @@ with sync_playwright() as pw:
     button('Сбросить масштаб').click()
     expect(zoom).to_have_value('100')
     snapshot('image-viewer')
-    button('Закрыть').click()
+    image_screen.get_by_role('button',name='Назад',exact=True).click()
+    expect(image_screen).to_have_count(0)
+    expect(inline_comment).to_be_focused()
     remote = button('Просмотр Изображение по ссылке')
     remote.scroll_into_view_if_needed()
     expect(remote.locator('img')).to_be_visible()
     assert page.evaluate("window.__nativeRequests.some(r=>r.command==='previewImage'&&r.thumbnail&&r.allowExternal&&r.url==='https://example.test/picture.png')")
     remote.click()
     expect(page.locator('.image-viewer img')).to_be_visible()
-    button('Закрыть').click()
+    page.keyboard.press('Escape')
+    expect(image_screen).to_have_count(0)
+    remote.click()
+    expect(image_screen).to_be_visible()
+    assert page.evaluate('window.taskyBack()') is True
+    expect(image_screen).to_have_count(0)
     snapshot('comments')
-    button('+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
+    sample_url = 'https://123.12312.любойтекстпохожийнассылку'
+    editor.fill(sample_url)
+    editor.press('End')
+    editor.press('Space')
+    expect(editor.get_by_role('link', name=sample_url, exact=True)).to_be_visible()
+    editor.press('Control+z')
+    expect(editor.get_by_role('link')).to_have_count(0)
+    assert editor.evaluate("el=>el.textContent.replace(/\u00a0/g,' ')") == sample_url + ' '
+    editor.press('End')
+    editor.press('Backspace')
+    editor.press('Space')
+    expect(editor.get_by_role('link', name=sample_url, exact=True)).to_be_visible()
     editor.fill('Проверено')
     editor.select_text()
     button('Жирный').click()
@@ -486,9 +515,10 @@ with sync_playwright() as pw:
     button('Выбрать файлы').click()
     page.get_by_text('тест.pdf', exact=True).wait_for()
     page.get_by_text('данные.txt', exact=True).wait_for()
-    assert page.locator('.sheet-actions').get_by_role('button',name='Отправить',exact=True).evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
+    assert page.locator('.comment-composer-actions').get_by_role('button',name='Отправить',exact=True).evaluate('el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1}')
     button('Отправить').click()
     expect(page.locator('.content .markdown strong').filter(has_text='Проверено')).to_be_visible()
+    expect(page.locator('.comment-list > [data-list-key]').last).to_contain_text('Проверено')
     request = last_req('addComment')
     assert request['body']['type'] == 'multipart/form-data'
     assert [field['name'] for field in request['body']['fields']].count('files[]') == 2
@@ -511,7 +541,7 @@ with sync_playwright() as pw:
     # Paste a screenshot and drop a document into the comment editor; text paste
     # stays text, queued files are not sent until submission, removal works.
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
-    button('+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('Текст перед первой картинкойТекст между картинками')
     editor.evaluate("el=>{el.focus();const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);const n=w.nextNode(),r=document.createRange();r.setStart(n,'Текст перед первой картинкой'.length);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r)}")
@@ -540,7 +570,7 @@ with sync_playwright() as pw:
     expect(editor).to_be_visible()
     expect(editor.locator('..').locator('textarea.markdown-storage')).not_to_be_visible()
     editor.press('Control+Enter')
-    page.locator('.overlay').wait_for(state='detached')
+    page.locator('.comment-composer.expanded').wait_for(state='detached')
     comment_request=last_req('addComment')
     assert comment_request['body']['type']=='multipart/form-data'
     fields=comment_request['body']['fields']
@@ -556,7 +586,7 @@ with sync_playwright() as pw:
     expect(button('Скачать capture.png')).to_have_count(0)
 
     # Even when the separate upload endpoint omits the CDN URL, native PNG upload works.
-    button('+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('НачалоКонец')
     editor.evaluate("el=>{el.focus();const n=document.createTreeWalker(el,NodeFilter.SHOW_TEXT).nextNode(),r=document.createRange();r.setStart(n,6);r.collapse(true);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'protected.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
@@ -564,36 +594,36 @@ with sync_playwright() as pw:
     page.evaluate('window.__taskyFixture.omitImageUrl(true)')
     prior_uploads=page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")
     button('Отправить').click()
-    page.locator('.overlay').wait_for(state='detached')
+    page.locator('.comment-composer.expanded').wait_for(state='detached')
     assert last_req('addComment')['body']['type']=='multipart/form-data'
     assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads
     expect(button('Просмотр protected.png')).to_have_count(1)
     # Non-native image formats still use the separate endpoint. A protected link is
     # allowed without blocking submission; the registered file remains accessible.
-    button('+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     editor=page.get_by_label('Комментарий',exact=True)
     editor.fill('Другой формат')
     editor.evaluate("el=>{el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'fallback.webp',{type:'image/webp'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     button('Отправить').click()
-    page.locator('.overlay').wait_for(state='detached')
+    page.locator('.comment-composer.expanded').wait_for(state='detached')
     fallback=json.loads(last_req('addComment')['body']['text'])['text']
     assert '![fallback.webp](https://api.tasky.online/v2/tasks/' in fallback and 'mw-pending:' not in fallback
     expect(button('Просмотр fallback.webp')).to_have_count(1)
     page.evaluate('window.__taskyFixture.omitImageUrl(false)')
     # Native tail upload uses the server's Markdown instead of constructing a protected link.
-    button('+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('Картинка в конце')
     editor.evaluate("el=>{el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'tail.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     editor.press('Control+Enter')
-    page.locator('.overlay').wait_for(state='detached')
+    page.locator('.comment-composer.expanded').wait_for(state='detached')
     assert last_req('addComment')['body']['type']=='multipart/form-data'
     expect(button('Просмотр tail.png')).to_have_count(1)
 
     # The paperclip must preserve a PNG as a downloadable document, not a second preview.
-    button('+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('Документ через выбор файла')
     page.evaluate("window.__taskyFixture.nextPick([{name:'paperclip.png',mime:'image/png'}])")
@@ -603,10 +633,10 @@ with sync_playwright() as pw:
     # Retry a rejected comment without uploading the already prepared file twice.
     page.evaluate('window.__taskyFixture.failNextCommentWrite()')
     button('Отправить').click()
-    expect(page.locator('.overlay .error')).to_be_visible()
+    expect(page.locator('.comment-composer .error')).to_be_visible()
     expect(page.locator('.picked-files').get_by_text('Документ · 0.00 МБ · Уже загружен',exact=True)).to_be_visible()
     button('Отправить').click()
-    page.locator('.overlay').wait_for(state='detached')
+    page.locator('.comment-composer.expanded').wait_for(state='detached')
     assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads+1
     comment_text=json.loads(last_req('addComment')['body']['text'])['text']
     assert '[paperclip.png](' in comment_text and '#mw-document)' in comment_text and '![paperclip.png]' not in comment_text

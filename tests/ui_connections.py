@@ -192,22 +192,22 @@ with sync_playwright() as pw:
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title(page, 'Подготовить договор для клиента').click()
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
-    btn(page, '+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     draft = 'Черновик первого рабочего пространства — сохранить после перезапуска.'
     page.get_by_label('Комментарий', exact=True).fill(draft)
-    btn(page, 'Закрыть').click()
+    btn(page, 'Свернуть').click()
     flush(page)
     assert page.evaluate("window.__taskyFixture.preferences().drafts['5513'].text") == draft
-    btn(page, '+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
     page.evaluate('window.__taskyFixture.failNextCommentWrite()')
     btn(page, 'Отправить').click()
-    page.locator('.overlay .error').wait_for()
+    page.locator('.comment-composer .error').wait_for()
     expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
     flush(page)
     assert page.evaluate("window.__taskyFixture.preferences().drafts['5513'].text") == draft
     snapshot(page, 'comment-draft-after-error')
-    btn(page, 'Закрыть').click()
+    btn(page, 'Свернуть').click()
 
     # Keep a distinct remembered task filter for the first connection.
     nav(page, 'Задачи')
@@ -284,10 +284,10 @@ with sync_playwright() as pw:
     page.get_by_label('Вид задач', exact=True).select_option('mine_active')
     task_title(page, 'Подготовить договор для клиента').click()
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
-    btn(page, '+ Комментарий').click()
+    page.get_by_label('Написать комментарий', exact=True).click()
     expect(page.get_by_label('Комментарий', exact=True)).to_have_text(draft)
     btn(page, 'Отправить').click()
-    page.locator('.overlay').wait_for(state='detached')
+    page.locator('.comment-composer.expanded').wait_for(state='detached')
     page.locator('.content').get_by_text(draft, exact=True).wait_for()
     flush(page)
     assert page.evaluate("window.__taskyFixture.preferences().drafts?.['5513'] ?? null") is None
@@ -376,6 +376,10 @@ with sync_playwright() as pw:
     assert next(p for p in profiles(legacy) if p['id'] == old_profile)['accountId'] == 2118
     expect(legacy.locator('.bottom-nav')).to_have_count(0)
     switch(legacy, old_profile, 'Студия Север')
+    nav(legacy,'Настройки')
+    legacy.evaluate("window.__taskyFixture.openLink('https://d2118.tasky.online/tasks/999999')")
+    expect(legacy.locator('#toast')).to_have_text('Задача #999999 не найдена.')
+    expect(legacy.locator('.topbar h1')).to_have_text('Настройки')
     # A task URL from another domain must not query that task under the current key.
     legacy.evaluate("window.__taskyFixture.openLink('https://d4317.tasky.online/tasks/8811')")
     legacy.get_by_role('heading', name='Задача в другом пространстве', exact=True).wait_for()
