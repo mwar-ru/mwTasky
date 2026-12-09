@@ -4107,7 +4107,8 @@ function manageDraftLimit(onClear) {
                 }), 'danger-text')))));
 }
 function commentForm(taskId, reply, composer, focus=false) {
-    if(!composer.node.isConnected)return;
+    // Smooth redraws build the default composer before mounting the task view.
+    if(focus&&!composer.node.isConnected)return;
     const key = String(taskId), existing = preferences.drafts[key];
     const requestedReply = reply?.id ? String(reply.id).toLowerCase() : null;
     if (reply && existing?.text && (existing.replyId || null) !== requestedReply) {

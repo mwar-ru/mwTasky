@@ -427,6 +427,8 @@ with sync_playwright() as pw:
     # Comments retain Markdown and two multipart attachments; task files retain
     # the native download flow.
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
+    editor = page.get_by_label('Комментарий', exact=True)
+    expect(editor).to_be_visible()
     comment_list = page.locator('.comment-list')
     comment_list.get_by_text('Согласовала первый вариант.', exact=False).wait_for()
     avatar_loaded(comment_list, 17)
@@ -493,7 +495,6 @@ with sync_playwright() as pw:
     assert page.evaluate('window.taskyBack()') is True
     expect(image_screen).to_have_count(0)
     snapshot('comments')
-    editor = page.get_by_label('Комментарий', exact=True)
     send = page.locator('.comment-composer').get_by_role('button', name='Отправить', exact=True)
     expect(editor).to_be_visible()
     expect(send.locator('svg')).to_be_visible()
