@@ -159,6 +159,29 @@ const deadline=Date.now()+60000;
     }
  }
  await narrowWidths('Task list','Новая задача');
+ const widths=await js(`(()=>{
+    const scroll=document.querySelector('.page-scroll');
+    const page=scroll.querySelector('.content');
+    const probe=document.createElement('div');
+    const previous=page.style.display;
+    try{
+        page.style.display='none';
+        scroll.append(probe);
+        const short=scroll.clientWidth;
+        const shortOverflows=scroll.scrollHeight>scroll.clientHeight;
+        probe.style.height=(scroll.clientHeight+200)+'px';
+        return {short,long:scroll.clientWidth,shortOverflows,
+            longOverflows:scroll.scrollHeight>scroll.clientHeight,
+            rootOverflows:document.scrollingElement.scrollHeight>innerHeight,
+            gutter:getComputedStyle(scroll).scrollbarGutter};
+    }finally{
+        probe.remove();
+        page.style.display=previous;
+    }
+ })()`);
+ assert.ok(!widths.shortOverflows&&widths.longOverflows&&!widths.rootOverflows&&
+    widths.short===widths.long&&widths.gutter==='stable','Page width changes with scrollbar: '+JSON.stringify(widths));
+
  await js(`(()=>{const area=document.createElement('div');area.id='ci-autoscroll';area.style.cssText='position:fixed;left:120px;top:100px;width:120px;height:100px;overflow:auto;z-index:100';const child=document.createElement('div');child.style.height='1200px';area.append(child);document.body.append(area);area.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true,button:1,clientX:160,clientY:125}));area.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,button:1,clientX:160,clientY:125}));document.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:160,clientY:225}));})()`);
  await wait('document.querySelector("#ci-autoscroll").scrollTop>5');await js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));document.querySelector('#ci-autoscroll').remove()`);assert.equal(await js('!!document.querySelector(".mouse-autoscroll-marker")'),false);
  console.log('Compact header and middle-button scrolling passed');
@@ -189,8 +212,13 @@ const deadline=Date.now()+60000;
  await wait('!document.querySelector(".filter-panel").hidden');
  await js('document.querySelector(".current-filter").click()');
  await wait('document.querySelector(".filter-panel").hidden');
+ const feedHeaderHeight=await js('document.querySelector(".topbar").getBoundingClientRect().height');
  await navigate('Настройки');
  await wait(`!![...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))`);
+ assert.equal(await js('document.querySelector(".topbar").getBoundingClientRect().height'),feedHeaderHeight);
+ const settingsEntries=await js(`[...document.querySelectorAll('.content [data-settings-entry]')].map(entry=>entry.dataset.settingsEntry)`);
+ assert.ok(settingsEntries.includes('Приложение'));
+ assert.ok(!settingsEntries.includes('Настройки ПК'));
  const menuSurface=await js(`(()=>{const n=document.querySelector('.content .menu-item:not(:hover)');if(!n)return null;const root=document.documentElement,old=root.style.getPropertyValue('--element-surface'),transition=n.style.transition;n.style.transition='none';getComputedStyle(n).backgroundColor;root.style.setProperty('--element-surface','rgba(23,45,67,.72)');const style=getComputedStyle(n),color=style.backgroundColor,image=style.backgroundImage;root.style.setProperty('--element-surface',old);getComputedStyle(n).backgroundColor;n.style.transition=transition;return {color,image};})()`);
  assert.ok(menuSurface&&/rgba\(23, 45, 67, 0\.72\)/.test(menuSurface.color)&&menuSurface.image==='none','Settings menu must reveal the continuous background');
  await js(`([...document.querySelectorAll('.content button')].find(el=>el.textContent.includes('Оформление'))).click()`);

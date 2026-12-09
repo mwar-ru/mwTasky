@@ -4166,27 +4166,70 @@ async function updateSettings(){
             },'primary full',{'data-form-action':'true'})));
     }catch(e){toast(errText(e));}
 }
-async function desktopSettings(){
-    try{
-        const state=await native('desktopSettings',{action:'read'});
-        const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable}),auto=h('input',{type:'checkbox',checked:state.autoStart});
+function settingsMenu(title,description,action,icon='gear'){
+    return b([
+        div('menu-icon',ico(icon)),
+        div('grow',h('strong',{text:title}),description?p(description,'muted'):null),
+        ico('chevron')
+    ],action,'menu-item',{'data-settings-entry':title});
+}
+async function applicationSettings(){
+    const epoch=session;
+    let state=null,settingsError='';
+    if(desktop){
+        try{state=await native('desktopSettings',{action:'read'});}
+        catch(error){settingsError=errText(error);}
+    }
+    if(epoch!==session)return;
+
+    const shared=stack(
+        settingsMenu('Открывать ссылки Tasky',desktop?'Связь приложения со ссылками Tasky':'Настройки Android для ссылок',
+            ()=>native('linkSettings').catch(error=>toast(errText(error))),'link'),
+        settingsMenu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
+        can('projects:read')?settingsMenu('Иконки проектов','Импорт набора иконок',()=>importProjectIcons().catch(error=>toast(errText(error))),'projects'):null,
+        desktop?settingsMenu('Внешний конфиг профиля','Общие настройки в выбранной папке',profileConfigSettings):null
+    );
+
+    const platform=stack(settingsError?div('error',settingsError):null);
+    const actions=[];
+    if(state){
+        const tray=h('input',{type:'checkbox',checked:state.closeToTray,disabled:!state.trayAvailable});
+        const auto=h('input',{type:'checkbox',checked:state.autoStart});
         const status=div('stack');
-        const diagnose=b('Проверить сеть',async()=>{diagnose.disabled=true;replace(status,busyBox());try{const d=await native('networkDiagnostics');replace(status,info('Подключение: '+(d.online?'доступно':'нет сети')+' · '+(d.proxy==='system'?'системный прокси':'прямое соединение')),d.apiStatus!=null?p('Tasky API: HTTP '+d.apiStatus,'muted'):null,d.lastError?div('error',d.lastError):null);}catch(e){replace(status,div('error',errText(e)));}finally{diagnose.disabled=false;}},'secondary full');
-        modal('Настройки ПК',stack(h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),h('label',{class:'choice'},auto,'Запускать при входе в систему'),state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),state.storageWarning?info(state.storageWarning):null,
-            H('Сеть',3),p('Используются системные настройки сети.','muted'),diagnose,b('Повторить загрузку изображений',async()=>{try{await native('retryNetwork');toast('Повторяем загрузку');}catch(e){toast(errText(e));}},'secondary full'),status,
-            b('Сохранить',async()=>{try{await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked});closeModal();toast('Настройки сохранены');}catch(e){toast(errText(e));}},'primary full',{'data-form-action':'true'})));
-    }catch(e){toast(errText(e));}
+        const diagnose=b('Проверить сеть',async()=>{
+            diagnose.disabled=true;replace(status,busyBox());
+            try{
+                const result=await native('networkDiagnostics');
+                replace(status,info('Подключение: '+(result.online?'доступно':'нет сети')+' · '+(result.proxy==='system'?'системный прокси':'прямое соединение')),
+                    result.apiStatus!=null?p('Tasky API: HTTP '+result.apiStatus,'muted'):null,result.lastError?div('error',result.lastError):null);
+            }catch(error){replace(status,div('error',errText(error)));}finally{diagnose.disabled=false;}
+        },'secondary full');
+        add(platform,
+            h('label',{class:'choice'},tray,'При закрытии окна оставлять приложение в трее'),
+            h('label',{class:'choice'},auto,'Запускать при входе в систему'),
+            state.trayAvailable?null:info('Системный трей недоступен в этом окружении.'),
+            state.storageWarning?info(state.storageWarning):null,
+            H('Сеть',3),diagnose,
+            b('Повторить загрузку изображений',async()=>{
+                try{await native('retryNetwork');toast('Повторяем загрузку');}catch(error){toast(errText(error));}
+            },'secondary full'),status
+        );
+        actions.push(b('Сохранить',async()=>{
+            try{
+                await native('desktopSettings',{action:'write',closeToTray:tray.checked,autoStart:auto.checked});
+                closeModal();toast('Настройки сохранены');
+            }catch(error){toast(errText(error));}
+        },'primary full'));
+    }
+    modal('Приложение',stack(shared,platform),null,actions);
 }
 function retryMediaAfterNetwork(){V.reset();V.refresh();refreshBackoffUntil=0;if(preferences.autoImagePreviews!==false)for(const button of document.querySelectorAll('[data-preview-failed]'))button.click();void refreshCurrent();}
 function moreScreen(host) {
-    const menu = (title, description, action, icon = 'more') => b([
-        div('menu-icon', ico(icon)), div('grow', h('strong', {text:title}), p(description, 'muted')), ico('chevron')
-    ], action, 'menu-item');
+    const menu=settingsMenu;
     add(host,
         card(row(userAvatar(me.user.id, {size:'big'}), div('grow', h('h2', {}, userLabel(me.user.id)),
             p(me.account.name + ' · ' + (me.user.role === 'admin' ? 'Администратор' : 'Сотрудник'), 'muted')))),
         menu('Подключения', 'Сохранённые рабочие пространства и ключи', () => go('connections'), 'user'),
-        b('Добавить подключение', addConnection, 'secondary full'),
         div('eyebrow', 'ИНСТРУМЕНТЫ'),
         menu('ИИ и промпты','Провайдеры, модели и шаблоны для анализа',aiSettings,'tasks'),
         can('tasks:read') ? menu('Трекер времени', 'Активный таймер и последняя задача устройства', () => go('timer'), 'clock') : null,
@@ -4199,15 +4242,11 @@ function moreScreen(host) {
         !can('tasks:read') && can('tasks:write') ? menu('Создать задачу', 'Ключ разрешает создание без чтения', () => taskForm(), 'plus') : null,
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
-        desktop?menu('Настройки ПК','Трей, автозапуск и сеть',desktopSettings):null,
+        menu('Приложение','Ссылки Tasky, изображения и иконки проектов',applicationSettings),
         menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),
-        desktop?menu('Внешний конфиг профиля','Общие настройки в выбранной папке',profileConfigSettings):null,
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
-        menu('Изображения','Автоматическая загрузка превью: '+(preferences.autoImagePreviews===false?'выкл.':'вкл.'),imagePreviewSettings,'image'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
-        can('projects:read')?menu('Иконки проектов','Импорт оригинальных значков из веб-версии',()=>importProjectIcons().catch(e=>toast(errText(e))),'projects'):null,
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
-        menu('Открывать ссылки Tasky',desktop?'Открытие ссылок на компьютере':'Настройки Android для ссылок',()=>native('linkSettings').catch(e=>toast(errText(e))),'link'),
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
         p('mwTasky'+(appVersion?' '+appVersion:'')+' · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
