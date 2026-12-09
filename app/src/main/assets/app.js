@@ -854,24 +854,36 @@ function leaveView() {
         pruneSnapshots();
     } else invalidateView(view);
 }
-function go(name, args = {}, replaceHistory = false, applyViewState) {
-    if (!me || profileBusy) return;
-    if(currentView?.beforeLeave?.(()=>go(name,args,replaceHistory,applyViewState)))return;
-    if (closeModal() === false) return;
+function sameDestination(next){
+    if(!currentView||next.name!==route.name)return false;
+    // API links and DOM attributes can represent the same numeric ID differently.
+    const normalize=value=>({...value,id:value.id==null?null:String(value.id),
+        stageId:value.stageId==null?null:String(value.stageId)});
+    return viewKey(normalize(next))===viewKey(normalize(route));
+}
+function go(name,args={},replaceHistory=false,applyViewState,root=false){
+    if(!me||profileBusy)return;
+    const next=normalizedRoute(name,args);
+    const same=!applyViewState&&sameDestination(next);
+    const panelChange=same&&name==='task'&&next.panel&&next.panel!==(route.panel||'details');
+    if(same&&!panelChange&&(root||!replaceHistory)){
+        if(closeModal()===false)return;
+        closeImageScreen();
+        if(aiPanel)aiClose();
+        return;
+    }
+    if(currentView?.beforeLeave?.(()=>go(name,args,replaceHistory,applyViewState,root)))return;
+    if(closeModal()===false)return;
     closeImageScreen();
     persistCurrentUi();
-    if (!replaceHistory) history.push({route:{...route}, key:currentView?.key, scroll:pageScroller()?.scrollTop||0, context:filterContext()});
+    if(root)history=[];
+    else if(!same&&!replaceHistory)history.push({route:{...route},key:currentView?.key,scroll:pageScroller()?.scrollTop||0,context:filterContext()});
     leaveView();
     applyViewState?.();
-    route = normalizedRoute(name, args);
+    route=next;
     draw({restore:true});
 }
-function tab(name) {
-    if (profileBusy) return;
-    if(currentView?.beforeLeave?.(()=>tab(name)))return;
-    history = [];
-    go(name, {}, true);
-}
+function tab(name){go(name,{},true,undefined,true);}
 function back() {
     if(activeImageScreen){closeImageScreen();return true;}
     if(aiPanel&&!activeModal){aiClose();return true;}
