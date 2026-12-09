@@ -43,6 +43,10 @@ final class UiStatePolicy {
                 if (noiseIntensity > 100) throw invalid();
                 clean.put("noiseIntensity", (int) noiseIntensity);
             }
+            if (input.containsKey("boardMinimap")) {
+                if (!(input.get("boardMinimap") instanceof Boolean)) throw invalid();
+                clean.put("boardMinimap", input.get("boardMinimap"));
+            }
             if (input.containsKey("smallCommentImages")) {
                 if (!(input.get("smallCommentImages") instanceof Boolean)) throw invalid();
                 clean.put("smallCommentImages", input.get("smallCommentImages"));

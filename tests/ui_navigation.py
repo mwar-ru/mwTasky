@@ -223,7 +223,10 @@ with sync_playwright() as pw:
     nav('Проекты');page.get_by_role('button',name=re.compile('Редизайн сайта')).click()
     check_header();open_filters();panel.get_by_role('button',name='Список',exact=True).click()
     expect(page.locator('.current-filter')).to_contain_text('Список')
-    reset_panel();expect(page.locator('.current-filter')).to_have_text('Доска · План · Все статусы')
+    reset_panel();expect(page.locator('.current-filter')).to_have_text('Доска · Все этапы · Все статусы')
+    expect(page.locator('.kanban-column')).to_have_count(3)
+    expect(page.get_by_role('slider',name='Миникарта доски проекта')).to_be_visible()
+    expect(page.locator('.kanban-mini-stage')).to_have_count(3)
     # Back is a separate action and must return to the project list.
     page.locator('.topbar').get_by_role('button',name='Назад',exact=True).click()
     expect(page.locator('.topbar h1')).to_have_text('Проекты')

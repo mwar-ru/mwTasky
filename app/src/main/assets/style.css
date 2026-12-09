@@ -1462,3 +1462,7 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .kanban-controls[hidden] {display:none}
 .kanban-controls button {min-width:34px;min-height:32px}
 .kanban-board.panning,.kanban-board.panning * {cursor:grabbing;user-select:none}
+.kanban-minimap {box-sizing:border-box;position:sticky;bottom:4px;z-index:2;display:flex;align-items:stretch;overflow:hidden;isolation:isolate;width:min(144px,45%);height:32px;margin:4px 0 0 auto;padding:3px;gap:2px;border:1px solid var(--element-line);border-radius:5px;background:var(--surface);cursor:pointer;touch-action:none;user-select:none}
+.kanban-mini-stage {flex:1;min-width:0;border-top:3px solid;background:var(--surface2)}
+.kanban-mini-viewport {position:absolute;inset-block:0;box-sizing:border-box;border:2px solid var(--accent-ink);border-radius:4px;pointer-events:none}
+:root[data-board-minimap=false] .kanban-minimap {display:none}

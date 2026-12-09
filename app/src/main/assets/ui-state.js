@@ -21,6 +21,7 @@
             const color=own(source,key)?source[key]:source[legacy];
             if (typeof color==='string' && /^#[a-f0-9]{6}$/i.test(color)) result[key]=color.toLowerCase();
         }
+        if(source.boardMinimap===false)result.boardMinimap=false;
         if(source.smallCommentImages===true)result.smallCommentImages=true;
         if(typeof source.gradient==='boolean')result.gradient=source.gradient;
         if(Number.isInteger(source.intensity)&&source.intensity>=0&&source.intensity<=100)result.intensity=source.intensity;
