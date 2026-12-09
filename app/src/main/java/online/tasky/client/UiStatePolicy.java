@@ -43,6 +43,10 @@ final class UiStatePolicy {
                 if (noiseIntensity > 100) throw invalid();
                 clean.put("noiseIntensity", (int) noiseIntensity);
             }
+            if (input.containsKey("smallCommentImages")) {
+                if (!(input.get("smallCommentImages") instanceof Boolean)) throw invalid();
+                clean.put("smallCommentImages", input.get("smallCommentImages"));
+            }
             if (input.containsKey("patternElements")) {
                 if (!(input.get("patternElements") instanceof Boolean)) throw invalid();
                 clean.put("patternElements", input.get("patternElements"));

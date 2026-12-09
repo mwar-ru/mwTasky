@@ -1328,5 +1328,53 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 #app.side-layout .sidebar-project {width:100%;min-width:0}
 .sidebar-project > span:last-child {min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sidebar-toggle {width:31px;height:32px;min-height:32px}
-#app.side-compact .desktop-brand:has(.sidebar-toggle:not([hidden])) > .brand-mark {display:none}
+
 #app:not(.side-layout) .sidebar-projects {display:none}
+
+#app .task-topbar .task-header {
+  display:flex; flex-flow:row wrap; align-items:center; gap:3px 6px;
+  padding:0; border:0; border-radius:0; background:transparent; box-shadow:none;
+}
+.task-topbar .topbar-main > :is(.icon-btn,.brand-mark) {position:static;align-self:center}
+.task-topbar .task-title-row {padding:0;min-width:0;flex:1 1 max-content}
+.task-topbar .task-name {white-space:normal;overflow-wrap:anywhere;overflow:visible}
+.task-topbar .task-control-row,.task-topbar .task-extra-actions {align-items:center;flex-wrap:nowrap}
+.task-topbar .task-inline-timer {margin:0}
+@media (max-width:640px) {
+  .task-topbar .task-title-row {order:1;flex-basis:100%}
+}
+#app.side-compact .desktop-brand > .brand-mark.sidebar-toggle {display:grid;place-items:center}
+.sidebar-toggle:disabled {opacity:1;cursor:default}
+#app.side-compact .sidebar-project {padding-inline:2px;height:auto}
+#app.side-compact .sidebar-project > span:last-child {
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere;
+}
+[data-small-comment-images=true] .comment-list .inline-image {max-width:min(100%,112px)}
+[data-small-comment-images=true] .comment-list .attachment-preview {max-height:80px}
+.comment-composer .comment-editor {grid-template-columns:minmax(0,1fr) 32px;gap:2px 4px;align-items:stretch}
+.comment-editor .format-toolbar {grid-row:1}
+.comment-editor .format-insert {grid-row:2}
+.comment-composer .comment-editor .markdown.rich-editor {
+  grid-area:3/1/5/2;line-height:20px;min-height:54px;max-height:114px;align-self:stretch;
+}
+.comment-editor :is(.comment-send,.comment-attach) {
+  grid-column:2;width:32px;height:26px;min-height:26px;padding:0;display:grid;place-items:center;align-self:center
+}
+.comment-send {grid-row:3}
+.comment-attach {grid-row:4}
+.comment-draft-state:not(.is-error):not([data-status=error]):not(:has(~ button:not([hidden]):last-child)) {display:none}
+#app:has(.comment-composer.expanded) .timer-dock:not(.sidebar-dock),
+#app:has(.comment-composer.expanded) .sidebar-dock-compact {display:none}
+#app.page-shell:has(.comment-composer.expanded) .page-scroll > .task-detail {padding-bottom:0}
+@container task-page (max-width:544.99px) {
+  #app.page-shell .page-scroll > .task-detail:has(.task-workspace[data-panel=comments]) {height:100%;min-height:0;padding-bottom:0}
+  .task-workspace[data-panel=comments],.task-workspace[data-panel=comments] .task-thread-pane {display:flex;flex-direction:column;flex:1;min-height:0}
+  .task-thread-pane .task-thread-scroll {flex:1;overflow:auto;overscroll-behavior:contain}
+  .task-thread-pane > .comment-composer {position:relative;flex:none}
+}
+
+#app .task-topbar .task-inline-timer > .task-time-edit {
+  width:auto; min-width:0; margin:0; padding:0 3px; border:0; background:transparent; color:inherit;
+}
+
+.task-custom-fields {border-top:1px solid var(--line);margin-top:4px;padding-top:4px}

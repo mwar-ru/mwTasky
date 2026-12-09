@@ -218,7 +218,7 @@ function paintPalette(node,value,mode){
 }
 function applyAppearance(value=appearancePreview||preferences.appearance){
     const a=P.normalizeAppearance(value), mode=a.mode==='system'?(themeMedia.matches?'dark':'light'):a.mode;
-    const root=document.documentElement;root.dataset.theme=mode;paintPalette(root,a,mode);
+    const root=document.documentElement;root.dataset.theme=mode;root.dataset.smallCommentImages=String(a.smallCommentImages===true);paintPalette(root,a,mode);
     const menu=themeMenuPalette(a,mode);
     for(const [key,color] of Object.entries(menu))root.style.setProperty('--menu-'+key,color);
     if(desktopBridge){
@@ -273,7 +273,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -901,11 +901,11 @@ function paintSidebarToggle(){
     const toggle=app.querySelector('.sidebar-toggle');
     if(!toggle)return;
     const label=sidebarCollapsed?'Развернуть боковую панель':'Свернуть боковую панель';
-    toggle.hidden=innerWidth<=900;
+    toggle.disabled=innerWidth<=900;
     toggle.setAttribute('aria-label',label);
     toggle.setAttribute('aria-expanded',String(!sidebarCollapsed));
     toggle.title=label;
-    replace(toggle,ico(sidebarCollapsed?'chevron':'back'));
+
 }
 const sidebarProjectQuery={favorite:1,limit:30};
 async function paintSidebarProjects(box){
@@ -951,11 +951,11 @@ function nav(){
     items.push(['more','Настройки',null,'gear']);
     const active=desktop&&['reports','people','timer'].includes(route.name)?route.name:rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},
-        div('desktop-brand',b(ico('back'),()=>{
+        div('desktop-brand',b(ico('tasks'),()=>{
             sidebarCollapsed=!sidebarCollapsed;
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
-        },'icon-btn sidebar-toggle'),div('brand-mark',ico('tasks')),div('grow',h('strong',{text:'mwTasky'}))),
+        },'brand-mark sidebar-toggle'),div('grow',h('strong',{text:'mwTasky'}))),
         div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(['reports','people','timer'].includes(k)?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),
             can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null),
         div('sidebar-bottom',div('sidebar-timer-slot'),b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Подключения',title:me.user.name+' · '+me.account.name})));
@@ -2300,7 +2300,7 @@ function form(title,fields,onSubmit,opts={}){
     else modal(title,content,opts.cleanup,[b('Отмена',()=>{if(!busy)closeModal();},'quiet'),submit]);
     return {controls,content,submit};
 }
-function picker({multiple=false,photo=false,accumulate=false}={}){
+function picker({multiple=false,photo=false,accumulate=false,comment=false}={}){
     let selected=[],disposed=false,loading=false,pasteAction=null,editor=null,selection=null;const epoch=session,box=div('picked-files'),status=p('','attachment-import-status muted');
     const release=ids=>epoch===session&&ids.length?native('release',{ids}).catch(()=>{}):Promise.resolve();
     const choose=b(photo?'Выбрать JPEG или PNG':multiple?'Выбрать файлы':'Выбрать файл',()=>run(async()=>{const fs=await native('pick',{multiple,photo});await accept(fs,'picker');}), 'secondary full');
@@ -2339,7 +2339,7 @@ function picker({multiple=false,photo=false,accumulate=false}={}){
             box.dispatchEvent(new Event('attachmentqueuechange',{bubbles:true}));
         }
     }
-    const api={node:stack(choose,paste,accumulate?p('Ctrl+V или перетаскивание: картинки вставляются в позицию курсора, документы — в очередь. Выбор файлов: только документы. До 10 файлов.','muted attachment-hint'):null,status,box),bindEditor:el=>{editor=el;el.__renderPendingPreview=previewLocal;el.addEventListener('input',onTextChanged);},get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},refresh:render,setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{fs=await uniqueTransferredFiles(fs);if(disposed||epoch!==session)return;if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([{...f,mime:f.mime||attachmentMime(file)}],'auto');}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files,'auto');else if(result?.text){if(editor&&selection)editor.setSelectionRange(selection.start,selection.end);insert(result.text);if(editor)selection={start:editor.selectionStart,end:editor.selectionEnd};}else toast('В буфере обмена нет файлов или текста');}),draftText:text=>[replacePendingImages(text,selected,f=>f.uploadedLink||'').replace(/mw-pending:[A-Za-z0-9_-]*/gi,''),...selected.filter(f=>f.presentation==='document'&&f.uploadedLink).map(f=>f.uploadedLink)].filter(x=>x&&x.trim()).join('\n\n'),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
+    const api={choose,node:stack(comment?null:choose,comment?null:paste,accumulate&&!comment?p('Ctrl+V или перетаскивание: картинки вставляются в позицию курсора, документы — в очередь. Выбор файлов: только документы. До 10 файлов.','muted attachment-hint'):null,status,box),bindEditor:el=>{editor=el;el.__renderPendingPreview=previewLocal;el.addEventListener('input',onTextChanged);},get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},refresh:render,setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{fs=await uniqueTransferredFiles(fs);if(disposed||epoch!==session)return;if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([{...f,mime:f.mime||attachmentMime(file)}],'auto');}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files,'auto');else if(result?.text){if(editor&&selection)editor.setSelectionRange(selection.start,selection.end);insert(result.text);if(editor)selection={start:editor.selectionStart,end:editor.selectionEnd};}else toast('В буфере обмена нет файлов или текста');}),draftText:text=>[replacePendingImages(text,selected,f=>f.uploadedLink||'').replace(/mw-pending:[A-Za-z0-9_-]*/gi,''),...selected.filter(f=>f.presentation==='document'&&f.uploadedLink).map(f=>f.uploadedLink)].filter(x=>x&&x.trim()).join('\n\n'),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
     return api;
 }
 
@@ -2729,11 +2729,15 @@ function taskRow(task) {
 function taskActions(task,details=false) {
     const actions = [b('Открыть задачу', () => go('task', {id:task.id}), 'secondary full'),b([ico('link'),'Копировать ссылку'],()=>copyTaskLink(task),'secondary full')];
     if (can('tasks:write')) {
-        if (task.state !== 'review' || canReviewTask(task)) {
+        if (!details && (task.state !== 'review' || canReviewTask(task))) {
             const target = task.state === 'done' ? 'open' : 'done';
             actions.push(b(task.state === 'done' ? 'Открыть заново' : task.state === 'review' ? 'Принять' : 'Завершить',
                 async () => { if(details&&currentView?.node.querySelector('[data-description-dirty=true]')){toast('Сначала сохраните или отмените изменения задачи.');return;}if (await quickState(task.id, target)) closeModal(); }, 'primary full'));
         }
+        actions.push(b('Отложить',()=>form('Отложить задачу',[dateTimeField('delay_at','Отложить до',task.delay_at)],async values=>{
+            await call('updateTask',{path:{task_id:task.id},body:{state:'deferred',...values}});
+            await refreshAfterTaskState();loadTimer(true);
+        }),'secondary full'));
         if(!details)actions.push(
             b('Ответственный', () => editTaskField(task.id, 'resp_id'), 'secondary full'),
             b('Срок выполнения', () => editTaskField(task.id, 'dates'), 'secondary full'),
@@ -2895,14 +2899,18 @@ function dockActions(model,...extra) {
 }
 function taskTimerPart(task, place) {
     const model = taskTimerModel(task.id, task);
+    const counter=timerCounter(model,place==='row'?'task-time timer-digits':'timer-digits');
+    const display=place==='detail'&&model.known&&can('tasks:write')
+        ? b(counter,()=>timerEdit(model.id),'task-time-edit',{'aria-label':'Изменить время',title:'Изменить учтённое время'})
+        : counter;
     const node = div(place === 'row' ? 'task-row-timer' : 'task-inline-timer row',
         place === 'row' ? null : ico('clock'),
-        place === 'row' ? timerControl(model, place) : timerCounter(model, 'timer-digits'),
-        place === 'row' ? timerCounter(model, 'task-time timer-digits') : timerControl(model, place));
+        place === 'row' ? timerControl(model, place) : display,
+        place === 'row' ? display : timerControl(model, place));
     node.dataset.taskTimerId = String(task.id);
     node.dataset.timerPlace = place;
     node.classList.toggle('is-running', model.running);
-    node.classList.toggle('has-control', !!node.querySelector('button'));
+    node.classList.toggle('has-control', !!node.querySelector('[data-timer-control]'));
     return node;
 }
 function displayedTimer() {
@@ -2970,10 +2978,6 @@ function refreshTimerUi() {
             const currentCounter=node.querySelector('.task-time'),nextCounter=next.querySelector('.task-time');
             if(currentCounter&&nextCounter){currentCounter.textContent=nextCounter.textContent;currentCounter.title=nextCounter.title;for(const attr of ['data-timer','data-loaded']){if(nextCounter.hasAttribute(attr))currentCounter.setAttribute(attr,nextCounter.getAttribute(attr));else currentCounter.removeAttribute(attr);}}
         }else node.replaceWith(next);
-    }
-    for (const node of document.querySelectorAll('[data-task-worktime]')) {
-        const model = taskTimerModel(node.dataset.taskWorktime);
-        node.textContent = model.known ? A.duration(model.work_time) : '—';
     }
     refreshTimerDock();
     refreshDesktopCompanion();
@@ -3223,6 +3227,7 @@ function appearanceSettings(){
     const modes=[['system','Адаптивная (как в системе)'],['light','Светлая'],['dark','Тёмная']];
     const colorFields={};let modeControl=null;
     const gradient=h('input',{type:'checkbox',checked:original.gradient,'aria-label':'Использовать градиенты'});
+    const smallImages=h('input',{type:'checkbox',checked:original.smallCommentImages});
     const gradientField=h('label',{class:'row appearance-gradient'},gradient,h('span',{text:'Использовать градиенты'}));
     const intensity=h('input',{type:'range',min:0,max:100,step:1,value:original.intensity,'aria-label':'Интенсивность акцентных цветов','aria-valuetext':original.intensity+'%'});
     const intensityValue=h('output',{class:'appearance-intensity-value',text:original.intensity+'%'});
@@ -3259,7 +3264,7 @@ function appearanceSettings(){
     }
     const samples=[sample('light','Светлая тема'),sample('dark','Тёмная тема')];
     const previews=div('appearance-preview-grid',samples);
-    const current=()=>({mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),cardSpread:Number(spread.value),noiseIntensity:Number(noiseIntensity.value),pattern:pattern.value,patternElements:patternElements.checked});
+    const current=()=>({smallCommentImages:smallImages.checked,mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),cardSpread:Number(spread.value),noiseIntensity:Number(noiseIntensity.value),pattern:pattern.value,patternElements:patternElements.checked});
     const validColor=v=>/^#[a-f0-9]{6}$/i.test(v);
     const preview=()=>{
         const value=current();spreadValue.textContent=value.cardSpread+'%';spread.setAttribute('aria-valuetext',spreadValue.textContent);noiseValue.textContent=value.noiseIntensity+'%';noiseIntensity.setAttribute('aria-valuetext',value.noiseIntensity+'%');intensityValue.textContent=value.intensity+'%';intensity.setAttribute('aria-valuetext',value.intensity+'%');for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
@@ -3275,7 +3280,7 @@ function appearanceSettings(){
     }
     const first=colorField('first','Цвет №1'),second=colorField('second','Цвет №2');
     spread.addEventListener('input',preview);spread.addEventListener('change',preview);gradient.addEventListener('change',preview);intensity.addEventListener('input',preview);intensity.addEventListener('change',preview);noiseIntensity.addEventListener('input',preview);noiseIntensity.addEventListener('change',preview);pattern.addEventListener('change',preview);patternElements.addEventListener('change',preview);
-    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;spread.value=appearanceDefaults.cardSpread;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
+    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;smallImages.checked=false;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;spread.value=appearanceDefaults.cardSpread;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
     const editor=form('Оформление',[selectField('mode','Тема',modes,original.mode,{required:true})],async values=>{
         const value={...current(),mode:values.mode};if(!validColor(value.first)||!validColor(value.second))throw Error('Введите оба цвета в формате #RRGGBB.');
         if(epoch!==session)return false;const previous=preferences.appearance;preferences.appearance=P.normalizeAppearance(value);
@@ -3283,7 +3288,7 @@ function appearanceSettings(){
         if(epoch!==session)return false;
         if(!saved){preferences.appearance=previous;persistPreferences(true);throw Error('Не удалось сохранить оформление. Повторите попытку.');}
         appearancePreview=null;applyAppearance();draw();toast('Оформление сохранено');
-    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,gradientField,intensityField,spreadField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
+    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,h('label',{class:'row'},smallImages,'Маленькие превью в комментариях'),gradientField,intensityField,spreadField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
     editor.content.closest('.sheet')?.classList.add('appearance-editor');
     modeControl=editor.controls[0][1].node.querySelector('select');modeControl.addEventListener('change',preview);preview();
 }
@@ -3652,12 +3657,6 @@ function inlineTaskTimer(task) {
     if (!taskTimerModel(task.id, task).known) return null;
     return taskTimerPart(task, 'detail');
 }
-function timerWorkTimeRow(task) {
-    const model = taskTimerModel(task.id, task);
-    const node = infoRow('Учтено', model.known ? A.duration(model.work_time) : '—');
-    node.querySelector('strong').dataset.taskWorktime = String(task.id);
-    return node;
-}
 // Unsaved field edits are account-scoped and survive navigation/redraw in this process.
 const taskFieldDrafts=new Map();
 const fieldEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -3939,24 +3938,18 @@ async function taskScreen(host, alive, currentRoute) {
     const owner=currentView;if(owner&&owner.node===host)owner.watches.push({id:'getTask',args:{path:{task_id:currentRoute.id}},value:JSON.stringify(result)});
     rememberRecentTask(task.id);
     const writable=can('tasks:write'),draft=writable?taskFieldDraft(task,host,result.linked?.stages||{}):null;
-    const reviewAllowed=task.state!=='review'||canReviewTask(task);
-    const completeLabel=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
+    const needsReview=Boolean(Number(task.verifiable)||task.state==='review')&&!canReviewTask(task);
+    const target=task.state==='done'||(needsReview&&task.state==='review')?'open':needsReview?'review':'done';
+    const completeLabel={open:'Открыть заново',review:'На проверку',done:'Завершить'}[target];
     const initial=currentRoute.panel==='comments'||currentRoute.panel==='feed'?'comments':'details';
     const historyToggle=h('input',{type:'checkbox',checked:showTaskHistory||currentRoute.panel==='feed','aria-label':'События'});
-    const statusControl=writable?b([status(draft.get('state')),ico('down')],e=>{switchPanel('details',false);draft.edit('state',e.currentTarget);},'task-status-control',{'aria-label':'Статус',title:'Изменить статус'}):status(task.state);
     const changeState=state=>host.querySelector('[data-description-dirty=true]')?toast('Сначала сохраните или отмените изменения задачи.'):quickState(task.id,state);
     const titleNode=draft?draft.title():h('h2',{class:'task-name grow',text:task.title||'Без названия'});
     const taskHeader=div('task-header',
-        div('task-title-row row',titleNode,task.parent_id?b(ico('up'),()=>go('task',{id:task.parent_id}),'icon-btn task-parent-link',
-            {'aria-label':'Родительская задача #'+task.parent_id,title:'Родительская задача #'+task.parent_id}):null),
-        div('task-control-row',
-            div('task-status-group',statusControl,h('span',{class:'muted task-number',text:'#'+task.id})),
-            div('task-main-actions',
-                writable&&reviewAllowed?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>changeState(task.state==='done'?'open':'done'),'task-state-control',{'aria-label':completeLabel,title:completeLabel}):null,
-                writable&&task.state==='review'&&canReviewTask(task)?b(ico('back'),()=>changeState('open'),'task-state-control',{'aria-label':'Вернуть в работу',title:'Вернуть в работу'}):null,
-                inlineTaskTimer(task)),
-            div('task-extra-actions',h('label',{class:'task-history-toggle',title:'Показывать события в комментариях'},historyToggle,'События'),
-                b(ico('more'),()=>taskActions(task,true),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'}))));
+        div('task-control-row',writable?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>changeState(target),'task-state-control',{'aria-label':completeLabel,title:completeLabel,'aria-pressed':String(target==='open')}):null,inlineTaskTimer(task)),
+        div('task-title-row row',titleNode),
+        div('task-extra-actions',h('span',{class:'muted task-number',text:'#'+task.id}),h('label',{class:'task-history-toggle',title:'Показывать события в комментариях'},historyToggle,'События'),
+            b(ico('more'),()=>taskActions(task,true),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'})));
     host._taskHeader=taskHeader;
     mountTaskHeader(host);
     const main=div('task-detail-main stack'),side=div('task-detail-side stack');
@@ -3984,7 +3977,6 @@ async function taskScreen(host, alive, currentRoute) {
     switchPanel(initial,false);
     replace(host,div('task-panel-switch segmented',detailsTab,commentsTab),workspace);
     if(draft)draft.listen(field=>{if(field==='state'){
-        replace(statusControl,status(draft.get('state')),ico('down'));
         for(const n of host.querySelectorAll('[data-deadline]')){n.dataset.deadlineTaskState=draft.get('state');paintDeadline(n);}
     }});
     const summary=div('task-detail-summary stack');main.parentElement.insertBefore(summary,main);
@@ -4008,6 +4000,7 @@ async function taskScreen(host, alive, currentRoute) {
                 subtasks.get(String(id))?.state ? status(subtasks.get(String(id)).state) : null), ico('chevron')
         ], () => go('task', {id}), 'linked-button')) : p('Нет подзадач', 'muted')));
 
+    const custom=div('task-custom-fields hidden');
     add(side, card(H('Детали'),
         infoRow('Постановщик', userBadge(task.created_by)),
         infoRow('Создана', dateText(task.created_at)),
@@ -4015,14 +4008,7 @@ async function taskScreen(host, alive, currentRoute) {
         draft?draft.property('Отложена до',['delay_at'],()=>dateText(draft.get('delay_at')),'delay_at'):task.delay_at?infoRow('Отложена до',dateText(task.delay_at)):null,
         draft&&canReviewTask(task)?draft.property('Контроль завершения',['verifiable'],()=>draft.get('verifiable')?'Включён':'Выключен','verifiable'):infoRow('Контроль завершения',task.verifiable?'Включён':'Выключен'),
         task.rotate?infoRow('Повторение',task.rotate):null,
-        draft?draft.property('Соисполнители',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Соисполнители',userGroup(task.coworkers,task.resp_id||me.user.id))));
-    if (typeof task.work_time === 'number' || typeof task.start_stamp === 'number') {
-        add(side, card(H('Учёт времени'), timerWorkTimeRow(task),
-            writable ? row(
-                b('Изменить время', () => timerEdit(task.id, task.work_time), 'secondary'),
-                b('Стереть время', () => confirmAction('Стереть время?', 'Учтённое время будет сброшено.',
-                    () => timerAction(task.id, 'clear')), 'quiet')) : null));
-    }
+        draft?draft.property('Соисполнители',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Соисполнители',userGroup(task.coworkers,task.resp_id||me.user.id)),custom));
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
     // Show the complete server registry, including images already present in text.
     // A visible second representation is intentional; the file itself is not uploaded twice.
@@ -4033,13 +4019,13 @@ async function taskScreen(host, alive, currentRoute) {
         files.map(registryRow),
         files.length?null:p('Нет файлов','muted')));
     // Definitions include empty editable custom fields, not just populated values.
-    if(draft){const custom=div('card task-custom-fields hidden');add(side,custom);const paint=()=>{const links=draft.get('projects'),defs=customFields.filter(f=>!(f.projects||[]).length||f.projects.some(id=>links.some(x=>String(x.project_id)===String(id))));
+    if(draft){const paint=()=>{const links=draft.get('projects'),defs=customFields.filter(f=>!(f.projects||[]).length||f.projects.some(id=>links.some(x=>String(x.project_id)===String(id))));
         const named=new Map((task.cfields_named||[]).map(f=>[String(f.id),f]));const keys=new Set([...defs.map(f=>String(f.id)),...Object.keys(task.cfields||{})]);
         const rows=[...keys].map(id=>{const def=defs.find(f=>String(f.id)===id),old=named.get(id),field='cf:'+id;
             function format(){const value=draft.get(field);if(value===null||value==='')return '—';if(!draft.changed(field)&&old?.value_name!==undefined)return Array.isArray(old.value_name)?old.value_name.join(', '):String(old.value_name);const values=Array.isArray(value)?value:[value];return values.map(v=>def?.enums?.find(x=>String(x.id)===String(v))?.name??String(v)).join(', ')||'—';}
             return def?draft.property(def.name,[field],format,field,'detail-row'):infoRow(old?.name||id,format());});
-        replace(custom,H('Кастомные поля'),rows);custom.classList.toggle('hidden',!rows.length);};draft.listen(field=>{if(field==='projects')paint();});paint();void directory({custom:true}).then(()=>{if(alive())paint();}).catch(()=>{});
-    }else if(task.cfields_named?.length||Object.keys(task.cfields||{}).length)add(side,card(H('Кастомные поля'),(task.cfields_named||[]).length?task.cfields_named.map(f=>infoRow(f.name,Array.isArray(f.value_name)?f.value_name.join(', '):String(f.value_name??f.value??'—'))):Object.entries(task.cfields).map(([key,value])=>infoRow(key,JSON.stringify(value)))));
+        replace(custom,rows);custom.classList.toggle('hidden',!rows.length);};draft.listen(field=>{if(field==='projects')paint();});paint();void directory({custom:true}).then(()=>{if(alive())paint();}).catch(()=>{});
+    }else if(task.cfields_named?.length||Object.keys(task.cfields||{}).length){custom.classList.remove('hidden');add(custom,(task.cfields_named||[]).length?task.cfields_named.map(f=>infoRow(f.name,Array.isArray(f.value_name)?f.value_name.join(', '):String(f.value_name??f.value??'—'))):Object.entries(task.cfields).map(([key,value])=>infoRow(key,JSON.stringify(value))));}
 
 }
 function applyTimerResponse(id, state, action) {
@@ -4109,18 +4095,22 @@ async function timerAction(id, action, workTime) {
         }
     }
 }
-function timerEdit(id, time) {
-    const model = taskTimerModel(id), amount = model.known ? model.work_time : Number(time) || 0;
-    form('Учтённое время', [
-        numField('hours', 'Часы', Math.floor(amount / 3600), {required:true}),
-        numField('minutes', 'Минуты', Math.floor(amount / 60) % 60, {required:true}),
-        numField('seconds', 'Секунды', amount % 60, {required:true})
-    ], async values => {
-        if (values.hours < 0 || values.hours > 999 || values.minutes < 0 || values.minutes > 59 || values.seconds < 0 || values.seconds > 59) {
+function timerEdit(id) {
+    const model=taskTimerModel(id), amount=model.work_time;
+    const reset=b('Сбросить',()=>{
+        if(busy)return;
+        for(const input of editor.content.querySelectorAll('input'))input.value='0';
+    },'quiet');
+    const editor=form('Учтённое время', [
+        numField('hours','Часы',Math.floor(amount/3600),{required:true}),
+        numField('minutes','Минуты',Math.floor(amount/60)%60,{required:true}),
+        numField('seconds','Секунды',amount%60,{required:true})
+    ], async ({hours,minutes,seconds})=>{
+        if(hours<0||hours>999||minutes<0||minutes>59||seconds<0||seconds>59)
             throw Error('Введите время от 00:00:00 до 999:59:59');
-        }
-        return timerAction(id, 'edit', values.hours * 3600 + values.minutes * 60 + values.seconds);
-    });
+        const duration=hours*3600+minutes*60+seconds;
+        return duration===0?timerAction(id,'clear'):timerAction(id,'edit',duration);
+    },{extra:reset,intro:model.running?'Таймер запущен. Здесь показано учтённое время без текущего интервала.':null});
 }
 async function timerScreen(host, alive) {
     const panel = div('stack', busyBox());
@@ -4194,7 +4184,7 @@ function commentForm(taskId, reply, composer, focus=false) {
     }
     composer.dispose();
     const epoch = session, replyId = requestedReply || existing?.replyId || null;
-    const pick = picker({multiple:true,accumulate:true});
+    const pick = picker({multiple:true,accumulate:true,comment:true});
     const draftState = p('', 'comment-draft-state');
     const manage=b('Освободить место для черновика',()=>manageDraftLimit(()=>saveDraft()),'quiet',{hidden:true});
     let textarea = null, sent = false;
@@ -4216,16 +4206,6 @@ function commentForm(taskId, reply, composer, focus=false) {
         if (!value) draftState.textContent = 'Текст сохраняется на устройстве. После перезапуска файлы нужно прикрепить заново.';
         return true;
     };
-    const clearDraft = b('Очистить черновик', () => {
-        if (busy) return;
-        textarea.value = '';
-        textarea.dispatchEvent(new Event('input',{bubbles:true}));
-        delete preferences.drafts[key];
-        draftState.dataset.hasDraft = 'false';
-        persistPreferences(true);
-        P.flush();
-        draftState.textContent = 'Черновик очищен';
-    }, 'quiet');
     const editor = form(replyId ? 'Ответить на комментарий' : 'Новый комментарий', [
         textField('text', 'Комментарий', existing?.text || '', {type:'textarea', markdown:true, contextTask:timerTasks.get(String(taskId))||null, maxLength:8000, rows:5})
     ], async values => {
@@ -4266,7 +4246,7 @@ function commentForm(taskId, reply, composer, focus=false) {
         toast(saved ? (protectedFallback?'Комментарий отправлен. У некоторых изображений защищённые ссылки; файлы доступны во вложениях.':'Комментарий отправлен') : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
     }, {
         inline:composer,
-        extra:stack(pick.node, draftState, clearDraft, manage),
+        extra:stack(pick.node, draftState, manage),
         cleanup:(save=true) => {
             if (save && !sent) saveDraft();
             if (activeDraftSaver === saveDraft) activeDraftSaver = null;
@@ -4277,6 +4257,11 @@ function commentForm(taskId, reply, composer, focus=false) {
             replyId ? 'Ответ на сохранённый комментарий' : null
     });
     textarea = editor.content.querySelector('textarea');
+    pick.choose.className='comment-attach';
+    pick.choose.setAttribute('aria-label','Выбрать файлы');
+    pick.choose.title='Выбрать файлы';
+    replace(pick.choose,ico('paperclip'));
+    textarea.closest('.markdown-editor').append(pick.choose);
     bindEditorAttachments(textarea,pick);
     textarea.addEventListener('input', saveDraft);
     textarea.closest('.markdown-editor')?.addEventListener('keydown',e=>{if((e.target===textarea||e.target.closest?.('.rich-editor'))&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.isComposing){e.preventDefault();e.stopPropagation();if(!e.repeat&&!busy&&!textarea.readOnly&&!editor.submit.disabled)editor.submit.click();}});
