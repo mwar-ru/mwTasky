@@ -3121,7 +3121,7 @@ function refreshTimerDock() {
     const mini=b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),timerCounter(model,'timer-dock-time timer-digits')],toggleAction,'dock-mini',{'aria-label':collapsed?'Развернуть плашку таймера':'Свернуть плашку таймера'});
     const dock=h('section',{class:'timer-dock '+(model.running?'is-running':'is-paused')+(collapsed?' collapsed':'')+(side?' sidebar-dock':'')+(compact?' sidebar-dock-compact':'')+(compact&&!collapsed?' sidebar-dock-expanded':''),'aria-label':'Таймер задачи','data-task-id':String(model.id),'data-timer-status':model.running?'running':'paused'},
         compact?[b(h('strong',{class:'dock-mini-title',text:model.title}),toggleAction,'dock-mini',{title:model.title}),toggle,
-            collapsed?timerControl(model,'dock'):div('sidebar-dock-popover',main,dockActions(model))]:collapsed?[mini,toggle,close]:[main,dockActions(model,side?null:toggle,side?null:close)]);
+            collapsed?[timerControl(model,'dock'),timerCounter(model,'compact-dock-time timer-digits')]:div('sidebar-dock-popover',main,dockActions(model))]:collapsed?[mini,toggle,close]:[main,dockActions(model,side?null:toggle,side?null:close)]);
     const target=side&&slot?slot:app;
     if(previous?.parentElement===target)previous.replaceWith(dock);else{previous?.remove();target.append(dock);}
 }

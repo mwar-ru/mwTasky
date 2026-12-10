@@ -1559,3 +1559,8 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .task-topbar .task-time-edit input {width:9ch;min-width:0;margin:0;padding:2px 0;border:0;background:transparent;color:inherit;text-align:center;font:inherit;font-variant-numeric:tabular-nums}
 .task-topbar .task-time-edit button {min-width:24px;min-height:28px;padding:2px}
 .task-topbar .task-time-edit button[hidden] {display:none}
+
+#app.side-compact .sidebar-dock-compact.collapsed > .timer-dock-action {height:22px;min-height:22px}
+#app.side-compact .sidebar-dock-compact.collapsed > .compact-dock-time {font-size:10px;line-height:18px;text-align:center;white-space:nowrap;letter-spacing:-.3px;font-variant-numeric:tabular-nums}
+.compact-dock-time {color:inherit}
+.is-paused > .compact-dock-time {color:var(--muted)}
