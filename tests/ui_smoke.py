@@ -639,12 +639,9 @@ with sync_playwright() as pw:
     editor.press('Control+Enter')
     page.locator('.comment-composer.expanded').wait_for(state='detached')
     comment_request=last_req('addComment')
-    assert comment_request['body']['type']=='multipart/form-data'
-    fields=comment_request['body']['fields']
-    assert sum(f['name']=='files[]' for f in fields)==1
-    comment_text=next(f['value'] for f in fields if f['name']=='text')
-    assert comment_text.index('Текст перед первой картинкой') < comment_text.index('Текст между картинками') < comment_text.index('![second.webp](') < comment_text.index('Текст после второй картинки')
-    assert 'mw-pending:' not in comment_text and 'remove.png' not in comment_text and 'capture.png' not in comment_text
+    comment_text=json.loads(comment_request['body']['text'])['text']
+    assert comment_text.index('Текст перед первой картинкой') < comment_text.index('![capture.png](') < comment_text.index('Текст между картинками') < comment_text.index('![second.webp](') < comment_text.index('Текст после второй картинки')
+    assert 'mw-pending:' not in comment_text and 'remove.png' not in comment_text
     assert 'https://cdn.example.test/files/' in comment_text
     page.wait_for_function("Object.values(window.__taskyFixture.task(5513).files).filter(f=>f.name==='capture.png').length===1")
     expect(button('Просмотр capture.png')).to_have_count(1)
@@ -652,7 +649,7 @@ with sync_playwright() as pw:
     expect(button('Скачать second.webp')).to_have_count(0)
     expect(button('Скачать capture.png')).to_have_count(0)
 
-    # Even when the separate upload endpoint omits the CDN URL, native PNG upload works.
+    # When the upload response omits the CDN URL, use the registered task file.
     page.get_by_label('Комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('НачалоКонец')
@@ -662,8 +659,8 @@ with sync_playwright() as pw:
     prior_uploads=page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")
     button('Отправить').click()
     page.locator('.comment-composer.expanded').wait_for(state='detached')
-    assert last_req('addComment')['body']['type']=='multipart/form-data'
-    assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads
+    assert '![protected.png](https://api.tasky.online/' in json.loads(last_req('addComment')['body']['text'])['text']
+    assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads+1
     expect(button('Просмотр protected.png')).to_have_count(1)
     # Non-native image formats still use the separate endpoint. A protected link is
     # allowed without blocking submission; the registered file remains accessible.
@@ -678,7 +675,7 @@ with sync_playwright() as pw:
     assert '![fallback.webp](https://api.tasky.online/v2/tasks/' in fallback and 'mw-pending:' not in fallback
     expect(button('Просмотр fallback.webp')).to_have_count(1)
     page.evaluate('window.__taskyFixture.omitImageUrl(false)')
-    # Native tail upload uses the server's Markdown instead of constructing a protected link.
+    # Preserve an image at the end of the comment.
     page.get_by_label('Комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('Картинка в конце')
@@ -686,29 +683,29 @@ with sync_playwright() as pw:
     expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     editor.press('Control+Enter')
     page.locator('.comment-composer.expanded').wait_for(state='detached')
-    assert last_req('addComment')['body']['type']=='multipart/form-data'
+    assert '![tail.png](' in json.loads(last_req('addComment')['body']['text'])['text']
     expect(button('Просмотр tail.png')).to_have_count(1)
 
-    # The paperclip must preserve a PNG as a downloadable document, not a second preview.
+    # File selection and paste both embed an image exactly once.
     page.get_by_label('Комментарий', exact=True).click()
     editor = page.get_by_label('Комментарий', exact=True)
     editor.fill('Документ через выбор файла')
     page.evaluate("window.__taskyFixture.nextPick([{name:'paperclip.png',mime:'image/png'}])")
-    button('Выбрать файлы').click()
-    expect(page.locator('.picked-files [data-presentation=document]').get_by_text('paperclip.png',exact=True)).to_be_visible()
+    composer.get_by_role('button',name='Выбрать файлы',exact=True).click()
+    expect(page.locator('.picked-files [data-presentation=image]').get_by_text('paperclip.png',exact=True)).to_be_visible()
     prior_uploads=page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")
     # Retry a rejected comment without uploading the already prepared file twice.
     page.evaluate('window.__taskyFixture.failNextCommentWrite()')
     button('Отправить').click()
     expect(page.locator('.comment-composer .error')).to_be_visible()
-    expect(page.locator('.picked-files').get_by_text('Документ · 0.00 МБ · Уже загружен',exact=True)).to_be_visible()
+    expect(page.locator('.picked-files').get_by_text('Изображение · 0.00 МБ · Уже загружен',exact=True)).to_be_visible()
     button('Отправить').click()
     page.locator('.comment-composer.expanded').wait_for(state='detached')
     assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads+1
     comment_text=json.loads(last_req('addComment')['body']['text'])['text']
-    assert '[paperclip.png](' in comment_text and '#mw-document)' in comment_text and '![paperclip.png]' not in comment_text
-    expect(button('Скачать paperclip.png')).to_have_count(1)
-    expect(button('Просмотр paperclip.png')).to_have_count(0)
+    assert '![paperclip.png](' in comment_text and 'mw-pending:' not in comment_text
+    expect(button('Скачать paperclip.png')).to_have_count(0)
+    expect(button('Просмотр paperclip.png')).to_have_count(1)
     button('Карточка').click()
     description = page.get_by_label('Описание задачи',exact=True)
     expect(description).to_be_editable()
@@ -720,8 +717,8 @@ with sync_playwright() as pw:
     expect(page.locator('.picked-files [data-presentation=image]').get_by_text('inline.JPG',exact=True)).to_be_visible()
     expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     page.evaluate("window.__taskyFixture.nextPick([{name:'description-paperclip.jpg',mime:'image/jpeg'}])")
-    button('Выбрать файлы').click()
-    expect(page.locator('.picked-files [data-presentation=document]').get_by_text('description-paperclip.jpg',exact=True)).to_be_visible()
+    page.locator('.task-description').get_by_role('button',name='Выбрать файлы',exact=True).click()
+    expect(page.locator('.picked-files [data-presentation=image]').get_by_text('description-paperclip.jpg',exact=True)).to_be_visible()
     snapshot('description-attachment-queue')
     # Complete editing via focus exit. A screenshot can outlast the autosave debounce.
     page.evaluate("""() => { const editor=document.querySelector('.task-description .rich-editor');
@@ -734,8 +731,8 @@ with sync_playwright() as pw:
     expect(page.locator('.markdown').get_by_role('button',name='Скачать description.txt').first).to_be_visible()
     expect(page.locator('.markdown').get_by_role('button',name='Просмотр inline.JPG',exact=True)).to_have_count(1)
     expect(page.locator('.markdown').get_by_role('button',name='Скачать inline.JPG',exact=True)).to_have_count(0)
-    expect(page.locator('.markdown').get_by_role('button',name='Скачать description-paperclip.jpg',exact=True)).to_have_count(1)
-    expect(page.locator('.markdown').get_by_role('button',name='Просмотр description-paperclip.jpg',exact=True)).to_have_count(0)
+    expect(page.locator('.markdown').get_by_role('button',name='Скачать description-paperclip.jpg',exact=True)).to_have_count(0)
+    expect(page.locator('.markdown').get_by_role('button',name='Просмотр description-paperclip.jpg',exact=True)).to_have_count(1)
     for filename in ['inline.JPG','capture.png','second.webp','protected.png','fallback.webp','tail.png']:
         expect(page.locator('.attachment-registry').get_by_role('button',name='Скачать '+filename,exact=True)).to_have_count(1)
         expect(page.locator('.attachment-registry').get_by_role('button',name='Скачать '+filename,exact=True)).to_be_visible()
@@ -1012,7 +1009,7 @@ with sync_playwright() as pw:
     snapshot('report')
     wait_req('getProjectReport')
     # The shared header also expands project report filters from the title.
-    geometry = page.locator('.filter-toggle').evaluate("el=>{const h=el.closest('.topbar'),a=h.getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect(),s=h.querySelector('.current-filter').getBoundingClientRect(),b=el.getBoundingClientRect(),grid=getComputedStyle(el.parentElement),style=getComputedStyle(el);const hidden=el.hidden,layout={rows:grid.gridTemplateRows,columns:grid.gridTemplateColumns,position:style.position,display:style.display};let without;try{el.hidden=true;without=h.getBoundingClientRect().height;}finally{el.hidden=hidden;}const xError=Math.abs(a.left+a.width/2-r.left-r.width/2),yError=Math.abs(s.top+s.height/2-r.top-r.height/2),overlap=Math.max(0,s.right-b.left),heightDelta=Math.abs(a.height-without);return {ok:!hidden&&b.width>0&&b.height>0&&r.width>0&&r.height>0&&xError<=1&&yError<=1&&overlap<=1&&heightDelta<=.5&&a.height<=68,xError,yError,overlap,heightDelta,headerHeight:a.height,heightWithoutToggle:without,header:a.toJSON(),arrow:r.toJSON(),summary:s.toJSON(),button:b.toJSON(),layout,viewport:innerWidth};}")
+    geometry = page.locator('.filter-toggle').evaluate("el=>{const h=el.closest('.topbar'),a=h.getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect(),s=h.querySelector('.current-filter').getBoundingClientRect(),b=el.getBoundingClientRect(),grid=getComputedStyle(el.parentElement),style=getComputedStyle(el);const hidden=el.hidden,layout={rows:grid.gridTemplateRows,columns:grid.gridTemplateColumns,position:style.position,display:style.display};let without;try{el.hidden=true;without=h.getBoundingClientRect().height;}finally{el.hidden=hidden;}const xError=Math.abs(a.left+a.width/2-r.left-r.width/2),yError=Math.abs(s.top+s.height/2-r.top-r.height/2),overlap=Math.max(0,s.right-b.left),heightDelta=Math.abs(a.height-without);return {ok:!hidden&&b.width>0&&b.height>0&&r.width>0&&r.height>0&&xError<=1&&yError<=1&&overlap<=1&&heightDelta<=.5&&a.height-(h.querySelector('.header-task-link')?.offsetWidth&&innerWidth<=1100?36:0)<=68,xError,yError,overlap,heightDelta,headerHeight:a.height,heightWithoutToggle:without,header:a.toJSON(),arrow:r.toJSON(),summary:s.toJSON(),button:b.toJSON(),layout,viewport:innerWidth};}")
     assert geometry['ok'], geometry
     if page.locator('.filter-toggle').get_attribute('aria-expanded')=='true':
         page.locator('.filter-toggle').click()

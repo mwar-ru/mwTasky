@@ -1655,3 +1655,30 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .task-history-event .event-disclosure[aria-expanded=true] svg {transform:rotate(180deg)}
 .task-history-event .event-data {grid-column:1/-1;min-width:0;margin-top:5px;max-width:100%;font-size:11px}
 .task-history-event .event-data[hidden] {display:none}
+
+/* Keep the actions inside the padded header and reserve a full slot for AI. */
+#app.side-layout .wide-page-actions {right:68px}
+#app.side-layout .board-head .board-menu {right:68px}
+#app.side-layout .board-head .wide-page-actions {right:108px}
+#app .topbar:has(> .header-task-link) {position:relative}
+.header-task-link {position:absolute;display:flex;align-items:center;gap:3px;z-index:2}
+.header-task-link input {width:100%;min-width:0;height:30px;padding:3px 6px}
+.header-task-link button {flex:none;width:30px;height:30px;min-height:0;padding:4px}
+#app.in-ai .header-task-link {display:none}
+@media(min-width:1101px){
+  .header-task-link {width:210px;right:250px;top:50%;transform:translateY(-50%)}
+  .board-head .header-task-link {right:290px}
+  #app.side-layout .topbar:has(.header-task-link) :is(.top-account,h1) {margin-inline-end:460px}
+  #app.side-layout .board-head .board-identity {margin-inline-end:490px}
+  #app.side-layout .board-head .board-heading h1 {margin-inline-end:0}
+}
+@media(max-width:1100px){
+  #app.page-shell:not(.in-ai) > .topbar:has(> .header-task-link) {height:calc(94px + env(safe-area-inset-top));padding-bottom:40px}
+  .header-task-link {left:12px;bottom:4px;width:min(270px,calc(100% - 24px))}
+  #app.side-layout:not(.in-ai) .topbar:has(.header-task-link) :is(.wide-page-actions,.board-menu),
+  #app:not(.in-ai) .board-head:has(.header-task-link) .board-menu {top:calc(50% - 18px)}
+}
+.attachment-queue:not(:has(.picked-files > *,.attachment-import-status:not(:empty))) {display:none}
+.attachment-queue {min-width:0;max-height:min(20dvh,140px);overflow:auto}
+.comment-composer .comment-editor .markdown.rich-editor {overflow:auto;overscroll-behavior:contain;min-width:0;max-width:100%}
+.comment-editor .rich-editor :is(.pending-inline-preview,.inline-image,img) {max-width:100%;box-sizing:border-box}
