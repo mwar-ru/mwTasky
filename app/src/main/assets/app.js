@@ -881,6 +881,7 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
     if(root)history=[];
     else if(!same&&!replaceHistory)history.push({route:{...route},key:currentView?.key,feedEvents:route.name==='notifications'&&next.fromFeed?
         [...currentView.node.querySelectorAll('.notification-card')].map(node=>node.feedEntry).filter(Boolean):undefined,scroll:pageScroller()?.scrollTop||0,context:filterContext()});
+    sidebarOverlay=false;
     leaveView();
     applyViewState?.();
     route=next;
@@ -888,6 +889,7 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
 }
 function tab(name){go(name,{},true,undefined,true);}
 function back() {
+    if(sidebarOverlay&&!activeModal&&!activeImageScreen){sidebarOverlay=false;syncLayout();return true;}
     const choices=app.querySelector('.project-choices');
     if(choices&&!activeModal){choices.remove();return true;}
     if(activeImageScreen){closeImageScreen();return true;}
@@ -916,17 +918,17 @@ document.addEventListener('keydown',event=>{
 });
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
 function sideLayout(){return desktop?innerWidth>600:innerWidth>=650&&innerWidth>innerHeight;}
-let sidebarCollapsed=false,showTaskHistory=false;
+let sidebarOverlay=false,sidebarCollapsed=false,showTaskHistory=false;
 try{
     sidebarCollapsed=localStorage.getItem('sidebar-collapsed')==='true';
     showTaskHistory=localStorage.getItem('task-history-visible')==='true';
 }catch{}
-function compactSidebar(){return sideLayout()&&(innerWidth<=900||sidebarCollapsed);}
+function compactSidebar(){return sideLayout()&&((innerWidth<=900?!sidebarOverlay:sidebarCollapsed));}
 function paintSidebarToggle(){
     const toggle=app.querySelector('.sidebar-toggle');
     if(!toggle)return;
     const label=compactSidebar()?'Развернуть боковую панель':'Свернуть боковую панель';
-    toggle.disabled=innerWidth<=900;
+    toggle.disabled=false;
     toggle.setAttribute('aria-label',label);
     toggle.setAttribute('aria-expanded',String(!compactSidebar()));
     toggle.title=label;
@@ -956,10 +958,10 @@ async function paintSidebarProjects(box){
         box.hidden=!favorites.size;
         if(!favorites.size)return;
         const scroll=direction=>{
-            const nodes=[...box.children];
-            const first=nodes.findIndex(n=>n.getBoundingClientRect().bottom>box.getBoundingClientRect().top+1);
-            const next=nodes[Math.max(0,Math.min(first+direction*2,nodes.length-1))];
-            if(next)box.scrollBy({top:next.getBoundingClientRect().top-box.getBoundingClientRect().top,behavior:'smooth'});
+            const first=box.firstElementChild,third=box.children[2];
+            const step=third?third.offsetTop-first.offsetTop:first.offsetHeight*2;
+            const end=Math.max(0,box.scrollHeight-box.clientHeight);
+            box.scrollTo({top:Math.max(0,Math.min(end,box.scrollTop+direction*step)),behavior:'smooth'});
         };
         const arrow=(direction,label)=>b(ico(direction<0?'up':'down'),()=>scroll(direction),'sidebar-scroll-next '+(direction<0?'up':'down'),{'aria-label':label});
         const up=arrow(-1,'Прокрутить избранные проекты вверх'),down=arrow(1,'Прокрутить избранные проекты вниз');
@@ -974,7 +976,15 @@ async function paintSidebarProjects(box){
         observer.observe(box);sync();
     }catch{}
 }
+document.addEventListener('pointerdown',event=>{
+    if(sidebarOverlay&&!event.target.closest('.bottom-nav')){
+        sidebarOverlay=false;
+        syncLayout();
+    }
+},true);
 function syncLayout(){
+    if(innerWidth>900||!sideLayout())sidebarOverlay=false;
+    app.classList.toggle('sidebar-overlay',sidebarOverlay);
     const side=sideLayout(),compact=compactSidebar();
     const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
@@ -995,6 +1005,7 @@ function nav(){
     const active=desktop&&route.name==='reports'?route.name:rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},
         b([div('brand-mark',ico('tasks')),div('grow',h('strong',{text:'mwTasky'})),div('sidebar-chevron',ico('chevron'))],()=>{
+            if(innerWidth<=900){sidebarOverlay=!sidebarOverlay;syncLayout();return;}
             sidebarCollapsed=!sidebarCollapsed;
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
@@ -2860,7 +2871,18 @@ function taskRow(task) {
             task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null),activityLine(task.id)));
 }
 function taskActions(task,details=false,historyToggle=null) {
-    const actions = [b('Открыть задачу', () => go('task', {id:task.id}), 'secondary full'),b([ico('link'),'Копировать ссылку'],()=>copyTaskLink(task),'secondary full')];
+    const actions = [b([ico('link'),'Копировать ссылку'],()=>copyTaskLink(task),'secondary full')];
+    if(!details)actions.unshift(b('Открыть задачу',()=>go('task',{id:task.id}),'secondary full'));
+    if(details&&can('tasks:write')){
+        const key=timerPreferenceKey(task.id),model=taskTimerModel(task.id,task);
+        const choice=h('input',{type:'checkbox',checked:model.running||(!model.blocked&&localStorage.getItem(key)!=='off'),
+            disabled:model.running||model.blocked});
+        choice.addEventListener('change',()=>{
+            if(choice.checked)localStorage.removeItem(key);else localStorage.setItem(key,'off');
+            refreshTimerUi(task.id);
+        });
+        actions.push(h('label',{class:'choice',title:model.running?'Сначала остановите таймер':model.blocked?'Трекер отключён в Tasky':'Настройка для этой задачи на устройстве'},choice,'Учёт времени на этом устройстве'));
+    }
     if(historyToggle)actions.unshift(h('label',{class:'choice'},historyToggle,'События в комментариях'));
     if (can('tasks:write')) {
         if (!details && (task.state !== 'review' || canReviewTask(task))) {
@@ -2962,6 +2984,7 @@ function rememberTimerData(data, operation, version) {
         if (String(lastTimerTaskId) === key) lastTimerTask = isMyTimerTask(task) ? task : null;
     }
 }
+function timerPreferenceKey(id){return 'task-timer:'+activeProfileId+':'+id;}
 function taskTimerModel(id, fallback = {}) {
     const key = String(id), task = timerTasks.get(key) || fallback;
     const state = timerStates.get(key) || {};
@@ -2979,14 +3002,14 @@ function taskTimerModel(id, fallback = {}) {
         id:Number(id), task, known, running, work_time:work,
         title:current?.title || task.title || 'Задача #' + id,
         total:Math.max(0, base + (running ? Math.floor(Math.max(0, Date.now() - loaded) / 1000) : 0)),
-        canStart:!running && task.state === 'open' && isMyTimerTask(task) && state.blocked !== true,
+        canStart:!running && task.state === 'open' && isMyTimerTask(task) && state.blocked !== true && localStorage.getItem(timerPreferenceKey(id))!=='off',
         blocked:state.blocked === true
     };
 }
 function timerCounter(model, className = 'timer-digits') {
     return h('span', {
         class:className,
-        text:model.known ? A.duration(model.total) : '—',
+        text:A.duration(model.total),
         title:model.known ? 'Учтённое время' : 'Сервис не вернул учтённое время',
         ...(model.running && model.known ? {'data-timer':String(model.total), 'data-loaded':String(Date.now())} : {})
     });
@@ -3034,8 +3057,8 @@ function dockActions(model,...extra) {
 function taskTimerPart(task, place) {
     const model = taskTimerModel(task.id, task);
     const counter=timerCounter(model,place==='row'?'task-time timer-digits':'timer-digits');
-    const display=place==='detail'&&model.known&&can('tasks:write')
-        ? b(counter,()=>timerEdit(model.id),'task-time-edit',{'aria-label':'Изменить время',title:'Изменить учтённое время'})
+    const display=place==='detail'&&!model.running&&can('tasks:write')
+        ? timerEditor(model)
         : counter;
     const node = div(place === 'row' ? 'task-row-timer' : 'task-inline-timer row',
         place === 'row' ? null : ico('clock'),
@@ -3062,7 +3085,7 @@ function refreshTimerDock() {
     const routeHidden=!model||(!side&&(route.name==='more'||(route.name==='task'&&String(route.id)===String(model.id))));
     const signature=model?timerSignature(model):null;
     const matches=!!dockCollapsed&&!!signature&&!!model;
-    const inHeader=!routeHidden&&(!side||desktop)&&matches&&dockCollapsed.hidden===true;
+    const inHeader=!routeHidden&&!side&&matches&&dockCollapsed.hidden===true;
     const head=app.querySelector('.topbar');
     head?.classList.toggle('with-timer-title',inHeader);
     const oldTitle=head?.querySelector('.header-timer');
@@ -3075,18 +3098,19 @@ function refreshTimerDock() {
         if(!oldTitle)head.append(button);
     }else oldTitle?.remove();
     const hidden=routeHidden||inHeader;
-    const collapsed=side&&compact&&!matches? !sideTimerExpanded : matches&&!dockCollapsed.hidden;
+    const collapsed=side?compact&&!sideTimerExpanded:matches&&!dockCollapsed.hidden;
     app.classList.toggle('dock-collapsed',!hidden&&collapsed&&!side);
     app.classList.toggle('has-timer-dock',!hidden&&!side);
     if(hidden){previous?.remove();return;}
     const state=(model.running?'Идёт':'Остановлен')+(timerSyncError?' · не удалось обновить':'');
     const main=b([h('strong',{class:'timer-dock-title',text:model.title}),h('span',{class:'timer-dock-state',text:state}),timerCounter(model,'timer-dock-time timer-digits'),activityLine(model.id)],()=>go('task',{id:model.id}),'timer-dock-main',{'aria-label':'Открыть задачу таймера #'+model.id});
-    const toggleAction=()=>{if(side&&compact){sideTimerExpanded=collapsed;try{localStorage.setItem('sidebar-timer:'+activeProfileId,sideTimerExpanded?'expanded':'collapsed');}catch{}if(matches)changeDock(null);}else changeDock(collapsed?null:signature);refreshTimerDock();};
+    const toggleAction=()=>{if(side&&compact){sideTimerExpanded=collapsed;try{localStorage.setItem('sidebar-timer:'+activeProfileId,sideTimerExpanded?'expanded':'collapsed');}catch{}}else changeDock(collapsed?null:signature);refreshTimerDock();};
     const toggle=b(ico(side?(collapsed?'chevron':'back'):(collapsed?'up':'down')),toggleAction,'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер','aria-expanded':String(!collapsed)});
     const close=b(ico('close'),()=>{changeDock({...signature,hidden:true});refreshTimerDock();app.querySelector('.header-timer')?.focus({preventScroll:true});},'icon-btn dock-close',{'aria-label':'Скрыть плашку таймера',title:'Показать название в верхней панели'});
     const mini=b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),timerCounter(model,'timer-dock-time timer-digits')],toggleAction,'dock-mini',{'aria-label':collapsed?'Развернуть плашку таймера':'Свернуть плашку таймера'});
     const dock=h('section',{class:'timer-dock '+(model.running?'is-running':'is-paused')+(collapsed?' collapsed':'')+(side?' sidebar-dock':'')+(compact?' sidebar-dock-compact':'')+(compact&&!collapsed?' sidebar-dock-expanded':''),'aria-label':'Таймер задачи','data-task-id':String(model.id),'data-timer-status':model.running?'running':'paused'},
-        compact?[mini,toggle,!collapsed?div('sidebar-dock-popover',main,dockActions(model,desktop?close:null)):null]:collapsed?[mini,toggle,close]:[main,dockActions(model,(!side||desktop)?toggle:null,(!side||desktop)?close:null)]);
+        compact?[b(h('strong',{class:'dock-mini-title',text:model.title}),toggleAction,'dock-mini',{title:model.title}),toggle,
+            collapsed?timerControl(model,'dock'):div('sidebar-dock-popover',main,dockActions(model))]:collapsed?[mini,toggle,close]:[main,dockActions(model,side?null:toggle,side?null:close)]);
     const target=side&&slot?slot:app;
     if(previous?.parentElement===target)previous.replaceWith(dock);else{previous?.remove();target.append(dock);}
 }
@@ -3107,6 +3131,8 @@ function refreshTimerUi(onlyId=null) {
     for (const node of document.querySelectorAll('[data-task-timer-id][data-timer-place]')) {
         const id = node.dataset.taskTimerId;
         if(onlyId!==null&&Number(id)!==Number(onlyId))continue;
+        const activeEditor=node.querySelector('.task-time-edit');
+        if(activeEditor&&(activeEditor.contains(document.activeElement)||activeEditor.dataset.dirty==='true')&&!taskTimerModel(id).running)continue;
         const next=taskTimerPart(timerTasks.get(String(id)) || {id:Number(id)}, node.dataset.timerPlace);
         const currentControl=node.querySelector('button'),nextControl=next.querySelector('button');
         if(node.dataset.timerPlace==='row'&&node.className===next.className&&currentControl?.dataset.timerControl===nextControl?.dataset.timerControl&&currentControl?.disabled===nextControl?.disabled){
@@ -3813,8 +3839,6 @@ function taskProperty(title, value, action, accessibleName) {
     return action ? b(content, action, 'task-property-button', {'aria-label':accessibleName}) : div('task-property-button', content);
 }
 function inlineTaskTimer(task) {
-    const model=taskTimerModel(task.id,task);
-    if (!model.known && !(can('tasks:write') && model.canStart)) return null;
     return taskTimerPart(task, 'detail');
 }
 // Unsaved field edits are account-scoped and survive navigation/redraw in this process.
@@ -4303,22 +4327,30 @@ async function timerAction(id, action, workTime) {
         }
     }
 }
-function timerEdit(id) {
-    const model=taskTimerModel(id), amount=model.work_time;
-    const reset=b('Сбросить',()=>{
-        if(busy)return;
-        for(const input of editor.content.querySelectorAll('input'))input.value='0';
-    },'quiet');
-    const editor=form('Учтённое время', [
-        numField('hours','Часы',Math.floor(amount/3600),{required:true}),
-        numField('minutes','Минуты',Math.floor(amount/60)%60,{required:true}),
-        numField('seconds','Секунды',amount%60,{required:true})
-    ], async ({hours,minutes,seconds})=>{
-        if(hours<0||hours>999||minutes<0||minutes>59||seconds<0||seconds>59)
-            throw Error('Введите время от 00:00:00 до 999:59:59');
-        const duration=hours*3600+minutes*60+seconds;
-        return duration===0?timerAction(id,'clear'):timerAction(id,'edit',duration);
-    },{extra:reset,intro:model.running?'Таймер запущен. Здесь показано учтённое время без текущего интервала.':null});
+function timerEditor(model){
+    const original=A.duration(model.work_time);
+    const field=h('input',{type:'text',value:original,maxLength:9,'aria-label':'Изменить время',
+        title:'Учтённое время в формате ЧЧ:ММ:СС',autocomplete:'off',spellcheck:false});
+    const editor=div('task-time-edit');
+    const save=b(ico('check'),async()=>{
+        const match=/^(\d{1,3}):([0-5]?\d):([0-5]?\d)$/.exec(field.value.trim());
+        if(!match){field.setCustomValidity('Введите часы, минуты и секунды, например 0:0:0');field.reportValidity();return;}
+        save.disabled=true;field.readOnly=true;
+        const ok=await timerAction(model.id,'edit',Number(match[1])*3600+Number(match[2])*60+Number(match[3]));
+        field.readOnly=false;save.disabled=false;
+        if(ok){field.value=A.duration(taskTimerModel(model.id).work_time);field.defaultValue=field.value;update();}
+    },'quiet',{'aria-label':'Сохранить время',title:'Сохранить время'});
+    function update(){
+        field.setCustomValidity('');
+        const dirty=field.value!==field.defaultValue;
+        editor.dataset.dirty=String(dirty);save.hidden=!dirty;
+    }
+    field.defaultValue=original;field.addEventListener('input',update);
+    field.addEventListener('keydown',e=>{
+        if(e.key==='Enter'){e.preventDefault();if(!save.hidden&&!save.disabled)save.click();}
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();field.value=field.defaultValue;update();field.blur();}
+    });
+    add(editor,field,save);update();return editor;
 }
 async function timerScreen(host, alive) {
     const panel = div('stack', busyBox());
@@ -4681,7 +4713,7 @@ function mountBoardMinimap(board,stages){
     });
     map.addEventListener('pointermove',e=>{if(map.hasPointerCapture(e.pointerId))seek(e);});
     map.addEventListener('keydown',e=>{
-        const step=board.children[1]?board.children[1].offsetLeft-board.firstElementChild.offsetLeft:board.clientWidth;
+        const step=board.firstElementChild.children[1]?board.firstElementChild.children[1].offsetLeft-board.firstElementChild.children[0].offsetLeft:board.clientWidth;
         const targets={Home:0,End:board.scrollWidth,ArrowLeft:board.scrollLeft-step,ArrowRight:board.scrollLeft+step};
         if(Object.hasOwn(targets,e.key)){e.preventDefault();board.scrollLeft=targets[e.key];}
     });
@@ -4691,7 +4723,7 @@ function mountBoardMinimap(board,stages){
 }
 function desktopBoardControls(board){
     const shift=direction=>{
-        const columns=board.children;
+        const columns=board.firstElementChild.children;
         if(columns.length<2)return;
         const step=columns[1].offsetLeft-columns[0].offsetLeft;
         board.scrollBy({left:step*direction,behavior:'smooth'});
@@ -4823,7 +4855,7 @@ async function boardScreen(host, alive, currentRoute) {
         return;
     }
     if(!visible.length){add(host,empty(columns.length?'Выберите этапы в фильтре':'У проекта нет этапов'));return;}
-    const board=div('kanban-board');add(host,div('kanban-viewport',board));
+    const track=div('kanban-track'),board=div('kanban-board',track);add(host,div('kanban-viewport',board));
     let paginationTimer=0;
     board.addEventListener('scroll',()=>{
         if(paginationTimer)return;
@@ -4836,10 +4868,10 @@ async function boardScreen(host, alive, currentRoute) {
         const column=h('section',{class:'kanban-column','data-stage-id':stage.id},h('h2',{},stageLabel(stage),can('tasks:write')?b(ico('plus'),()=>taskForm(null,null,project.id,stage),'quiet stage-create',{'aria-label':'Новая задача в этапе «'+stage.name+'»'}):null));
         const tint=taskyColor(stage.color);
         if(tint)column.style.setProperty('--stage-color',tint);
-        add(board,column);
+        add(track,column);
         listPage(column,alive,'listStageTasks',{path:{project_id:project.id,stage_id:stage.id},query},'tasks',
             task=>renderTask(task,stage),{empty:'Колонка пуста',listClass:'tasks-list'});
-        if(stage.id===currentRoute.stageId)board.scrollLeft=column.offsetLeft-board.firstElementChild.offsetLeft;
+        if(stage.id===currentRoute.stageId)board.scrollLeft=column.offsetLeft-track.firstElementChild.offsetLeft;
     }
     mountBoardMinimap(board,visible);
     if(desktop)desktopBoardControls(board);

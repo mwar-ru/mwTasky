@@ -1532,11 +1532,30 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   #app.desktop-companion-open:has(> .feed-companion) {padding-left:var(--side-nav,0px)}
   #app > .feed-companion {display:none}
 }
-.kanban-viewport > .kanban-board {
-  display:grid;
-  grid-auto-flow:column;
-  grid-auto-columns:clamp(350px,calc((100% - 30px)/4),410px);
-  grid-template-rows:minmax(100%,max-content);
-  justify-content:start;
+/* The viewport scrolls. Its inner track grows with the longest stage. */
+.kanban-viewport > .kanban-board {display:block;padding-inline:0;container-type:inline-size}
+.kanban-track {display:grid;grid-auto-flow:column;grid-auto-columns:clamp(350px,calc((100cqw - 46px)/4),410px);gap:10px;width:max-content;min-height:100%;box-sizing:border-box;padding-inline:8px}
+@media(max-width:390px){.kanban-track {grid-auto-columns:calc((100cqw - 16px)*.96)}}
+.kanban-column {background:color-mix(in srgb,var(--stage-color,var(--surface)) 13%,transparent)}
+.kanban-column > h2 {background:color-mix(in srgb,var(--stage-color,var(--surface)) 13%,var(--surface))}
+#app .sidebar-scroll-next::after {display:none}
+#app .sidebar-scroll-next.up:not([hidden]) + .sidebar-projects {
+  border-top:0;margin-block:0;padding-block:0;
+  --fade-start:16px;--fade-end:16px;
+  mask-image:linear-gradient(to bottom,transparent,#000 var(--fade-start),#000 calc(100% - var(--fade-end)),transparent);
 }
-@media(max-width:390px){.kanban-viewport > .kanban-board {grid-auto-columns:96%}}
+#app .sidebar-scroll-next.up:disabled + .sidebar-projects {--fade-start:0px}
+#app .sidebar-projects:has(+ .sidebar-scroll-next.down:disabled) {--fade-end:0px}
+#app.side-layout.sidebar-overlay {--desktop-nav:76px}
+#app.side-layout.sidebar-overlay .bottom-nav {width:228px;z-index:32;box-shadow:4px 0 18px #0003}
+#app.sidebar-overlay .desktop-brand .grow,#app.sidebar-overlay .desktop-account-copy {display:block}
+#app.side-layout.sidebar-overlay :is(.desktop-brand,.desktop-account){justify-content:flex-start}
+#app.side-compact .timer-dock.sidebar-dock-compact {padding:3px 14px 3px 2px;box-sizing:border-box;align-items:stretch}
+#app.side-compact .sidebar-dock-compact > .dock-toggle {position:absolute;inset:0 0 0 auto;width:14px;min-width:14px;height:100%;min-height:0;border:0;padding:0;background:transparent;color:var(--text);box-shadow:none}
+#app.side-compact .sidebar-dock-compact > .dock-toggle svg {width:12px}
+#app.side-compact .sidebar-dock-compact .dock-mini-title {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;overflow-wrap:anywhere;font-size:10px;line-height:1.2}
+#app.side-compact .sidebar-dock-popover {width:min(calc(601px - var(--side-nav) - 16px),calc(100vw - var(--side-nav) - 16px));box-sizing:border-box}
+.task-topbar .task-time-edit {display:inline-flex;align-items:center;gap:2px}
+.task-topbar .task-time-edit input {width:9ch;min-width:0;margin:0;padding:2px 0;border:0;background:transparent;color:inherit;text-align:center;font:inherit;font-variant-numeric:tabular-nums}
+.task-topbar .task-time-edit button {min-width:24px;min-height:28px;padding:2px}
+.task-topbar .task-time-edit button[hidden] {display:none}

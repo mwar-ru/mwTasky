@@ -158,6 +158,16 @@ with sync_playwright() as pw:
     finish_and_restart()
     dock.locator('.dock-toggle').click()
     expect(dock.locator('.sidebar-dock-popover')).to_have_count(0)
+    expect(dock.locator('.dock-mini-title')).to_be_visible()
+    expect(dock.locator('[data-timer-control]')).to_be_visible()
+    sidebar_toggle=page.locator('.sidebar-toggle')
+    content_left=page.locator('.page-scroll').bounding_box()['x']
+    sidebar_toggle.click()
+    expect(sidebar_toggle).to_have_attribute('aria-expanded','true')
+    expect(dock.locator('.dock-close,.dock-toggle')).to_have_count(0)
+    assert abs(page.locator('.page-scroll').bounding_box()['x']-content_left)<1
+    page.mouse.click(840,48)
+    expect(sidebar_toggle).to_have_attribute('aria-expanded','false')
     expect(state_action).to_have_count(0)
     page.set_viewport_size({'width':1200,'height':720})
     expect(page.locator('#app')).not_to_have_class(re.compile('side-compact'))
