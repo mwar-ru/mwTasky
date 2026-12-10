@@ -71,11 +71,13 @@ with sync_playwright() as pw:
         page.screenshot(path=str(SHOTS/f'compact-tasks-{width}.png'),animations='disabled')
     page.set_viewport_size({'width':1440,'height':900})
     wide=row(5513)
-    menu=wide.locator('.task-row-menu').bounding_box()
-    play=wide.locator('.task-timer-action').bounding_box()
-    time_box=wide.locator('.task-time').bounding_box()
-    assert play['x']+play['width']<=time_box['x']+1 and time_box['x']+time_box['width']<=menu['x']+1
-    assert abs(play['y']+play['height']/2-menu['y']-menu['height']/2)<2
+    expect(wide.locator('.task-row-actions')).to_have_css('display','grid')
+    menu,play,time_box=wide.evaluate("""row=>['.task-row-menu','.task-timer-action','.task-time']
+        .map(selector=>row.querySelector(selector).getBoundingClientRect().toJSON())""")
+    boxes=(play,time_box,menu)
+    assert play['right']<=time_box['left']+1 and time_box['right']<=menu['left']+1, boxes
+    centers=[box['y']+box['height']/2 for box in boxes]
+    assert max(centers)-min(centers)<2, boxes
     page.screenshot(path=str(SHOTS/'wide-task-list.png'),animations='disabled')
     page.set_viewport_size({'width':393,'height':852});page.emulate_media(reduced_motion='no-preference')
     button('Показать ещё').click();row(5516).wait_for()
