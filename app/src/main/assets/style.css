@@ -1700,6 +1700,21 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app:not(.in-ai) .topbar:has(.header-task-link) > .wide-page-actions {grid-column:5}
 #app:not(.in-ai) .topbar:has(.header-task-link) > .board-menu {grid-column:6}
 #app:not(.in-ai) .topbar:has(.header-task-link) > .ai-toggle {grid-column:7;width:40px}
+/* Keep the loaded project identity within the title band, including when
+   the back button, timer and link field all share a narrow header. */
+#app .board-head .board-identity {
+  container-type:inline-size;align-self:stretch;overflow:hidden;
+}
+#app .board-head .board-heading {
+  display:flex;flex-direction:column;justify-content:center;
+  flex:1 1 auto;min-width:0;
+}
+#app .board-head .board-heading :is(.eyebrow,h1) {
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0;
+}
+@container (max-width:180px) {
+  .board-identity > .board-badges {display:none}
+}
 /* The disclosure hit area stays inside the summary line. Clicks elsewhere
    in the header continue to use the existing header disclosure handler. */
 .topbar.has-filters .filter-toggle {height:10px;min-height:0}
