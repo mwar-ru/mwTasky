@@ -1,4 +1,4 @@
-name: Android, Windows and Linux CI
+name: Android, Windows, Linux and macOS CI
 on:
   push:
     branches: [main]
@@ -158,6 +158,8 @@ jobs:
             os: windows-2025
           - platform: linux
             os: ubuntu-24.04
+          - platform: macos
+            os: macos-15
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -229,6 +231,19 @@ jobs:
       - name: Package Linux x64
         if: matrix.platform == 'linux'
         run: npm run desktop:linux
+      - name: Package and verify universal macOS application
+        if: matrix.platform == 'macos'
+        run: |
+          npm run desktop:mac
+          image=desktop-dist/mwTasky-macOS-universal.dmg
+          mount="$RUNNER_TEMP/tasky-volume"
+          mkdir -p "$mount"
+          hdiutil attach "$image" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"' EXIT
+          bundle="$mount/mwTasky.app"
+          codesign --verify --deep --strict --verbose=2 "$bundle"
+          lipo -verify_arch arm64 x86_64 "$bundle/Contents/MacOS/mwTasky"
+          test -s "$bundle/Contents/Resources/app.asar"
       - name: Stage desktop packages and checksums
         run: node ci/stage-desktop.cjs ${{ matrix.platform }}
       - uses: actions/upload-artifact@v6
@@ -263,6 +278,10 @@ jobs:
         with:
           name: mwTasky-desktop-linux
           path: dist/linux
+      - uses: actions/download-artifact@v7
+        with:
+          name: mwTasky-desktop-macos
+          path: dist/macos
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

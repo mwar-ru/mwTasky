@@ -13,13 +13,25 @@ assert re.search(r"versionName\s+'"+re.escape(v)+r"'",pathlib.Path('app/build.gr
 PYMETA
 (cd dist && sha256sum --check SHA256SUMS.txt)
 (cd dist/windows && sha256sum --check SHA256SUMS-windows.txt)
+(cd dist/macos && sha256sum --check SHA256SUMS-macos.txt)
 (cd dist/linux && sha256sum --check SHA256SUMS-linux.txt)
 remote=$(git ls-remote origin refs/heads/main | cut -f1)
 if [[ "$remote" != "$GITHUB_SHA" ]]; then echo 'Main changed since this build; skipping obsolete release.'; exit 0; fi
 refs=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")
 if [[ -n "$refs" ]]; then
     if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
-        if [[ "$draft" == 'false' ]]; then echo "$tag already published; never replace an existing release."; exit 0; fi
+        if [[ "$draft" == 'false' ]]; then
+            # One-time addition when the preceding 0.8.32 CI published during rollout.
+            if [[ "$tag" == v0.8.32 ]]; then
+                files=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+                if ! grep -Fxq 'mwTasky-macOS-universal.dmg' <<< "$files"; then
+                    git fetch --no-tags origin "refs/tags/$tag"
+                    git diff --exit-code FETCH_HEAD HEAD -- app/src/main/assets desktop
+                    gh release upload "$tag" dist/macos/mwTasky-macOS-universal.dmg dist/macos/SHA256SUMS-macos.txt --repo "$GITHUB_REPOSITORY"
+                fi
+            fi
+            exit 0
+        fi
         echo "::error::A draft release for $tag already exists. Inspect the interrupted release before retrying."; exit 1
     fi
     tagged=$(printf '%s\n' "$refs" | awk 'END{print $1}')
@@ -29,4 +41,5 @@ fi
 gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "mwTasky $tag" --notes-file RELEASE_NOTES.md --latest \
   dist/mwTasky.apk dist/update.json dist/SHA256SUMS.txt \
   dist/windows/mwTasky-Windows-x64.exe dist/windows/SHA256SUMS-windows.txt \
-  dist/linux/mwTasky-Linux-x64.AppImage dist/linux/mwTasky-Linux-amd64.deb dist/linux/SHA256SUMS-linux.txt
+  dist/linux/mwTasky-Linux-x64.AppImage dist/linux/mwTasky-Linux-amd64.deb dist/linux/SHA256SUMS-linux.txt \
+  dist/macos/mwTasky-macOS-universal.dmg dist/macos/SHA256SUMS-macos.txt

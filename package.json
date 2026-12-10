@@ -2,7 +2,7 @@
   "name": "mwtaskyandroid",
   "version": "0.8.32",
   "private": true,
-  "description": "Independent Tasky REST API client for Android, Windows and Linux",
+  "description": "Independent Tasky REST API client for Android, Windows, Linux and macOS",
   "author": {
     "name": "mwTasky",
     "email": "359529075+mwar-ru@users.noreply.github.com"
@@ -14,7 +14,8 @@
     "desktop:smoke": "electron tests/desktop-smoke.cjs",
     "desktop:icon": "node desktop/icon.cjs",
     "desktop:win": "electron-builder --win nsis --x64 --publish never",
-    "desktop:linux": "electron-builder --linux AppImage deb --x64 --publish never"
+    "desktop:linux": "electron-builder --linux AppImage deb --x64 --publish never",
+    "desktop:mac": "electron-builder --mac dmg --universal --publish never"
   },
   "devDependencies": {
     "electron": "45.6.1",
@@ -96,6 +97,12 @@
     },
     "deb": {
       "artifactName": "mwTasky-Linux-amd64.deb"
+    },
+    "mac": {
+      "identity": "-",
+      "notarize": false,
+      "icon": "desktop/generated/icon.png",
+      "artifactName": "mwTasky-macOS-universal.dmg"
     }
   },
   "productName": "mwTasky"
