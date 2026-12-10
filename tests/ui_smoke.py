@@ -128,6 +128,10 @@ with sync_playwright() as pw:
     page.wait_for_function("!document.querySelector('.task-row[data-task-row-id=\"5513\"] .task-last-activity')?.textContent.includes('загрузка')")
     assert activity.evaluate("n=>getComputedStyle(n).whiteSpace==='nowrap'&&getComputedStyle(n).textOverflow==='ellipsis'")
     assert request_query('listTasks')['resp_id[]'] == ['10']
+    snapshot('task-filter-and-link')
+    filter_rect=page.locator('.filter-toggle').bounding_box()
+    link_rect=page.locator('.header-task-link input').bounding_box()
+    assert filter_rect and link_rect and filter_rect['y']+filter_rect['height']<=link_rect['y'], (filter_rect,link_rect)
     expect(button('Только мои')).to_have_attribute('aria-pressed', 'true')
     avatar_loaded(page.locator('.tasks-list'), 10)
     assert_no_horizontal_overflow()

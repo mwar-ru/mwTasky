@@ -1666,15 +1666,22 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .header-task-link button {flex:none;width:30px;height:30px;min-height:0;padding:4px}
 #app.in-ai .header-task-link {display:none}
 @media(min-width:1101px){
-  .header-task-link {width:210px;right:250px;top:50%;transform:translateY(-50%)}
-  .board-head .header-task-link {right:290px}
+  .header-task-link {width:min(210px,calc(50% - 274px));right:250px;top:50%;transform:translateY(-50%)}
+  .board-head .header-task-link {width:min(210px,calc(50% - 314px));right:290px}
   #app.side-layout .topbar:has(.header-task-link) :is(.top-account,h1) {margin-inline-end:460px}
   #app.side-layout .board-head .board-identity {margin-inline-end:490px}
   #app.side-layout .board-head .board-heading h1 {margin-inline-end:0}
 }
 @media(max-width:1100px){
-  #app.page-shell:not(.in-ai) > .topbar:has(> .header-task-link) {height:calc(94px + env(safe-area-inset-top));padding-bottom:40px}
-  .header-task-link {left:12px;bottom:4px;width:min(270px,calc(100% - 24px))}
+  #app.page-shell:not(.in-ai) > .topbar:has(> .header-task-link) {
+    display:grid;height:auto;grid-template-rows:minmax(48px,auto) auto;
+    row-gap:4px;padding-block:calc(4px + env(safe-area-inset-top)) 4px;
+  }
+  .topbar:has(> .header-task-link) > .topbar-main {grid-row:1;grid-column:1/-1}
+  .header-task-link {
+    position:static;grid-row:2;grid-column:1/-1;justify-self:start;
+    width:min(270px,100%);min-width:0;
+  }
   #app.side-layout:not(.in-ai) .topbar:has(.header-task-link) :is(.wide-page-actions,.board-menu),
   #app:not(.in-ai) .board-head:has(.header-task-link) .board-menu {top:calc(50% - 18px)}
 }
