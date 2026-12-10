@@ -202,6 +202,8 @@ function themePalette(value,mode){
     const primary=a.gradient?(window.CSS?.supports('background',srgb)?srgb:gradient):fill;
     // Only the page draws the wallpaper. Cards reveal that same continuous
     // background through their fill, without reducing foreground opacity.
+    const symbolContrast=back=>Math.min(...Array.from({length:21},(_,i)=>themeContrast(back,a.gradient?themeMix(stops[0],stops[1],i/20):fill)));
+    const symbolBack=symbolContrast(secondary)>=3?secondary:[surface,'#191a1c','#f5f5f6','#000000','#ffffff'].reduce((best,c)=>symbolContrast(c)>symbolContrast(best)?c:best,secondary);
     const translucent=color=>a.patternElements?'rgba('+themeRGB(color).join(',')+',0.72)':color;
     return {...Object.fromEntries(cards.map((color,i)=>['--card-tone-'+i,translucent(color)])),'--background-effects':effects.image,'--element-surface':translucent(cardSurface),'--element-hover':translucent(hoverSurface),'--element-secondary':translucent(cards[1]),'--task-panel':'rgba('+themeRGB(cardSurface).join(',')+',0.82)','--task-description-surface':'rgba('+themeRGB(cardSurface).join(',')+',0.92)','--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
         '--green':semantic(dark?'#86d4a3':'#2f7b50',dark?'#233d30':'#edf6ef'),
@@ -212,7 +214,7 @@ function themePalette(value,mode){
         '--accent':accents[0],'--accent2':fill,'--accent-alt':accents[2],'--accent-mid':accents[1],
         '--accent-ink':inks[0],'--accent-mid-ink':inks[1],'--accent-alt-ink':inks[2],
         '--action-text':foreground,'--tint':tints[0],'--tint-mid':tints[1],'--tint-alt':tints[2],
-        '--action-start':stops[0],'--action-end':stops[1],'--primary-fill':primary};
+        '--action-start':stops[0],'--action-end':stops[1],'--primary-fill':primary,'--symbol-back':symbolBack};
 }
 function paintPalette(node,value,mode){
     for(const [key,color] of Object.entries(themePalette(value,mode)))node.style.setProperty(key,color);
@@ -274,7 +276,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={reports:'M3 3v18h18 M7 17v-6 M12 17V6 M17 17v-9',panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -1000,7 +1002,8 @@ function syncLayout(){
 }
 function nav(){
     const items=[['tasks','Задачи','tasks:read','tasks'],['projects','Проекты','projects:read','projects'],['notifications','Лента','notifications:read','notifications']];
-    if(desktop)items.push(['reports','Отчёты','reports:read','tasks']);
+    items.push(['recent','Недавние','tasks:read','clock']);
+    if(desktop)items.push(['reports','Отчёты','reports:read','reports']);
     items.push(['more','Настройки',null,'gear']);
     const active=desktop&&route.name==='reports'?route.name:rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},
@@ -1010,7 +1013,7 @@ function nav(){
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
         },'desktop-brand sidebar-toggle'),
-        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>tab(k),'nav-btn '+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),
+        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),
             can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null),
         div('sidebar-bottom',div('sidebar-timer-slot'),b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Рабочие пространства',title:me.user.name+' · '+me.account.name})));
 }
@@ -1175,6 +1178,7 @@ function mountFilters(host,...controls){
     }
     const panel=div('filter-panel',h('span',{class:'filter-panel-label',text:'Фильтры'}),div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
     panel.id='page-filters';const open=filtersOpen();panel.hidden=!open;panel.inert=!open;
+    if(actions.classList.contains('quick-access'))panel.querySelector('.filter-controls').append(div('wide-filter-reset',resetFilterButton()));
     actions.after(panel);if(host.isConnected)syncFilterHeader(host);return panel;
 }
 function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
@@ -1203,6 +1207,10 @@ function header(){
         if(event.composedPath().some(node=>node instanceof Element&&node!==head&&node.matches('button,a,input,select,textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=button],.pull-indicator')))return;
         setFilters(!filtersOpen());
     });
+    if(['tasks','projects','notifications','board'].includes(route.name)){
+        const create=route.name==='projects'?(can('projects:write')?b([ico('plus'),'Новый проект'],createProject,'primary header-create'):null):newTaskAction(route.name==='board'?route.id:undefined);
+        head.append(div('wide-page-actions',create,b(ico('refresh'),refreshPage,'quiet page-refresh',{'aria-label':'Обновить',title:'Обновить'})));
+    }
     head.append(b(aiGlyph(),()=>aiToggle().catch(e=>toast(errText(e))),'ai-toggle',{'aria-label':'AI-анализ'}));
     aiMarkRunning(head);
     void aiRestoreUnread();
@@ -2925,10 +2933,20 @@ function notificationTaskLine(id){return h('p',{class:'notification-task','data-
 function activityComment(text){return markdown(String(text||''),false).textContent.replace(/\s+/g,' ').trim().slice(0,240);}
 function activityDate(e){const value=String(e?.created_at||e?.date||'').replace('T',' ');return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(value)?value:'';}
 function activityText(id){const entry=activityCache.get(String(id));if(!entry)return 'Последнее действие: загрузка…';if(entry.error)return entry.last?activityTextValue(entry.last)+' · не обновлено':'Последнее действие недоступно';if(!entry.last)return 'Нет доступных событий';return activityTextValue(entry.last)+(entry.partial?' · неполные данные':'');}
-function activityTextValue(e){const actor=e.owner_id?userName(e.owner_id):'Tasky';const verb=e.comment?'Комментарий'+(e.text?': '+activityComment(e.text):''):eventLabel(e.type);return actor+' · '+dateText(activityDate(e))+' · '+verb;}
-function activityLine(id){const text=activityText(id);return h('p',{class:'task-last-activity','data-task-activity':String(id),text,title:text});}
+function activityTextValue(e){const actor=e.owner_id?userName(e.owner_id):'Tasky';const verb=e.comment?'Комментарий'+(e.text?': '+activityComment(e.text):''):(eventChangeTitle(e)||eventLabel(e.type));return actor+' · '+dateText(activityDate(e))+' · '+verb;}
+function paintActivityLine(node){
+    const id=node.dataset.taskActivity,text=activityText(id);
+    if(node.title===text&&node.hasChildNodes())return;
+    const event=activityCache.get(String(id))?.last;
+    const plain=event&&!event.comment?eventChangeTitle(event):null;
+    const start=plain?text.indexOf(plain):-1;
+    if(start>=0)replace(node,text.slice(0,start),eventChangeTitle(event,true),text.slice(start+plain.length));
+    else node.textContent=text;
+    node.title=text;
+}
+function activityLine(id){const node=h('p',{class:'task-last-activity','data-task-activity':String(id)});paintActivityLine(node);return node;}
 function visibleActivityNode(n){const r=n.getBoundingClientRect();return r.width>0&&r.height>0&&r.bottom>0&&r.top<window.innerHeight&&r.right>0&&r.left<window.innerWidth;}
-function repaintActivity(){for(const n of document.querySelectorAll('[data-task-activity]')){const text=activityText(n.dataset.taskActivity);if(n.textContent!==text)n.textContent=text;n.title=text;}for(const n of document.querySelectorAll('[data-notification-task]')){const text=notificationTaskText(n.dataset.notificationTask);if(n.textContent!==text)n.textContent=text;}}
+function repaintActivity(){for(const n of document.querySelectorAll('[data-task-activity]'))paintActivityLine(n);for(const n of document.querySelectorAll('[data-notification-task]')){const text=notificationTaskText(n.dataset.notificationTask);if(n.textContent!==text)n.textContent=text;}}
 const ACTIVITY_CONCURRENCY=3,ACTIVITY_TTL=90000;
 function activityRateLimit(error){if(error?.status!==429)return false;const seconds=Number(/Retry-After: (\d+)/.exec(error.message)?.[1])||60;activityBackoff=Math.max(activityBackoff,Date.now()+Math.max(60,Math.min(seconds,3600))*1000);return true;}
 async function hydrateLoadedActivity(){
@@ -2970,7 +2988,7 @@ function taskRow(task) {
     const stateButton=b(marker,()=>canChange?quickState(task.id,task.state==='done'?'open':'done'):go('task',{id:task.id}),'task-state-button',{title:stateNames[task.state]||task.state,'aria-label':(stateNames[task.state]||task.state)+'. '+(canChange?action:'Открыть')+' задачу #'+task.id});
     return h('div',{class:'task-row','data-task-row-id':String(task.id),'data-task-state':task.state},stateButton,taskCard(task),
         div('task-row-actions',b(h('span',{class:'task-menu-dots','aria-hidden':'true',text:'⋯'}),()=>taskActions(task),'task-row-menu',{'aria-label':'Действия с задачей #'+task.id}),taskTimerPart(task,'row')),
-        div('task-row-meta',div('task-subline',div('row-projects',(task.projects||[]).map(projectBadge)),
+        div('task-row-meta',div('task-subline',div('row-projects',(task.projects||[]).reduceRight((tail,link)=>div('project-strip-part',projectBadge(link),tail),null)),
             div('row-facts',task.resp_id?h('span',{class:'task-assignee'},userBadge(task.resp_id)):null,
                 task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null,
                 task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null,activityLine(task.id)))));
@@ -4767,16 +4785,109 @@ const eventNames=Object.freeze({
     verifiable_changed:'Контроль завершения изменён',rotate_changed:'Повторение изменено',parent_changed:'Родительская задача изменена'
 });
 function eventLabel(type){const key=String(type||'').toLowerCase();if(Object.hasOwn(eventNames,key))return eventNames[key];const short=key.replace(/^task_/,'');return Object.hasOwn(eventNames,short)?eventNames[short]:'Изменение задачи';}
+// Use the historical endpoints from the event. The current task can already be in another stage.
+function projectEventChanges(event){
+    const type=String(event.type||'').replace(/^task_/,'');
+    if(!['stage_changed','stage_moved','project_move','project_moved','moved_in_project','project_stage_changed','projects_changed','project_added','project_removed','project_deleted'].includes(type))return [];
+    const d=event.data||{},common=d.project_id??d.project?.id;
+    const before=d.old_val??d.from,after=d.new_val??d.to;
+    const added=type==='project_added',removed=['project_removed','project_deleted'].includes(type);
+    const stageMove=!added&&!removed&&type!=='projects_changed';
+    function endpoint(value,stageOverride){
+        const obj=value&&typeof value==='object'?value:{};
+        const scalar=typeof value==='string'||typeof value==='number'?value:undefined;
+        const pid=obj.project_id??obj.project?.id??common??(!stageMove?(obj.id??scalar):undefined);
+        const sid=stageOverride??obj.stage_id??obj.stage?.id??(stageMove?(obj.id??scalar):undefined);
+        const project=projects.get(String(pid)),stage=stages.get(String(sid))||project?.stages?.find(item=>String(item.id)===String(sid));
+        return {pid,sid,project:{...project,...d.project,...obj.project,name:obj.project_name??obj.project?.name??d.project_name??d.project?.name??project?.name??(pid?'Проект #'+pid:'Проект не указан')},
+            stage:sid||obj.stage_name||obj.stage?.name?{...stage,...obj.stage,name:obj.stage_name??obj.stage?.name??stage?.name??'Этап #'+sid}:null};
+    }
+    function change(old,next,kind){
+        return {old,next,kind,project:(next||old).project};
+    }
+    if(type==='projects_changed'&&(Array.isArray(before)||Array.isArray(after))){
+        if(!Array.isArray(before)||!Array.isArray(after))return [];
+        const old=new Map(before.map(x=>endpoint(x)).map(x=>[String(x.pid),x]));
+        const next=new Map(after.map(x=>endpoint(x)).map(x=>[String(x.pid),x]));
+        const changes=[];
+        for(const [id,x] of old)if(!next.has(id))changes.push(change(x,null,'remove'));
+        for(const [id,x] of next){
+            if(!old.has(id))changes.push(change(null,x,'add'));
+            else if(String(old.get(id).sid)!==String(x.sid))changes.push(change(old.get(id),x,'move'));
+        }
+        return changes;
+    }
+    const old=endpoint(before,d.old_stage_id??d.from_stage_id??(removed?d.stage_id:null));
+    const next=endpoint(after,d.new_stage_id??d.to_stage_id??(!removed?d.stage_id:null));
+    if(!old.pid&&!next.pid&&!old.stage&&!next.stage&&!d.project_name&&!d.project?.name)return [];
+    if(added)return [change(null,next,'add')];
+    if(removed)return [change(old,null,'remove')];
+    if(old.pid&&next.pid&&String(old.pid)!==String(next.pid))return [change(old,null,'remove'),change(null,next,'add')];
+    return [change(old,next,'move')];
+}
+function fieldEventChange(event,rich){
+    const type=String(event.type||'').replace(/^task_/,''),d=event.data||{};
+    const state=value=>stateNames[value]||value;
+    const person=value=>rich&&Number(value)>0?userBadge(Number(value)):userName(value);
+    const date=value=>dateText(value);
+    const seconds=value=>Number.isFinite(Number(value))&&Number(value)>=0?A.duration(Number(value)):String(value);
+    const formats={resp_changed:person,title_changed:String,status_changed:state,state_changed:state,
+        deadline_changed:date,complete_changed:date,complete_at_changed:date,delay_changed:date,
+        timer_edit:seconds,work_time_changed:seconds,verifiable_changed:value=>['1','true'].includes(String(value))?'Включён':'Выключен'};
+    const fmt=Object.hasOwn(formats,type)?formats[type]:null;
+    const parts=[];
+    if(fmt){
+        for(const [key,prefix] of [['old_val','Было'],['new_val','Стало']]){
+            if(!Object.hasOwn(d,key)||typeof d[key]==='object'&&d[key]!==null)continue;
+            const both=Object.hasOwn(d,'old_val')&&Object.hasOwn(d,'new_val');
+            if(parts.length)parts.push(' → ');
+            if(!both)parts.push(prefix+' — ');
+            parts.push(d[key]==null||d[key]===''?'Не задано':fmt(d[key]));
+        }
+    }else if(['file_added','file_deleted','files_added','files_deleted'].includes(type)){
+        const files=d.files??d.file??d.file_name??d.filename;
+        const names=(Array.isArray(files)?files:[files]).map(f=>typeof f==='string'?f:f?.name).filter(Boolean);
+        if(names.length)parts.push(names.join(', '));
+    }
+    if(!parts.length)return null;
+    const title=eventLabel(type);
+    return rich?h('span',{class:'event-change'},h('span',{text:title}),': ',parts):title+': '+parts.join('');
+}
+function eventChangeTitle(event,rich=false){
+    const changes=projectEventChanges(event);
+    if(!changes.length)return fieldEventChange(event,rich);
+    const parts=[];
+    for(const {old,next,kind,project} of changes){
+        if(parts.length)parts.push(' · ');
+        parts.push(({move:'Перемещено в проекте',add:'Добавлено в проект',remove:'Откреплено от проекта'})[kind]+': ',
+            rich?projectIcon(project,true):'📁 ',project.name);
+        const endpoints=kind==='move'?[old,next]:[next||old];
+        if(kind==='move'||endpoints[0].stage){
+            parts.push(': ');
+            endpoints.forEach((point,index)=>{
+                if(index)parts.push(' → ');
+                if(point.stage&&rich)parts.push(colorDot(point.stage.color),' ');
+                parts.push(point.stage?.name||'Этап не указан');
+            });
+        }
+    }
+    return rich?h('span',{class:'project-event-title'},parts):parts.join('');
+}
 function taskEventCard(event,task){
-    const node=card(
-        row(userAvatar(event.owner_id),div('grow',h('strong',{text:eventLabel(event.type)}),
-            h('p',{class:'muted'},userLabel(event.owner_id),' · ',dateText(event.created_at)))),
-        event.type==='resp_changed' && event.data ? div('row user-change',userBadge(event.data.old_val),h('span',{text:'→'}),userBadge(event.data.new_val)) : null,
-        event.type!=='resp_changed'&&notificationEventBody(event)?markdown(notificationEventBody(event),true,task):null,
-        h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify({type:event.type,data:event.data||{}},null,2)}))
-    );
-    node.classList.add('task-history-event');
-    return node;
+    const payload=h('pre',{id:'event-data-'+(++sequence),class:'mono event-data',hidden:true});
+    const toggle=b(ico('down'),()=>{
+        payload.hidden=!payload.hidden;
+        if(!payload.hidden&&!payload.textContent)payload.textContent=JSON.stringify({type:event.type,data:event.data||{}},null,2);
+        toggle.setAttribute('aria-expanded',String(!payload.hidden));
+        toggle.setAttribute('aria-label',payload.hidden?'Показать данные события':'Скрыть данные события');
+        toggle.title=toggle.getAttribute('aria-label');
+    },'event-disclosure',{'aria-expanded':'false','aria-controls':payload.id,'aria-label':'Показать данные события',title:'Показать данные события'});
+    const body=notificationEventBody(event);
+    return div('card task-history-event',
+        div('event-copy',h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
+            body?markdown(body,true,task):null,
+            div('event-byline',userAvatar(event.owner_id,{size:'small'}),userLabel(event.owner_id),h('time',{text:dateText(event.created_at)}))),
+        toggle,payload);
 }
 function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card');}
 function projectsScreen(host, alive) {
@@ -5012,6 +5123,7 @@ function notificationEventBody(event){
     const data=event.data&&typeof event.data==='object'?event.data:{},comment=data.comment&&typeof data.comment==='object'?data.comment:null;
     const preferred=[comment?.body_markdown,comment?.text,data.body_markdown,data.comment_text,data.text,typeof data.comment==='string'&&!/^[a-f0-9]{24}$/i.test(data.comment)?data.comment:null,data.body,data.message].find(v=>typeof v==='string'&&v.trim());
     if(preferred)return preferred;
+    if(eventChangeTitle(event))return '';
     return [...new Set(Object.entries(data).filter(([k,v])=>!/(?:^id$|_id$)/.test(k)&&typeof v==='string'&&v.trim()).map(([,v])=>v))].join('\n\n');
 }
 const isCommentEvent=event=>/(?:^|_)(?:comment|mention)(?:_|$)/i.test(String(event.type||''));
@@ -5064,9 +5176,9 @@ function notificationsScreen(host,alive){
         }
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
-        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,fromFeed:true});else modal('Уведомление',stack(p(e.title||eventLabel(e.type)),text?markdown(text,true):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
-        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{text:e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)}),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
-        node.feedEntry={id:e.task_id,title:node.querySelector('strong').textContent,
+        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,fromFeed:true});else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?markdown(text,true):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
+        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type))),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
+        node.feedEntry={id:e.task_id,title:eventChangeTitle(e)||node.querySelector('strong').textContent,
             summary:[e.task_id?notificationTaskText(e.task_id):'',text].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;

@@ -132,6 +132,10 @@ const deadline=Date.now()+60000;
  // This account intentionally has write scopes: otherwise both Create and the
  // editable description must be hidden. Read-only UI is covered separately.
  const assertHeaderActions=async (label,createLabel)=>{
+    if(await js('document.querySelector("#app").classList.contains("side-layout")')){
+        const actions=await js(`(()=>{const header=document.querySelector('.topbar'),create=header.querySelector('.header-create'),refresh=header.querySelector('.page-refresh'),ai=header.querySelector('.ai-toggle');return {name:create?.textContent.trim(),recent:document.querySelector('.sidebar-recent').offsetWidth,quick:document.querySelector('.quick-access').offsetHeight,ordered:create.offsetWidth&&refresh.offsetWidth&&create.getBoundingClientRect().right<=refresh.getBoundingClientRect().left+1&&(!ai.offsetWidth||refresh.getBoundingClientRect().right<=ai.getBoundingClientRect().left+1)};})()`);
+        assert.ok(actions.name===createLabel&&actions.recent>0&&!actions.quick&&actions.ordered,label+': '+JSON.stringify(actions));return;
+    }
     const geometry=await js(`(()=>{const bar=document.querySelector('.content > .header-actions'),buttons=bar?[...bar.querySelectorAll(':scope > button')]:[];return {bar:bar?.getBoundingClientRect().toJSON(),buttons:buttons.map(b=>({text:b.textContent.trim(),label:b.getAttribute('aria-label'),create:b.classList.contains('header-create'),rect:b.getBoundingClientRect().toJSON(),height:b.offsetHeight,minHeight:getComputedStyle(b).minHeight})),viewport:innerWidth};})()`);
     const b=geometry.buttons;
     const expected=b.length===4&&b[0].label==='Недавние задачи'&&b[1].label==='Избранные проекты'&&b[2].label==='Сбросить фильтры'&&b[3].create&&b[3].text===createLabel;

@@ -578,6 +578,12 @@ with sync_playwright() as pw:
     page.keyboard.press('Escape')
     expect(page.locator('.overlay')).to_have_count(0)
     page.get_by_text('Ответственный изменён', exact=True).wait_for()
+    event_card=comment_list.locator('.task-history-event').first
+    expand=event_card.get_by_role('button',name='Показать данные события')
+    expand.click()
+    expect(event_card.locator('.event-data')).to_be_visible()
+    event_card.get_by_role('button',name='Скрыть данные события').click()
+    expect(event_card.locator('.event-data')).to_be_hidden()
     expect(page.get_by_text('Поля удалены',exact=True)).to_be_visible()
     expect(page.get_by_text('Таймер приостановлен',exact=True)).to_be_visible()
     expect(page.locator('.comment-list').get_by_text('Проверено', exact=True)).to_be_visible()

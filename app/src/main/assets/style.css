@@ -1307,7 +1307,6 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .task-workspace[data-panel=comments] > .task-details-pane {display:none}
 .task-thread-scroll > .comment-list {gap:6px}
 .task-thread-scroll .task-history-event {padding-block:5px}
-.task-history-event details > summary {min-height:24px;padding:3px 0;font-size:12px}
 .task-history-event pre {margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @container task-page (min-width:800px) {
   #app.page-shell .page-scroll > .task-detail:has(.task-workspace) {height:100%;padding-block:8px}
@@ -1617,3 +1616,42 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   .projects-list .project-card .project-desc {grid-column:1/-1;-webkit-line-clamp:1}
   .projects-list .project-card > .project-icon {width:30px;height:30px}
 }
+
+.project-strip-part {display:contents}
+@container entity-list (min-width:760px) {
+  #app .tasks-list > .task-row {grid-template-columns:30px fit-content(65%) minmax(0,1fr) auto;column-gap:0}
+  #app .tasks-list > .task-row:not(:has(.task-project)) {grid-template-columns:30px minmax(0,1fr) 0 auto}
+  .tasks-list .task-row-main .task-title {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row-projects,.row-projects .project-strip-part {display:flex;flex-flow:row nowrap;align-items:center;min-width:0;overflow:hidden}
+  .row-projects .project-strip-part {flex:1 1 0}
+  .row-projects .task-project {box-sizing:border-box;min-width:0;max-width:100%;flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+  .row-projects .task-project > span:not(.project-icon):not(.task-stage),.row-projects .task-stage > span:last-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .row-projects .task-stage {min-width:0;flex-wrap:nowrap;overflow:hidden}
+}
+#app button[data-timer-control="start"],#app button[data-timer-control="start"]:hover:not(:disabled) {background:var(--symbol-back,var(--surface2))}
+#app:not(.side-layout) .sidebar-recent,.wide-page-actions,.wide-filter-reset {display:none}
+#app.side-layout .quick-access,#app.side-layout.in-ai .wide-page-actions {display:none}
+#app.side-layout .wide-filter-reset {display:block}
+#app.side-layout > .topbar:has(.wide-page-actions) {position:relative}
+#app.side-layout .wide-page-actions {display:flex;align-items:center;gap:4px;position:absolute;right:52px;top:50%;transform:translateY(-50%);z-index:2}
+#app.side-layout .board-head .wide-page-actions {right:90px}
+#app.side-layout .wide-page-actions button {height:32px;min-height:32px;padding:3px 7px;display:inline-flex;align-items:center;gap:3px;font-size:12px}
+#app.side-layout .wide-page-actions svg {width:16px;height:16px}
+#app.side-layout .topbar:has(.wide-page-actions) :is(.top-account,h1) {margin-inline-end:195px}
+#app.side-layout .board-head .board-identity {margin-inline-end:225px}
+#app.side-layout .board-heading h1 {margin-inline-end:0}
+.project-event-title .project-icon-small,.project-event-title .color-dot {display:inline-flex;vertical-align:middle}
+.project-event-title .project-icon-small {width:16px;height:16px;margin-inline:2px}
+.project-event-title .color-dot {width:10px;height:10px}
+
+.content .card.task-history-event {display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:end;gap:0 6px;padding:5px 6px 5px 10px;border-inline-start:3px solid var(--muted);background-color:color-mix(in srgb,var(--element-surface) 85%,var(--muted));border-radius:5px}
+.task-history-event .event-copy {min-width:0;display:grid;gap:2px;overflow-wrap:anywhere}
+.task-history-event .event-title {font-size:12px;font-weight:600;line-height:1.35}
+.task-history-event .event-byline {display:flex;align-items:center;flex-wrap:wrap;gap:2px 6px;color:var(--muted);font-size:11px;line-height:1.3}
+.task-history-event .event-byline .avatar {width:16px;height:16px}
+.task-history-event .event-copy .markdown {font-size:12px;line-height:1.4}
+.task-history-event .event-disclosure {display:grid;place-items:center;align-self:end;width:28px;height:26px;min-width:0;min-height:0;padding:0;border:0;background:transparent;color:var(--muted)}
+.task-history-event .event-disclosure svg {width:14px;height:14px}
+.task-history-event .event-disclosure[aria-expanded=true] svg {transform:rotate(180deg)}
+.task-history-event .event-data {grid-column:1/-1;min-width:0;margin-top:5px;max-width:100%;font-size:11px}
+.task-history-event .event-data[hidden] {display:none}

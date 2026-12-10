@@ -199,7 +199,7 @@ with sync_playwright() as pw:
     def reset_panel():
         if toggle.get_attribute('aria-expanded')=='true':toggle.click()
         expect(panel).to_be_hidden()
-        expect(panel.locator('.filter-reset')).to_have_count(0)
+        expect(panel.locator('.filter-reset:visible')).to_have_count(0)
         first_row=page.locator('.content > :first-child')
         reset=first_row.get_by_role('button',name='Сбросить фильтры',exact=True)
         expect(reset).to_be_visible()
