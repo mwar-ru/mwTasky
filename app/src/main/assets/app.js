@@ -4980,8 +4980,8 @@ function projectEventChanges(event){
         const snapshot=typeof stage==='object'?stage:{name:typeof stage==='string'&&!/^\d+$/.test(stage)?stage:undefined};
         return endpoint({...((value&&typeof value==='object')?value:{}),stage:snapshot},id??snapshot.id??(snapshot.name?undefined:stage));
     }
-    const old=stageEndpoint(before,d.old_stage??d.from_stage??d.stage_from,d.old_stage_id??d.from_stage_id??(removed?d.stage_id:null));
-    const next=stageEndpoint(after,d.new_stage??d.to_stage??d.stage_to,d.new_stage_id??d.to_stage_id??(!removed?d.stage_id:null));
+    const old=stageEndpoint(before,d.old_stage??d.from_stage??d.stage_from,d.old_stage_id??d.from_stage_id??(type==='project_moved'?d.old_id:null)??(removed?d.stage_id:null));
+    const next=stageEndpoint(after,d.new_stage??d.to_stage??d.stage_to,d.new_stage_id??d.to_stage_id??(type==='project_moved'?d.new_id:null)??(!removed?d.stage_id:null));
     if(!old.pid&&!next.pid&&!old.stage&&!next.stage&&!d.project_name&&!d.project?.name)return [];
     if(added)return [change(null,next,'add')];
     if(removed)return [change(old,null,'remove')];
