@@ -1503,7 +1503,7 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .sidebar-scroll-next.up::after {top:100%;background:linear-gradient(to bottom,var(--surface2),transparent)}
 .sidebar-scroll-next.down::after {bottom:100%;background:linear-gradient(to top,var(--surface2),transparent)}
 #app :is(.primary,.header-create,[data-timer-control],.nav-btn.active),#app :is(.primary,.header-create,[data-timer-control],.nav-btn.active):hover {background-origin:border-box;background-repeat:no-repeat}
-.ai-glyph {background:var(--primary-fill);background-clip:text;-webkit-background-clip:text;color:transparent}
+.ai-glyph {background:var(--symbol-fill,var(--primary-fill));background-clip:text;-webkit-background-clip:text;color:transparent}
 .format-hint {background:var(--surface2);border:1px solid var(--element-line);color:var(--text);border-radius:4px;padding:3px 6px;font-size:12px;margin:0}
 
 .kanban-board {align-items:stretch}
@@ -1575,7 +1575,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .mention-options button {display:block;width:100%;text-align:left;padding:4px 8px;min-height:26px}
 .mention-options [aria-selected=true] {background:var(--tint);color:var(--accent-ink)}
 #app button[data-timer-control="start"],#app button[data-timer-control="start"]:hover:not(:disabled) {background:var(--surface2);border-color:var(--line)}
-#app button[data-timer-control="start"] .icon-svg {background:var(--primary-fill,var(--accent2));mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3l15 9-15 9z'/%3E%3C/svg%3E") center/contain no-repeat}
+#app button[data-timer-control="start"] .icon-svg {background:var(--symbol-fill,var(--primary-fill));mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3l15 9-15 9z'/%3E%3C/svg%3E") center/contain no-repeat}
 #app button[data-timer-control="start"] .icon-svg path {visibility:hidden}
 .description-attach-button svg,[aria-label="Вставить картинку по ссылке"] svg {color:var(--accent-ink)}
 
@@ -1628,7 +1628,10 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   .row-projects .task-project > span:not(.project-icon):not(.task-stage),.row-projects .task-stage > span:last-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .row-projects .task-stage {min-width:0;flex-wrap:nowrap;overflow:hidden}
 }
-#app button[data-timer-control="start"],#app button[data-timer-control="start"]:hover:not(:disabled) {background:var(--symbol-back,var(--surface2))}
+#app button[data-timer-control="start"],#app button[data-timer-control="start"]:hover:not(:disabled),
+#app .ai-toggle,#app .ai-toggle:hover:not(:disabled),#app .menu-icon:has(.ai-glyph) {
+  background:var(--symbol-back,var(--surface2));border-color:var(--line)
+}
 #app:not(.side-layout) .sidebar-recent,.wide-page-actions,.wide-filter-reset {display:none}
 #app.side-layout .quick-access,#app.side-layout.in-ai .wide-page-actions {display:none}
 #app.side-layout .wide-filter-reset {display:block}

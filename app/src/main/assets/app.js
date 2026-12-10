@@ -202,8 +202,29 @@ function themePalette(value,mode){
     const primary=a.gradient?(window.CSS?.supports('background',srgb)?srgb:gradient):fill;
     // Only the page draws the wallpaper. Cards reveal that same continuous
     // background through their fill, without reducing foreground opacity.
-    const symbolContrast=back=>Math.min(...Array.from({length:21},(_,i)=>themeContrast(back,a.gradient?themeMix(stops[0],stops[1],i/20):fill)));
-    const symbolBack=symbolContrast(secondary)>=3?secondary:[surface,'#191a1c','#f5f5f6','#000000','#ffffff'].reduce((best,c)=>symbolContrast(c)>symbolContrast(best)?c:best,secondary);
+    // Keep the control surface in the current theme and correct the glyph.
+    // Include intermediate gradient colours as well as both endpoints.
+    const symbolBack=secondary;
+    const source=dark?[raw[0],raw[2]]:stops;
+    let symbolFill=target;
+    for(let i=0;i<=100;i++){
+        const left=themeMix(source[0],target,i/100);
+        const right=themeMix(source[1],target,i/100);
+        if(!a.gradient){
+            const solid=themeMix(left,right,.5);
+            if(themeContrast(solid,symbolBack)<4.6)continue;
+            symbolFill=solid;
+        }else{
+            let readable=true;
+            for(let step=0;step<=20;step++){
+                if(themeContrast(themeMix(left,right,step/20),symbolBack)<4.6){readable=false;break;}
+            }
+            if(!readable)continue;
+            const interpolation=window.CSS?.supports('background',srgb)?' in srgb':'';
+            symbolFill='linear-gradient('+direction+interpolation+', '+left+', '+right+')';
+        }
+        break;
+    }
     const translucent=color=>a.patternElements?'rgba('+themeRGB(color).join(',')+',0.72)':color;
     return {...Object.fromEntries(cards.map((color,i)=>['--card-tone-'+i,translucent(color)])),'--background-effects':effects.image,'--element-surface':translucent(cardSurface),'--element-hover':translucent(hoverSurface),'--element-secondary':translucent(cards[1]),'--task-panel':'rgba('+themeRGB(cardSurface).join(',')+',0.82)','--task-description-surface':'rgba('+themeRGB(cardSurface).join(',')+',0.92)','--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
         '--green':semantic(dark?'#86d4a3':'#2f7b50',dark?'#233d30':'#edf6ef'),
@@ -214,7 +235,7 @@ function themePalette(value,mode){
         '--accent':accents[0],'--accent2':fill,'--accent-alt':accents[2],'--accent-mid':accents[1],
         '--accent-ink':inks[0],'--accent-mid-ink':inks[1],'--accent-alt-ink':inks[2],
         '--action-text':foreground,'--tint':tints[0],'--tint-mid':tints[1],'--tint-alt':tints[2],
-        '--action-start':stops[0],'--action-end':stops[1],'--primary-fill':primary,'--symbol-back':symbolBack};
+        '--action-start':stops[0],'--action-end':stops[1],'--primary-fill':primary,'--symbol-back':symbolBack,'--symbol-fill':symbolFill};
 }
 function paintPalette(node,value,mode){
     for(const [key,color] of Object.entries(themePalette(value,mode)))node.style.setProperty(key,color);
