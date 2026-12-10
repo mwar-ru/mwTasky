@@ -69,6 +69,14 @@ with sync_playwright() as pw:
         assert rects['.task-row-actions']['width']<=65,rects
         assert page.evaluate('Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)<=document.documentElement.clientWidth+1')
         page.screenshot(path=str(SHOTS/f'compact-tasks-{width}.png'),animations='disabled')
+    page.set_viewport_size({'width':1440,'height':900})
+    wide=row(5513)
+    menu=wide.locator('.task-row-menu').bounding_box()
+    play=wide.locator('.task-timer-action').bounding_box()
+    time_box=wide.locator('.task-time').bounding_box()
+    assert play['x']+play['width']<=time_box['x']+1 and time_box['x']+time_box['width']<=menu['x']+1
+    assert abs(play['y']+play['height']/2-menu['y']-menu['height']/2)<2
+    page.screenshot(path=str(SHOTS/'wide-task-list.png'),animations='disabled')
     page.set_viewport_size({'width':393,'height':852});page.emulate_media(reduced_motion='no-preference')
     button('Показать ещё').click();row(5516).wait_for()
     page.evaluate("window.__oldList=document.querySelector('.tasks-list');window.__oldRow=document.querySelector('[data-task-row-id=\"5513\"]');window.__motionEvents=[]")

@@ -2969,11 +2969,11 @@ function taskRow(task) {
     const marker=h('span',{class:'status-dot state-'+task.state,'aria-hidden':'true'},task.state==='done'?'✓':'');
     const stateButton=b(marker,()=>canChange?quickState(task.id,task.state==='done'?'open':'done'):go('task',{id:task.id}),'task-state-button',{title:stateNames[task.state]||task.state,'aria-label':(stateNames[task.state]||task.state)+'. '+(canChange?action:'Открыть')+' задачу #'+task.id});
     return h('div',{class:'task-row','data-task-row-id':String(task.id),'data-task-state':task.state},stateButton,taskCard(task),
-        div('task-row-actions',b('⋯',()=>taskActions(task),'task-row-menu',{'aria-label':'Действия с задачей #'+task.id}),taskTimerPart(task,'row')),
-        div('task-row-meta',div('task-subline', (task.projects||[]).map(projectBadge),
-            task.resp_id?h('span',{class:'task-assignee'},userBadge(task.resp_id)):null,
-            task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null,
-            task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null),activityLine(task.id)));
+        div('task-row-actions',b(h('span',{class:'task-menu-dots','aria-hidden':'true',text:'⋯'}),()=>taskActions(task),'task-row-menu',{'aria-label':'Действия с задачей #'+task.id}),taskTimerPart(task,'row')),
+        div('task-row-meta',div('task-subline',div('row-projects',(task.projects||[]).map(projectBadge)),
+            div('row-facts',task.resp_id?h('span',{class:'task-assignee'},userBadge(task.resp_id)):null,
+                task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null,
+                task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null,activityLine(task.id)))));
 }
 function taskActions(task,details=false,historyToggle=null) {
     const showLink=!details||!app.querySelector('.task-topbar > .task-copy-link')?.offsetWidth;
@@ -4796,7 +4796,7 @@ function projectsScreen(host, alive) {
         filters.query ? info('Поиск по названию во всех доступных проектах.') : null);
     listPage(host, alive, filters.query ? 'searchProjects' : 'listProjects',
         {query:filters.query ? {query:filters.query, limit:20} : filters.filters}, 'projects', projectCard,
-        {empty:'Проектов пока нет'});
+        {empty:'Проектов пока нет',listClass:'projects-list'});
 }
 async function projectFilterForm(){await directory({project:true,freshPeople:true});const f=projectFilters.filters;form('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить'});}
 function createProject(){form('Новый проект',[textField('name','Название',undefined,{required:true,maxLength:200}),{key:'color',label:'Цвет проекта',type:'color',value:'#4c85f5'},{key:'favorite',label:'Добавить в избранное',type:'bool',value:false}],async body=>{const result=await call('createProject',{body});toast('Проект создан');if(can('projects:read')&&result.project?.id)go('board',{id:result.project.id});else draw();},{submit:'Создать'});}
