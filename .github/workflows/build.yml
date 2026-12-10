@@ -159,7 +159,7 @@ jobs:
           - platform: linux
             os: ubuntu-24.04
           - platform: macos
-            os: macos-15
+            os: macos-15-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:

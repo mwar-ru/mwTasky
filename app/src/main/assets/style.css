@@ -1662,7 +1662,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app.side-layout .board-head .wide-page-actions {right:108px}
 #app .topbar:has(> .header-task-link) {position:relative}
 .header-task-link {position:absolute;display:flex;align-items:center;gap:3px;z-index:2}
-.header-task-link input {width:100%;min-width:0;height:30px;padding:3px 6px}
+.header-task-link input {width:100%;min-width:0;height:30px;min-height:30px;padding:3px 6px}
 .header-task-link button {flex:none;width:30px;height:30px;min-height:0;padding:4px}
 #app.in-ai .header-task-link {display:none}
 @media(min-width:1101px){
