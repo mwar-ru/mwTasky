@@ -234,7 +234,7 @@ if(themeMedia.addEventListener)themeMedia.addEventListener('change',()=>applyApp
 let preferenceNotice = '', preferenceLoadError = '', activeDraftSaver = null, profileMetadataVersion = 0, profileTransitionId = 0;
 const viewSnapshots = new Map();
 const expandedFilters=new Map();
-let sideTimerExpanded=false, manualRefreshing=false, pageLoadFrame=0;
+let wideDockCollapsed=false,sideTimerExpanded=false, manualRefreshing=false, pageLoadFrame=0;
 let currentView = null, nextViewId = 0;
 let queuedTaskLink = null, receivingLink = false, receiveLinkAgain = false, presentedLink = null, taskLinkSequence=0;
 P.configure({native, onError:message => {
@@ -396,7 +396,7 @@ function clearSession() {
     aiClose();historyScanRetry=0;
     aiRestoredProfile=null;aiUnread.clear();
     session++;
-    expandedFilters.clear();sideTimerExpanded=false;manualRefreshing=false;refreshRunning=false;
+    expandedFilters.clear();wideDockCollapsed=false;sideTimerExpanded=false;manualRefreshing=false;refreshRunning=false;
     dataRevision++;
     P.reset();
     closeModal(true);
@@ -686,7 +686,7 @@ async function startSession(data, profileId) {
         preferences = await P.activate(activeProfileId);
         if (epoch !== session) return;
         applyPreferences();
-        try{const [dock,icons]=await Promise.all([native('timerDock',{action:'read'}),native('projectIconImport',{action:'read'})]);if(epoch===session){dockCollapsed=dock.collapsed||null;try{sideTimerExpanded=localStorage.getItem('sidebar-timer:'+activeProfileId)==='expanded';}catch{}importedIcons=icons.catalogue||{};}}catch{}
+        try{const [dock,icons]=await Promise.all([native('timerDock',{action:'read'}),native('projectIconImport',{action:'read'})]);if(epoch===session){dockCollapsed=dock.collapsed||null;try{wideDockCollapsed=localStorage.getItem('sidebar-wide-timer:'+activeProfileId)==='collapsed';sideTimerExpanded=localStorage.getItem('sidebar-timer:'+activeProfileId)==='expanded';}catch{}importedIcons=icons.catalogue||{};}}catch{}
     } catch (error) {
         if (epoch !== session) return;
         preferenceLoadError = 'Не удалось восстановить настройки: ' + errText(error);
@@ -3109,19 +3109,22 @@ function refreshTimerDock() {
         if(!oldTitle)head.append(button);
     }else oldTitle?.remove();
     const hidden=routeHidden||inHeader;
-    const collapsed=side?compact&&!sideTimerExpanded:matches&&!dockCollapsed.hidden;
+    const collapsed=side?(compact?!sideTimerExpanded:wideDockCollapsed):matches&&!dockCollapsed.hidden;
     app.classList.toggle('dock-collapsed',!hidden&&collapsed&&!side);
     app.classList.toggle('has-timer-dock',!hidden&&!side);
     if(hidden){previous?.remove();return;}
     const state=(model.running?'Идёт':'Остановлен')+(timerSyncError?' · не удалось обновить':'');
     const main=b([h('strong',{class:'timer-dock-title',text:model.title}),h('span',{class:'timer-dock-state',text:state}),timerCounter(model,'timer-dock-time timer-digits'),activityLine(model.id)],()=>go('task',{id:model.id}),'timer-dock-main',{'aria-label':'Открыть задачу таймера #'+model.id});
-    const toggleAction=()=>{if(side&&compact){sideTimerExpanded=collapsed;try{localStorage.setItem('sidebar-timer:'+activeProfileId,sideTimerExpanded?'expanded':'collapsed');}catch{}}else changeDock(collapsed?null:signature);refreshTimerDock();};
-    const toggle=b(ico(side?(collapsed?'chevron':'back'):(collapsed?'up':'down')),toggleAction,'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер','aria-expanded':String(!collapsed)});
+    const toggleAction=()=>{if(side&&compact){sideTimerExpanded=collapsed;try{localStorage.setItem('sidebar-timer:'+activeProfileId,sideTimerExpanded?'expanded':'collapsed');}catch{}}else if(side){
+        wideDockCollapsed=!collapsed;
+        try{localStorage.setItem('sidebar-wide-timer:'+activeProfileId,wideDockCollapsed?'collapsed':'expanded');}catch{}
+    }else changeDock(collapsed?null:signature);refreshTimerDock();};
+    const toggle=b(ico(compact?(collapsed?'chevron':'back'):(collapsed?'up':'down')),toggleAction,'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер','aria-expanded':String(!collapsed)});
     const close=b(ico('close'),()=>{changeDock({...signature,hidden:true});refreshTimerDock();app.querySelector('.header-timer')?.focus({preventScroll:true});},'icon-btn dock-close',{'aria-label':'Скрыть плашку таймера',title:'Показать название в верхней панели'});
     const mini=b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),timerCounter(model,'timer-dock-time timer-digits')],toggleAction,'dock-mini',{'aria-label':collapsed?'Развернуть плашку таймера':'Свернуть плашку таймера'});
     const dock=h('section',{class:'timer-dock '+(model.running?'is-running':'is-paused')+(collapsed?' collapsed':'')+(side?' sidebar-dock':'')+(compact?' sidebar-dock-compact':'')+(compact&&!collapsed?' sidebar-dock-expanded':''),'aria-label':'Таймер задачи','data-task-id':String(model.id),'data-timer-status':model.running?'running':'paused'},
         compact?[b(h('strong',{class:'dock-mini-title',text:model.title}),toggleAction,'dock-mini',{title:model.title}),toggle,
-            collapsed?[timerControl(model,'dock'),timerCounter(model,'compact-dock-time timer-digits')]:div('sidebar-dock-popover',main,dockActions(model))]:collapsed?[mini,toggle,close]:[main,dockActions(model,side?null:toggle,side?null:close)]);
+            collapsed?[timerControl(model,'dock'),timerCounter(model,'compact-dock-time timer-digits')]:div('sidebar-dock-popover',main,dockActions(model))]:side?[toggle,collapsed?mini:[main,dockActions(model)]]:collapsed?[mini,toggle,close]:[main,dockActions(model,side?null:toggle,side?null:close)]);
     const target=side&&slot?slot:app;
     if(previous?.parentElement===target)previous.replaceWith(dock);else{previous?.remove();target.append(dock);}
 }

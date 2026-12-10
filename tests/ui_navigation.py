@@ -164,7 +164,8 @@ with sync_playwright() as pw:
     content_left=page.locator('.page-scroll').bounding_box()['x']
     sidebar_toggle.click()
     expect(sidebar_toggle).to_have_attribute('aria-expanded','true')
-    expect(dock.locator('.dock-close,.dock-toggle')).to_have_count(0)
+    expect(dock.locator('.dock-close')).to_have_count(0)
+    expect(dock.locator('.dock-toggle')).to_have_attribute('aria-expanded','true')
     assert abs(page.locator('.page-scroll').bounding_box()['x']-content_left)<1
     page.mouse.click(840,48)
     expect(sidebar_toggle).to_have_attribute('aria-expanded','false')
@@ -172,7 +173,13 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':1200,'height':720})
     expect(page.locator('#app')).not_to_have_class(re.compile('side-compact'))
     expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')
-    expect(dock.locator('.dock-close,.dock-toggle')).to_have_count(0)
+    expect(dock.locator('.dock-close')).to_have_count(0)
+    expect(dock.locator('.dock-toggle')).to_have_attribute('aria-expanded','true')
+    dock.locator('.dock-toggle').click()
+    expect(dock.locator('.dock-mini .timer-digits')).to_be_visible()
+    expect(dock.locator('.timer-dock-actions')).to_have_count(0)
+    dock.locator('.dock-toggle').click()
+
     finish_and_restart()
     assert page.locator('.sidebar-bottom').evaluate("el=>el.querySelector('.timer-dock').getBoundingClientRect().bottom<=el.querySelector('.desktop-account').getBoundingClientRect().top")
     page.get_by_role('navigation',name='Разделы').get_by_role('button',name='Проекты',exact=True).click()
