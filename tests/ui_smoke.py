@@ -131,7 +131,10 @@ with sync_playwright() as pw:
     snapshot('task-filter-and-link')
     filter_rect=page.locator('.filter-toggle').bounding_box()
     link_rect=page.locator('.header-task-link input').bounding_box()
-    assert filter_rect and link_rect and filter_rect['y']+filter_rect['height']<=link_rect['y'], (filter_rect,link_rect)
+    ai_rect=page.locator('.topbar .ai-toggle').bounding_box()
+    assert filter_rect and link_rect and ai_rect
+    assert link_rect['y']+link_rect['height']<=filter_rect['y']+1
+    assert abs(link_rect['y']+link_rect['height']/2-ai_rect['y']-ai_rect['height']/2)<=1
     expect(button('Только мои')).to_have_attribute('aria-pressed', 'true')
     avatar_loaded(page.locator('.tasks-list'), 10)
     assert_no_horizontal_overflow()
@@ -1013,7 +1016,7 @@ with sync_playwright() as pw:
     snapshot('report')
     wait_req('getProjectReport')
     # The shared header also expands project report filters from the title.
-    geometry = page.locator('.filter-toggle').evaluate("el=>{const h=el.closest('.topbar'),a=h.getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect(),s=h.querySelector('.current-filter').getBoundingClientRect(),b=el.getBoundingClientRect(),grid=getComputedStyle(el.parentElement),style=getComputedStyle(el);const hidden=el.hidden,layout={rows:grid.gridTemplateRows,columns:grid.gridTemplateColumns,position:style.position,display:style.display};let without;try{el.hidden=true;without=h.getBoundingClientRect().height;}finally{el.hidden=hidden;}const xError=Math.abs(a.left+a.width/2-r.left-r.width/2),yError=Math.abs(s.top+s.height/2-r.top-r.height/2),overlap=Math.max(0,s.right-b.left),heightDelta=Math.abs(a.height-without);return {ok:!hidden&&b.width>0&&b.height>0&&r.width>0&&r.height>0&&xError<=1&&yError<=1&&overlap<=1&&heightDelta<=.5&&a.height-(h.querySelector('.header-task-link')?.offsetWidth&&innerWidth<=1100?36:0)<=68,xError,yError,overlap,heightDelta,headerHeight:a.height,heightWithoutToggle:without,header:a.toJSON(),arrow:r.toJSON(),summary:s.toJSON(),button:b.toJSON(),layout,viewport:innerWidth};}")
+    geometry = page.locator('.filter-toggle').evaluate("el=>{const h=el.closest('.topbar'),a=h.getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect(),s=h.querySelector('.current-filter').getBoundingClientRect(),b=el.getBoundingClientRect(),grid=getComputedStyle(el.parentElement),style=getComputedStyle(el);const hidden=el.hidden,layout={rows:grid.gridTemplateRows,columns:grid.gridTemplateColumns,position:style.position,display:style.display};let without;try{el.hidden=true;without=h.getBoundingClientRect().height;}finally{el.hidden=hidden;}const xError=Math.abs(a.left+a.width/2-r.left-r.width/2),yError=Math.abs(s.top+s.height/2-r.top-r.height/2),overlap=Math.max(0,s.right-b.left),heightDelta=Math.abs(a.height-without);return {ok:!hidden&&b.width>0&&b.height>0&&r.width>0&&r.height>0&&xError<=1&&yError<=1&&overlap<=1&&heightDelta<=.5&&a.height<=68,xError,yError,overlap,heightDelta,headerHeight:a.height,heightWithoutToggle:without,header:a.toJSON(),arrow:r.toJSON(),summary:s.toJSON(),button:b.toJSON(),layout,viewport:innerWidth};}")
     assert geometry['ok'], geometry
     if page.locator('.filter-toggle').get_attribute('aria-expanded')=='true':
         page.locator('.filter-toggle').click()
