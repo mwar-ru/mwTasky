@@ -1184,7 +1184,8 @@ function mountTaskHeader(main){
         replace(slot,main._taskHeader);
         const head=slot.closest('.task-topbar');
         head.querySelector(':scope > .task-more-control')?.remove();
-        head.querySelector('.ai-toggle').before(main._taskMenu);
+        head.querySelector(':scope > .task-copy-link')?.remove();
+        head.querySelector('.ai-toggle').before(main._taskLink,main._taskMenu);
     }
 }
 function header(){
@@ -1778,9 +1779,39 @@ function trackInlineGesture(node,controller){
     if(!inlineCleanup)inlineCleanup=new MutationObserver(()=>{for(const [el,ctrl] of inlineGestures)if(!el.isConnected&&!allViews().some(v=>v.valid&&v.node.contains(el))){ctrl.dispose();inlineGestures.delete(el);}});
     inlineCleanup.observe(document.body,{childList:true,subtree:true});
 }
+function attachmentCopyMenu(tile,task,file,source,name,image){
+    const address=publicAttachmentUrl(file)||source||(task?.id&&file?.id?'https://api.tasky.online/v2/tasks/'+task.id+'/files/'+file.id:null);
+    if(!address)return tile;
+    const url=address.replace(/#mw-document$/,'');
+    const label=name.replace(/[\\[\]\r\n]/g,'_');
+    const markdown=(image?'!':'')+'['+label+']('+url.replace(/\(/g,'%28').replace(/\)/g,'%29')+')';
+    let timer=0,origin=null,shown=false;
+    const cancel=()=>{clearTimeout(timer);origin=null;};
+    function show(){
+        cancel();if(shown||!tile.isConnected)return;shown=true;
+        const copy=(title,value)=>b(title,async()=>{
+            try{await native('copy',{text:value});closeModal();toast('Ссылка скопирована');}
+            catch(error){toast(errText(error));}
+        },'secondary full');
+        modal(name,stack(copy('Копировать ссылку',url),copy('Копировать ссылку для вставки в текст',markdown)));
+    }
+    tile.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();show();});
+    tile.addEventListener('pointerdown',event=>{
+        cancel();shown=false;
+        if(!event.isPrimary||event.pointerType==='mouse')return;
+        origin=[event.clientX,event.clientY];timer=setTimeout(show,550);
+    },true);
+    tile.addEventListener('pointermove',event=>{
+        if(origin&&Math.hypot(event.clientX-origin[0],event.clientY-origin[1])>9)cancel();
+    },true);
+    for(const type of ['pointerup','pointercancel','pointerleave'])tile.addEventListener(type,cancel,true);
+    tile.addEventListener('click',event=>{if(shown){shown=false;event.preventDefault();event.stopImmediatePropagation();}},true);
+    return tile;
+}
 function imageTile(task,file,url,title){
     const name=title||file?.name||'Изображение',preview=h('span',{class:'attachment-preview'},ico('image'),h('span',{text:'Загрузка превью…'}));
     const tile=b([preview,h('span',{class:'attachment-name',text:name})],event=>imageViewer(task,file,url,title,event.currentTarget),'attachment-image',{'aria-label':'Просмотр '+name});
+    attachmentCopyMenu(tile,task,file,url,name,true);
     const epoch=session,eligible=!!file||!!url&&url.startsWith('https://'),automatic=eligible&&preferences.autoImagePreviews!==false,wrapper=h('span',{class:'inline-image'},tile);
     let loading=false,loaded=false,gestures=null;
     const reset=b('Сбросить масштаб',()=>gestures?.reset(),'quiet inline-zoom-reset',{'aria-label':'Сбросить масштаб превью '+name});reset.hidden=true;
@@ -1797,7 +1828,7 @@ function imageTile(task,file,url,title){
     if(automatic)lazyPreview(tile,()=>loadPreview());else replace(preview,ico('image'),h('span',{text:'Нажмите для просмотра'}));
     return wrapper;
 }
-function fileTile(task,file){const ext=(file.name||'').split('.').pop().toUpperCase().slice(0,5);return b([h('span',{class:'file-type'},ico('file'),h('small',{text:ext||'ФАЙЛ'})),div('grow',h('strong',{text:file.name||'Вложение'}),p(file.size? (file.size/1048576).toFixed(2)+' МБ':'Скачать файл','muted'))],()=>downloadFile(task.id,file),'attachment-file',{'aria-label':'Скачать '+(file.name||'файл')});}
+function fileTile(task,file){const ext=(file.name||'').split('.').pop().toUpperCase().slice(0,5);const tile=b([h('span',{class:'file-type'},ico('file'),h('small',{text:ext||'ФАЙЛ'})),div('grow',h('strong',{text:file.name||'Вложение'}),p(file.size? (file.size/1048576).toFixed(2)+' МБ':'Скачать файл','muted'))],()=>downloadFile(task.id,file),'attachment-file',{'aria-label':'Скачать '+(file.name||'файл')});return attachmentCopyMenu(tile,task,file,null,file.name||'Вложение',fileIsImage(file));}
 function unescapeMd(text){return String(text).replace(/\\([\\`*_{}\[\]()#+.!<>~|-])/g,'$1');}
 function readMdLink(text,start){
     const image=text[start]==='!'&&text[start+1]==='[',open=start+(image?1:0);
@@ -2130,14 +2161,73 @@ function markdownEditor(el,contextTask=null,comment=false){
         const range=document.createRange();range.selectNodeContents(code.querySelector('code'));const s=window.getSelection();s.removeAllRanges();s.addRange(range);sync();remember();
     }else insertNode(code);}
     const hide=()=>{insertPanel.classList.add('hidden');replace(insertPanel);};
-    function mention(){const choices=userOpts();if(!choices.length){toast('Нет доступных сотрудников');return;}
-        const picker=control(selectField('user_id','Сотрудник для упоминания',choices,me?.user?.id,{number:true,required:true}));
-        replace(insertPanel,picker.node,row(b('Вставить',()=>{let id;try{id=picker.read();}catch(e){toast(errText(e));return;}const u=users.get(String(id));if(!u)return;const raw='[@'+String(u.name||'Сотрудник').replace(/[\[\]\n]/g,' ')+'](user:'+u.id+')';const parsed=markdown(raw,'edit',contextTask);const node=parsed.querySelector('[data-md-atom]');if(node)insertNode(node);hide();},'secondary'),b('Отмена',hide,'quiet')));insertPanel.classList.remove('hidden');}
+    const suggestions=h('div',{class:'mention-options',role:'listbox','aria-label':'Сотрудники',popover:'manual',hidden:true});
+    let choices=[],selected=0,queryRange=null,requestedPeople=false;
+    function dismissMentions(){
+        suggestions.hidePopover?.();suggestions.hidden=true;choices=[];queryRange=null;
+    }
+    function chooseMention(index){
+        if(!queryRange||!choices[index])return;
+        const [id,name]=choices[index];
+        remembered=queryRange.cloneRange();
+        dismissMentions();
+        insertNode(mdLinkNode({title:'@'+name.replace(/[\[\]\n]/g,' '),url:'user:'+id},'edit',0,contextTask));
+    }
+    function highlight(){
+        Array.from(suggestions.children).forEach((option,i)=>option.setAttribute('aria-selected',String(i===selected)));
+        suggestions.children[selected]?.scrollIntoView({block:'nearest'});
+    }
+    function suggest(){
+        const range=currentRange(),node=range?.startContainer;
+        if(!range?.collapsed||node.nodeType!==3||node.parentElement.closest('pre,code,a,[data-md-atom]'))return dismissMentions();
+        const match=/(?:^|[\s(])@([\p{L}\p{M}\d .'-]{0,80})$/u.exec(node.data.slice(0,range.startOffset));
+        if(!match)return dismissMentions();
+        if(!directorySnapshot&&!requestedPeople&&can('account:read')){
+            requestedPeople=true;
+            void directory().then(()=>{if(document.activeElement===visual&&queryRange)suggest();}).catch(()=>{});
+        }
+        const query=match[1].toLocaleLowerCase();
+        choices=userOpts().filter(([,name])=>name.toLocaleLowerCase().includes(query)).slice(0,12);
+        if(!choices.length)return dismissMentions();
+        selected=0;queryRange=range.cloneRange();queryRange.setStart(node,range.startOffset-match[1].length-1);
+        replace(suggestions,choices.map(([,name],index)=>{
+            const option=b(name,()=>chooseMention(index),'quiet',{role:'option',tabindex:'-1','aria-selected':String(index===0)});
+            option.addEventListener('pointerdown',e=>e.preventDefault());return option;
+        }));
+        suggestions.hidden=false;suggestions.showPopover?.();
+        const bounds=range.getBoundingClientRect();
+        suggestions.style.left=Math.max(4,Math.min(bounds.left,innerWidth-suggestions.offsetWidth-4))+'px';
+        suggestions.style.top=(bounds.bottom+suggestions.offsetHeight+4<=innerHeight?bounds.bottom+2:Math.max(4,bounds.top-suggestions.offsetHeight-2))+'px';
+    }
+    visual.addEventListener('input',e=>{if(!e.isComposing)suggest();});
+    visual.addEventListener('compositionend',suggest);
+    visual.addEventListener('pointerdown',dismissMentions);
+    visual.addEventListener('focusout',dismissMentions);
+    visual.addEventListener('keydown',e=>{
+        if(!queryRange||e.isComposing)return;
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+            selected=(selected+(e.key==='ArrowDown'?1:-1)+choices.length)%choices.length;highlight();
+        }else if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){chooseMention(selected);}
+        else if(e.key==='Escape'){dismissMentions();}
+        else {if(['ArrowLeft','ArrowRight','Home','End','Tab'].includes(e.key))dismissMentions();return;}
+        e.preventDefault();e.stopImmediatePropagation();
+    },true);
+    function imageLink(){
+        const url=h('input',{type:'url','aria-label':'Прямая ссылка на изображение',placeholder:'https://…'});
+        const submit=()=>{
+            const address=safeWebLink(url.value);
+            if(!address?.startsWith('https://')){toast('Введите прямую HTTPS-ссылку на изображение');return;}
+            insertNode(mdLinkNode({image:true,title:'Изображение',url:address.replace(/\(/g,'%28').replace(/\)/g,'%29')},'edit',0,contextTask));hide();
+        };
+        replace(insertPanel,url,row(b('Вставить',submit,'secondary'),b('Отмена',hide,'quiet')));
+        insertPanel.classList.remove('hidden');url.focus();
+        url.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();submit();}});
+    }
     function link(){const url=h('input',{type:'url','aria-label':'Адрес ссылки',placeholder:'https://…'}),title=h('input',{type:'text','aria-label':'Текст ссылки',value:remembered?.toString()||''});replace(insertPanel,title,url,row(b('Вставить',()=>{const safe=safeWebLink(url.value);if(!safe){toast('Введите адрес HTTP или HTTPS');return;}insertNode(h('a',{href:safe,'data-md-url':safe,text:title.value||safe}));hide();},'secondary'),b('Отмена',hide,'quiet')));insertPanel.classList.remove('hidden');}
     function checklist(){focus();const r=currentRange();if(!r)return;const txt=r.toString()||'Пункт';const item=h('li',{},h('input',{type:'checkbox',contenteditable:'false','aria-label':'Выполнено'}),' ',txt);const list=h('ul',{},item);const block=(r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement).closest('p,div');if(block&&block!==visual&&visual.contains(block)){if(r.toString())r.deleteContents();block.after(list);}else r.insertNode(list);const next=document.createRange();next.selectNodeContents(item);next.collapse(false);window.getSelection().removeAllRanges();window.getSelection().addRange(next);sync();remember();}
     const shortcuts={
         KeyB:()=>command('bold'),KeyI:()=>command('italic'),KeyK:link,
-        'Shift+KeyM':mention,'Shift+KeyX':()=>command('strikeThrough'),
+        'Shift+KeyM':()=>command('insertText','@'),'Shift+KeyX':()=>command('strikeThrough'),
         'Shift+Digit7':()=>command('insertOrderedList'),'Shift+Digit8':()=>command('insertUnorderedList'),
         'Shift+Digit9':()=>command('formatBlock','blockquote')
     };
@@ -2150,13 +2240,23 @@ function markdownEditor(el,contextTask=null,comment=false){
     });
     visual.addEventListener('change',e=>{if(e.target.matches('input[type=checkbox]'))sync();});
     visual.addEventListener('click',e=>{const a=e.target.closest('a');if(a){e.preventDefault();if(e.ctrlKey||e.metaKey)openMarkdownLink(a.dataset.mdUrl||a.href);}});
-    const toolbar=div('format-toolbar',tool('B','Жирный',()=>command('bold')),tool('I','Курсив',()=>command('italic')),tool('S','Зачёркнутый',()=>command('strikeThrough')),tool('H1','Заголовок 1',()=>command('formatBlock','h1')),tool('H2','Заголовок 2',()=>command('formatBlock','h2')),tool('•','Список',()=>command('insertUnorderedList')),tool('1.','Нумерованный список',()=>command('insertOrderedList')),tool('☑','Чек-лист',checklist),tool('❯','Цитата',()=>command('formatBlock','blockquote')),tool('</>','Код',inlineCode),tool('{ }','Блок кода',blockCode),tool('—','Разделитель',()=>command('insertHorizontalRule')),tool(ico('link'),'Гиперссылка',link),tool('@','Упомянуть сотрудника',mention),tool('↶','Отменить действие',()=>command('undo')),tool('↷','Повторить действие',()=>command('redo')));
+    const toolbar=div('format-toolbar',tool('B','Жирный',()=>command('bold')),tool('I','Курсив',()=>command('italic')),tool('S','Зачёркнутый',()=>command('strikeThrough')),tool('H1','Заголовок 1',()=>command('formatBlock','h1')),tool('H2','Заголовок 2',()=>command('formatBlock','h2')),tool('•','Список',()=>command('insertUnorderedList')),tool('1.','Нумерованный список',()=>command('insertOrderedList')),tool('☑','Чек-лист',checklist),tool('❯','Цитата',()=>command('formatBlock','blockquote')),tool('</>','Код',inlineCode),tool('{ }','Блок кода',blockCode),tool('—','Разделитель',()=>command('insertHorizontalRule')),tool(ico('link'),'Гиперссылка',link),tool(ico('image'),'Вставить картинку по ссылке',imageLink),tool('↶','Отменить действие',()=>command('undo')),tool('↷','Повторить действие',()=>command('redo')));
     if(comment)toolbar.querySelectorAll('[aria-label="Отменить действие"],[aria-label="Повторить действие"]').forEach(button=>button.remove());
-    const hint=p('','format-hint');hint.hidden=true;
-    function showHint(e){const btn=e.target.closest('[data-format-hint]');if(!btn)return;hint.textContent=btn.dataset.formatHint;hint.hidden=false;}
-    toolbar.addEventListener('pointerover',showHint);toolbar.addEventListener('focusin',showHint);
-    toolbar.addEventListener('pointerleave',()=>{hint.hidden=true;});toolbar.addEventListener('focusout',()=>{hint.hidden=true;});
-    add(root,toolbar,hint,insertPanel,el,visual);render();return root;
+    const hint=h('span',{class:'format-hint',role:'tooltip',popover:'manual',hidden:true});
+    function hideHint(){if(hint.hidePopover)hint.hidePopover();hint.hidden=true;}
+    function showHint(event){
+        const button=event.target.closest('[data-format-hint]');
+        if(!button||event.pointerType==='touch'){hideHint();return;}
+        hint.textContent=button.dataset.formatHint;hint.hidden=false;hint.showPopover?.();
+        const bounds=button.getBoundingClientRect();
+        const x=event.clientX??bounds.left,y=event.clientY??bounds.bottom;
+        hint.style.left=Math.max(4,Math.min(x+10,innerWidth-hint.offsetWidth-4))+'px';
+        hint.style.top=(y+16+hint.offsetHeight<=innerHeight?y+16:Math.max(4,y-hint.offsetHeight-8))+'px';
+    }
+    toolbar.addEventListener('pointermove',showHint);toolbar.addEventListener('focusin',showHint);
+    toolbar.addEventListener('pointerleave',hideHint);toolbar.addEventListener('focusout',hideHint);
+    toolbar.addEventListener('pointerdown',hideHint);
+    add(root,toolbar,hint,suggestions,insertPanel,el,visual);render();return root;
 }
 
 function userName(id){if(id===null||id===undefined||Number(id)===0)return 'Не назначен';return users.get(String(id))?.name||'#'+id;}
@@ -2288,9 +2388,14 @@ function control(f) {
             userBadge(Number(selected)) : h('span', {text:options.find(([value]) => value === selected)?.[1] || 'Не назначен'}));
         const search = h('input', {type:'search', placeholder:'Имя или e-mail…', 'aria-label':'Поиск: ' + f.label});
         const choices = options.map(([value, name]) => {
-            const radio = h('input', {type:'radio', name:id, value, checked:selected === value, 'aria-label':name});
-            radio.addEventListener('change', () => { if(radio.checked) { selected=value; showSelected(); details.open=false; } });
-            const choice = h('label', {class:'choice'}, radio, Number(value)>0 ? userOptionLabel(value,name) : h('span',{text:name}));
+            const choice=b(Number(value)>0?userOptionLabel(value,name):h('span',{text:name}),()=>{
+                selected=value;
+                for(const option of choices)option.item.setAttribute('aria-checked',String(option.value===selected));
+                showSelected();
+                details.open=false;
+                details.querySelector('summary').focus();
+                choice.dispatchEvent(new Event('change',{bubbles:true}));
+            },'choice single-choice',{'role':'radio','aria-label':name,'aria-checked':String(selected===value)});
             return {value,name,item:choice};
         });
         reorder=pin=>{userChoiceGroups(group,choices,pin);filterUserChoices(group,choices,search.value.trim().toLowerCase());};
@@ -2410,7 +2515,7 @@ function form(title,fields,onSubmit,opts={}){
             }
             const previous=activeModal;
             const result=await onSubmit(values);
-            if(!opts.inline&&result!==false&&activeModal===previous)closeModal();
+            if(!opts.inline&&result!==false&&activeModal===previous){closeModal();if(typeof result==='function')queueMicrotask(result);}
         }catch(e){
             failed=true;
             err.textContent=errText(e);
@@ -2871,7 +2976,8 @@ function taskRow(task) {
             task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null),activityLine(task.id)));
 }
 function taskActions(task,details=false,historyToggle=null) {
-    const actions = [b([ico('link'),'Копировать ссылку'],()=>copyTaskLink(task),'secondary full')];
+    const showLink=!details||!app.querySelector('.task-topbar > .task-copy-link')?.offsetWidth;
+    const actions = showLink?[b([ico('link'),'Копировать ссылку'],()=>copyTaskLink(task),'secondary full')]:[];
     if(!details)actions.unshift(b('Открыть задачу',()=>go('task',{id:task.id}),'secondary full'));
     if(details&&can('tasks:write')){
         const model=taskTimerModel(task.id,task);
@@ -2881,10 +2987,11 @@ function taskActions(task,details=false,historyToggle=null) {
             setTimerEnabled(task.id,choice.checked);
             refreshTimerUi(task.id);
         });
-        actions.push(h('label',{class:'choice',title:model.running?'Сначала остановите таймер':model.blocked?'Трекер отключён в Tasky':'Настройка для этой задачи на устройстве'},choice,'Учёт времени на этом устройстве'));
+        actions.push(h('label',{class:'choice',title:model.running?'Сначала остановите таймер':model.blocked?'Трекер отключён в Tasky':'Настройка для этой задачи на устройстве'},choice,'Разрешить учёт времени'));
     }
     if(historyToggle)actions.unshift(h('label',{class:'choice'},historyToggle,'События в комментариях'));
     if (can('tasks:write')) {
+        if(can('tasks:read'))actions.push(b('Копировать задачу',()=>taskForm(null,null,null,null,task.id),'secondary full'));
         if (!details && (task.state !== 'review' || canReviewTask(task))) {
             const target = task.state === 'done' ? 'open' : 'done';
             actions.push(b(task.state === 'done' ? 'Открыть заново' : task.state === 'review' ? 'Принять' : 'Завершить',
@@ -3715,12 +3822,15 @@ async function mutate(id, args, after = null) {
     if (['taskTimer', 'updateTask', 'deleteTask'].includes(id)) loadTimer(true);
     return result;
 }
-async function taskForm(task = null, parent = null, presetProject = null, presetStage = null) {
+async function taskForm(task = null, parent = null, presetProject = null, presetStage = null, copyId = null) {
     const epoch = session, view = screenEpoch;
     try {
         await directory({project:true, custom:true,freshPeople:true});
         if (epoch !== session || view !== screenEpoch) return;
-        const edit = !!task, source = task || {};
+        const copy=copyId?(await call('getTask',{path:{task_id:copyId}},true)).task:null;
+        if(epoch!==session||view!==screenEpoch)return;
+        if(copyId&&!copy)throw Error('Не удалось получить исходную задачу');
+        const edit = !!task, source = task || copy || {};
         const pick=picker({multiple:true,accumulate:true});
         const allowProtectedImages=h('input',{type:'checkbox'}),allowProtectedRow=h('label',{class:'choice'},allowProtectedImages,'Сохранять изображения с защищёнными ссылками API, если Tasky не вернул прямой адрес (в веб-версии могут быть недоступны)');
         const existingCoworkers = source.coworkers || [];
@@ -3731,10 +3841,10 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
         const fields = [
             textField('title', 'Название', source.title, {required:true, maxLength:300}),
             textField('body', 'Описание', source.body_markdown ?? source.body_text ?? '', {type:'textarea', markdown:true, contextTask:source, rows:5, maxLength:100000, keepEmpty:edit}),
-            selectField('resp_id', 'Ответственный', people, edit ? source.resp_id ?? 0 : me.user.id, {number:true,pin:me.user.id}),
+            selectField('resp_id', 'Ответственный', people, edit ? source.resp_id ?? 0 : copy ? source.resp_id : me.user.id, {number:true,pin:me.user.id}),
             idsField('coworkers', 'Соисполнители', existingCoworkers, userOpts(pinned),{pin:pinned,maxMembers:edit?null:50,originalMembers:edit?existingCoworkers:null}),
             ...(!edit ? [
-                idsField('projects', 'Проекты', presetProject ? [presetProject] : [], projectOpts()),
+                idsField('projects', 'Проекты', presetProject ? [presetProject] : existingProjects, projectOpts()),
                 ...(!parent && can('tasks:read') ? [{key:'parent_id',label:'Родительская задача',type:'task-picker'}] : [])
             ] : []),
             dateTimeField('complete_from', 'Начало срока', source.complete_from, {keepEmpty:edit}),
@@ -3746,7 +3856,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
             ] : []),
             ...customControls(relevant, source.cfields || {}, edit ? 'edit' : 'create')
         ];
-        const editor=form(edit ? 'Редактировать задачу' : parent ? 'Новая подзадача' : 'Новая задача', fields, async values => {
+        const editor=form(edit ? 'Редактировать задачу' : copy ? 'Копировать задачу' : parent ? 'Новая подзадача' : 'Новая задача', fields, async values => {
             const pendingFiles=pick.get().slice();
             const template=values.body??'';
             if(pendingFiles.length){const estimate=attachmentBody(template,pendingFiles,f=>estimatedAttachmentLink(task?.id||Number.MAX_SAFE_INTEGER,f));if(estimate.length>100000)throw Error('Недостаточно места в описании для ссылок на файлы');}
@@ -3804,7 +3914,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
                     }
                 }
                 if(epoch!==session)return;
-                if(!pendingFiles.length){toast(stageError||'Задача создана');if (can('tasks:read') && savedId) go('task', {id:savedId});else draw();}
+                if(!pendingFiles.length){toast(stageError||'Задача создана');if (can('tasks:read') && savedId)return ()=>go('task', {id:savedId});else draw();}
             }
             if(pendingFiles.length){
                 if(epoch!==session)return;
@@ -3812,8 +3922,8 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
                 if(!Number.isSafeInteger(Number(savedId))||Number(savedId)<=0){toast('Задача сохранена, но сервер не вернул её номер. Вложения не отправлены. Проверьте список задач.');draw();return;}
                 for(let i=0;i<pendingFiles.length;i++){const f=pendingFiles[i];try{if(epoch!==session)return;const result=await call('uploadTaskFile',{path:{task_id:savedId},files:[f]});f.uploadedLink=attachmentLink(savedId,result?.file,f);links.push(f.uploadedLink);}catch(e){if(epoch!==session)return;failed.push(f.name+': '+errText(e),...pendingFiles.slice(i+1).map(x=>x.name+' (не отправлен)'));ambiguous=true;break;}}
                 let linkError='';const protectedOnly=pendingFiles.filter(f=>f.uploadedLink&&f.apiOnlyImage&&!allowProtectedImages.checked);try{const body=attachmentBody(template,pendingFiles,f=>protectedOnly.includes(f)?'':f.uploadedLink||'');if(body.length>100000)throw Error('Достигнут лимит описания');if(edit&&can('tasks:read')){const latest=await call('getTask',{path:{task_id:savedId}},true);if(epoch!==session)return;const current=latest.task?.body_markdown??latest.task?.body_text??'';const original=source.body_markdown??source.body_text??'';if(current!==original)throw Error('Описание изменено на другом устройстве. Проверьте актуальное описание и вложения.');}if(edit||body!==cleanBody)await call('updateTask',{path:{task_id:savedId},body:{body}});}catch(e){if(epoch!==session)return;linkError=errText(e);}
-                if(epoch!==session)return;if(can('tasks:read'))go('task',{id:Number(savedId)},edit);else draw();loadTimer(true);
-                if(failed.length||linkError||protectedOnly.length||stageError){const detail=[stageError,'Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',protectedOnly.length?'Для '+protectedOnly.length+' изображений Tasky не вернул прямой адрес; они сохранены во вложениях, без битых ссылок в описании.':'',linkError?'Не удалось сохранить итоговое описание: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);
+                if(epoch!==session)return;return ()=>{if(can('tasks:read'))go('task',{id:Number(savedId)},edit);else draw();loadTimer(true);
+                if(failed.length||linkError||protectedOnly.length||stageError){const detail=[stageError,'Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',protectedOnly.length?'Для '+protectedOnly.length+' изображений Tasky не вернул прямой адрес; они сохранены во вложениях, без битых ссылок в описании.':'',linkError?'Не удалось сохранить итоговое описание: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);};
             }
         }, {cleanup:pick.cleanup,submit:edit ? 'Сохранить изменения' : 'Создать', intro:presetStage?projectName(presetProject)+' · '+presetStage.name:!edit && customFields.length ?
             'Поля проекта доступны после выбора соответствующего проекта. Время срока — как в Tasky.' :
@@ -3932,24 +4042,25 @@ function taskFieldDraft(task,host,linkedStages={}){
                 else{panel.inert=false;error.textContent=errText(e);error.classList.remove('hidden');}
             }
         }
-        openEditor={finish};
+        openEditor={finish,anchor};
         panel.append(b('Готово',finish,'quiet'));
         panel.addEventListener('keydown',e=>{
             if(e.key==='Escape'&&!pending){e.preventDefault();close();anchor.focus();}
             else if(e.key==='Enter'&&e.target.matches('input:not([type=search]):not([type=checkbox]):not([type=radio])')){e.preventDefault();finish();}
         });
         panel.addEventListener('focusout',e=>{
-            if(!pending&&!panel.contains(e.relatedTarget))setTimeout(()=>{
+            if(!pending&&!anchor.contains(e.relatedTarget)&&!panel.contains(e.relatedTarget))setTimeout(()=>{
                 if(panel.isConnected&&!panel.contains(document.activeElement))finish();
             },0);
         });
-        if(fields.length===1&&['select','bool'].includes(fields[0].type))panel.addEventListener('change',e=>{if(e.target.matches('select,input[type=radio]'))finish();});
+        if(fields.length===1&&['select','bool'].includes(fields[0].type))panel.addEventListener('change',e=>{if(e.target.matches('select,[role=radio]'))finish();});
         const details=panel.querySelector('.user-select');
         if(details)details.open=true;
         (panel.querySelector('input[type=search]')||panel.querySelector('select,input,textarea,button'))?.focus();
     }
     async function withDirectory(action,opts={}){if(busy||locked)return;const previous=activeModal;try{await directory(opts);if(epoch===session&&host.isConnected&&activeModal===previous)action();}catch(e){toast(errText(e));}}
     function edit(field,anchor){
+        if(openEditor?.anchor===anchor){void openEditor.finish();return;}
         if(field==='resp_id')return withDirectory(()=>inlineFields(anchor,'Ответственный',[selectField('resp_id','Ответственный',[['0','Не назначен'],...userOpts()],get(field),{number:true,required:true,pin:me.user.id})]));
         if(field==='dates')return inlineFields(anchor,'Срок выполнения',[dateTimeField('complete_from','Начало срока',get('complete_from'),{keepEmpty:true}),dateTimeField('complete_at','Срок выполнения',get('complete_at'),{keepEmpty:true,taskState:get('state')})],v=>{validateTaskDates(v);return v;});
         if(field==='coworkers')return withDirectory(()=>inlineFields(anchor,'Соисполнители',[idsField('coworkers','Соисполнители',get(field),userOpts(get('resp_id')||me.user.id),{pin:get('resp_id')||me.user.id,originalMembers:taskFieldValue(task,'coworkers')})],v=>({coworkers:v.coworkers||[]})),{freshPeople:true});
@@ -3980,8 +4091,10 @@ function taskFieldDraft(task,host,linkedStages={}){
     }
     function fieldChoices(anchor,label,options,selected,choose){
         if(!anchor.isConnected||projectSaving)return;
-        host.querySelector('.project-choices')?.remove();
+        const opened=host.querySelector('.project-choices');
+        if(opened){opened.remove();if(opened.choiceAnchor===anchor)return;}
         const choices=h('div',{class:'project-choices',role:'group','aria-label':label});
+        choices.choiceAnchor=anchor;
         for(const [id,display] of options){
             choices.append(b(display,async()=>{
                 choices.inert=true;
@@ -3990,7 +4103,7 @@ function taskFieldDraft(task,host,linkedStages={}){
         }
         (anchor.closest('.task-project-row,.section-head')||anchor).after(choices);
         choices.addEventListener('focusout',event=>{
-            if(choices.contains(event.relatedTarget))return;
+            if(choices.contains(event.relatedTarget)||anchor.contains(event.relatedTarget))return;
             setTimeout(()=>{
                 if(!choices.inert&&!choices.contains(document.activeElement))choices.remove();
             },0);
@@ -4160,7 +4273,9 @@ function taskDescription(task,writable,owner,draft){
         if(e.target.closest('.task-inline-title,.task-description')&&!e.relatedTarget?.closest('.task-description'))scheduleSave();
     });
     add(actions,state,cancel,save);
-    add(panel,div('section-head',b(ico('image'),()=>{attach.classList.toggle('hidden');},'description-attach-button',{'aria-label':'Добавить файлы в описание',title:'Добавить файлы в описание'})),editor,attach,error,actions);
+    const imageButton=editor.querySelector('[aria-label="Вставить картинку по ссылке"]');
+    imageButton.title='Вставить картинку по ссылке';
+    add(panel,div('section-head',b(ico('paperclip'),()=>{attach.classList.toggle('hidden');},'description-attach-button',{'aria-label':'Добавить файлы в описание',title:'Добавить файлы в описание'}),imageButton),editor,attach,error,actions);
     bindEditorAttachments(field,pick);field.addEventListener('input',update);field.addEventListener('richlimit',()=>{panel.dataset.descriptionDirty='true';dirty=true;actions.hidden=false;save.disabled=true;state.textContent='Описание превышает лимит. Уменьшите текст.';});field.closest('.markdown-editor').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.isComposing){e.preventDefault();if(!e.repeat&&!save.disabled&&!actions.hidden)save.click();}});
     // A document chosen by the file picker has no inline marker, so observe
     // queue mutations as well. Don't touch the editable DOM on queue updates.
@@ -4191,6 +4306,7 @@ async function taskScreen(host, alive, currentRoute) {
         div('task-control-row',writable?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>changeState(target),'task-state-control',{'aria-label':completeLabel,title:completeLabel,'aria-pressed':String(target==='open')}):null,inlineTaskTimer(task)),
         div('task-title-row row',titleNode),
         h('span',{class:'muted task-number',text:'#'+task.id}));
+    host._taskLink=b(ico('link'),()=>copyTaskLink(task),'task-edit-control task-copy-link',{'aria-label':'Копировать ссылку на задачу',title:'Копировать ссылку на задачу'});
     host._taskMenu=b(ico('more'),()=>taskActions(task,true,historyToggle),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'});
     host._taskHeader=taskHeader;
     mountTaskHeader(host);
