@@ -2874,11 +2874,11 @@ function taskActions(task,details=false,historyToggle=null) {
     const actions = [b([ico('link'),'Копировать ссылку'],()=>copyTaskLink(task),'secondary full')];
     if(!details)actions.unshift(b('Открыть задачу',()=>go('task',{id:task.id}),'secondary full'));
     if(details&&can('tasks:write')){
-        const key=timerPreferenceKey(task.id),model=taskTimerModel(task.id,task);
-        const choice=h('input',{type:'checkbox',checked:model.running||(!model.blocked&&localStorage.getItem(key)!=='off'),
+        const model=taskTimerModel(task.id,task);
+        const choice=h('input',{type:'checkbox',checked:model.running||(!model.blocked&&timerEnabled(task.id)),
             disabled:model.running||model.blocked});
         choice.addEventListener('change',()=>{
-            if(choice.checked)localStorage.removeItem(key);else localStorage.setItem(key,'off');
+            setTimerEnabled(task.id,choice.checked);
             refreshTimerUi(task.id);
         });
         actions.push(h('label',{class:'choice',title:model.running?'Сначала остановите таймер':model.blocked?'Трекер отключён в Tasky':'Настройка для этой задачи на устройстве'},choice,'Учёт времени на этом устройстве'));
@@ -2984,7 +2984,18 @@ function rememberTimerData(data, operation, version) {
         if (String(lastTimerTaskId) === key) lastTimerTask = isMyTimerTask(task) ? task : null;
     }
 }
+const sessionTimerPreferences=new Map();
 function timerPreferenceKey(id){return 'task-timer:'+activeProfileId+':'+id;}
+function timerEnabled(id){
+    const key=timerPreferenceKey(id);
+    if(sessionTimerPreferences.has(key))return sessionTimerPreferences.get(key);
+    try{return localStorage.getItem(key)!=='off';}catch{return true;}
+}
+function setTimerEnabled(id,enabled){
+    const key=timerPreferenceKey(id);
+    sessionTimerPreferences.set(key,enabled);
+    try{if(enabled)localStorage.removeItem(key);else localStorage.setItem(key,'off');}catch{}
+}
 function taskTimerModel(id, fallback = {}) {
     const key = String(id), task = timerTasks.get(key) || fallback;
     const state = timerStates.get(key) || {};
@@ -3002,7 +3013,7 @@ function taskTimerModel(id, fallback = {}) {
         id:Number(id), task, known, running, work_time:work,
         title:current?.title || task.title || 'Задача #' + id,
         total:Math.max(0, base + (running ? Math.floor(Math.max(0, Date.now() - loaded) / 1000) : 0)),
-        canStart:!running && task.state === 'open' && isMyTimerTask(task) && state.blocked !== true && localStorage.getItem(timerPreferenceKey(id))!=='off',
+        canStart:!running && task.state === 'open' && isMyTimerTask(task) && state.blocked !== true && timerEnabled(id),
         blocked:state.blocked === true
     };
 }

@@ -111,8 +111,13 @@ with sync_playwright() as pw:
     # The old viewport-only single worker could not satisfy this condition.
     page.evaluate("""() => {const style=document.createElement('style');style.id='activity-ci-layout';style.textContent='.task-row { min-height: 1100px !important; }';document.head.append(style);window.__taskyFixture.holdNext('getTaskFeed');window.__taskyFixture.holdNext('getTaskFeed');}""")
     button('Подключиться').click()
-    heading('Задачи').wait_for()
-    task_title('Подготовить договор для клиента').wait_for()
+    try:
+        heading('Задачи').wait_for()
+        task_title('Подготовить договор для клиента').wait_for()
+    except Exception:
+        print('Ошибки страницы:', errors, flush=True)
+        page.screenshot(path=str(shots / 'first-task-list-failure.png'), timeout=5000)
+        raise
     page.wait_for_function("window.__taskyFixture.heldResponses().filter(r=>r.operation==='getTaskFeed').length>=2")
     assert page.locator('[data-task-activity]').evaluate_all('nodes=>nodes.some(n=>n.getBoundingClientRect().top>=innerHeight)')
     page.evaluate('window.__taskyFixture.releaseHeld()')
