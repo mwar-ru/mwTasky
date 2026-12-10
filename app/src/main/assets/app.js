@@ -1817,9 +1817,60 @@ function trackInlineGesture(node,controller){
     if(!inlineCleanup)inlineCleanup=new MutationObserver(()=>{for(const [el,ctrl] of inlineGestures)if(!el.isConnected&&!allViews().some(v=>v.valid&&v.node.contains(el))){ctrl.dispose();inlineGestures.delete(el);}});
     inlineCleanup.observe(document.body,{childList:true,subtree:true});
 }
+// Delegate to the document so buttons created by navigation and dialogs work too.
+if(!desktop){
+    let press=null, timer=0, hint=null, consumed=null;
+    function dismiss(){
+        clearTimeout(timer);
+        press=null;
+        hint?.remove();
+        hint=null;
+    }
+    document.addEventListener('pointerdown',event=>{
+        dismiss();
+        consumed=null;
+        if(!event.isPrimary||event.pointerType!=='touch')return;
+        if(event.target.closest('a,[data-attachment-menu],[data-person-details],[data-tasky-avatar]'))return;
+        const button=event.target.closest('button,[role="button"]');
+        const label=button?.dataset.formatHint||button?.title||button?.getAttribute('aria-label');
+        if(!label)return;
+        press={id:event.pointerId,x:event.clientX,y:event.clientY};
+        timer=setTimeout(()=>{
+            if(!button.isConnected)return;
+            consumed=button;
+            const bounds=button.getBoundingClientRect();
+            hint=h('span',{class:'format-hint',role:'tooltip',popover:'manual'},label);
+            document.body.append(hint);
+            hint.showPopover?.();
+            hint.style.left=Math.max(4,Math.min(innerWidth-hint.offsetWidth-4,bounds.left+(bounds.width-hint.offsetWidth)/2))+'px';
+            const above=bounds.top-hint.offsetHeight-6;
+            hint.style.top=(above>=4?above:Math.max(4,Math.min(bounds.bottom+6,innerHeight-hint.offsetHeight-4)))+'px';
+        },550);
+    },true);
+    document.addEventListener('pointermove',event=>{
+        if(press?.id===event.pointerId&&Math.hypot(event.clientX-press.x,event.clientY-press.y)>9)dismiss();
+    },true);
+    document.addEventListener('pointerup',event=>{
+        if(press?.id!==event.pointerId)return;
+        clearTimeout(timer);
+        press=null;
+        if(hint)timer=setTimeout(dismiss,1500);
+    },true);
+    document.addEventListener('click',event=>{
+        if(event.detail&&consumed?.contains(event.target)){
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            consumed=null;
+        }
+    },true);
+    document.addEventListener('pointercancel',dismiss,true);
+    document.addEventListener('scroll',dismiss,true);
+    window.addEventListener('blur',dismiss);
+}
 function attachmentCopyMenu(tile,task,file,source,name,image){
     const address=publicAttachmentUrl(file)||source||(task?.id&&file?.id?'https://api.tasky.online/v2/tasks/'+task.id+'/files/'+file.id:null);
     if(!address)return tile;
+    tile.dataset.attachmentMenu="true";
     const url=address.replace(/#mw-document$/,'');
     const label=name.replace(/[\\[\]\r\n]/g,'_');
     const markdown=(image?'!':'')+'['+label+']('+url.replace(/\(/g,'%28').replace(/\)/g,'%29')+')';

@@ -1274,7 +1274,7 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .task-topbar .topbar-main {gap:6px}
 .task-topbar .task-header {display:grid;gap:2px;min-width:0}
 .task-topbar .task-title-row {flex-wrap:nowrap}
-.task-topbar .task-name {font-size:16px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-topbar .task-name {font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .task-topbar .task-inline-title:focus {text-overflow:clip}
 .task-topbar .task-control-row {justify-content:flex-start;column-gap:5px}
 .task-topbar :is(.task-main-actions,.task-extra-actions) {margin:0}
@@ -1331,7 +1331,7 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 #app:not(.side-layout) .sidebar-projects {display:none}
 
 #app .task-topbar .task-header {
-  display:flex; flex-flow:row wrap; align-items:center; gap:3px 6px;
+  display:flex; flex-flow:row wrap; align-items:center; gap:1px 3px;
   padding:0; border:0; border-radius:0; background:transparent; box-shadow:none;
 }
 .task-topbar .topbar-main > :is(.icon-btn,.brand-mark) {position:static;align-self:center}
@@ -1339,6 +1339,9 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .task-topbar .task-name {white-space:normal;overflow-wrap:anywhere;overflow:visible}
 .task-topbar .task-control-row,.task-topbar .task-extra-actions {align-items:center;flex-wrap:nowrap}
 .task-topbar .task-inline-timer {margin:0}
+.task-topbar .task-inline-title {padding:1px 2px}
+.task-topbar .task-control-row,.task-topbar .task-control-row .task-inline-timer {column-gap:2px}
+.task-topbar .task-control-row .task-time-edit input {min-height:27px;height:27px}
 @media (max-width:640px) {
   .task-topbar .task-title-row {order:1;flex-basis:100%}
 }
@@ -1685,13 +1688,13 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app:not(.in-ai) .topbar:has(.header-task-link) .topbar-main > :is(.icon-btn,.brand-mark) {grid-area:1/1/4/2}
 #app:not(.in-ai) .topbar:has(.header-task-link) :is(.top-account,h1,.board-identity) {grid-column:2;margin-inline:3px;min-width:0}
 #app:not(.in-ai) .topbar:has(.header-task-link) .current-filter {
-  grid-area:auto;position:absolute;bottom:4px;left:48px;right:calc(50% + 14px);margin:0;
+  grid-area:auto;position:absolute;bottom:0;left:48px;right:calc(50% + 14px);margin:0;
 }
 #app:not(.in-ai) .topbar:has(.header-task-link) .filter-toggle {
-  grid-area:auto;position:absolute;justify-self:start;bottom:6px;left:50%;transform:translateX(-50%);margin:0;
+  grid-area:auto;position:absolute;justify-self:start;bottom:2px;left:50%;transform:translateX(-50%);margin:0;
 }
 #app:not(.in-ai) .topbar:has(.header-task-link) > :is(.header-task-link,.header-timer,.wide-page-actions,.board-menu,.ai-toggle) {
-  position:static;inset:auto;transform:none;grid-row:1/3;align-self:center;margin:0;
+  position:static;inset:auto;transform:none;grid-row:1/-1;align-self:center;margin:0;
 }
 #app:not(.in-ai) .topbar > .header-task-link {grid-column:3;min-width:0;max-width:100%;margin-right:3px}
 .header-task-link input {flex:1 1 0;box-sizing:border-box}
@@ -1700,6 +1703,13 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app:not(.in-ai) .topbar:has(.header-task-link) > .wide-page-actions {grid-column:5}
 #app:not(.in-ai) .topbar:has(.header-task-link) > .board-menu {grid-column:6}
 #app:not(.in-ai) .topbar:has(.header-task-link) > .ai-toggle {grid-column:7;width:40px}
+/* On phones the title keeps a readable share and the URL field can
+   grow to its useful width before the title takes the surplus. */
+#app.page-shell:not(.side-layout):not(.in-ai) > .topbar:has(> .header-task-link) {
+  grid-template-columns:auto minmax(min(25%,112px),1fr) minmax(0,210px) auto auto auto auto;
+}
+.header-task-link {container-type:inline-size}
+.header-task-link input::placeholder {font-size:clamp(9px,7cqi,13px)}
 /* Keep the loaded project identity within the title band, including when
    the back button, timer and link field all share a narrow header. */
 #app .board-head .board-identity {

@@ -133,6 +133,8 @@ with sync_playwright() as pw:
     link_rect=page.locator('.header-task-link input').bounding_box()
     ai_rect=page.locator('.topbar .ai-toggle').bounding_box()
     assert filter_rect and link_rect and ai_rect
+    head=page.locator('.topbar').bounding_box()
+    assert abs(ai_rect['y']+ai_rect['height']/2-head['y']-head['height']/2)<=1
     assert link_rect['y']+link_rect['height']<=filter_rect['y']+1
     assert abs(link_rect['y']+link_rect['height']/2-ai_rect['y']-ai_rect['height']/2)<=1
     expect(button('Только мои')).to_have_attribute('aria-pressed', 'true')
