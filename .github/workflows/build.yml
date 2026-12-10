@@ -231,19 +231,27 @@ jobs:
       - name: Package Linux x64
         if: matrix.platform == 'linux'
         run: npm run desktop:linux
-      - name: Package and verify universal macOS application
+      - name: Package universal macOS DMG
         if: matrix.platform == 'macos'
+        shell: bash
         run: |
+          echo '::group::electron-builder'
           npm run desktop:mac
+          echo '::endgroup::'
+      - name: Verify macOS signature, architectures and application archive
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
           image=desktop-dist/mwTasky-macOS-universal.dmg
           mount="$RUNNER_TEMP/tasky-volume"
           mkdir -p "$mount"
-          hdiutil attach "$image" -readonly -nobrowse -mountpoint "$mount"
-          trap 'hdiutil detach "$mount"' EXIT
+          hdiutil attach -quiet "$image" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach -quiet "$mount"' EXIT
           bundle="$mount/mwTasky.app"
-          codesign --verify --deep --strict --verbose=2 "$bundle"
-          lipo -verify_arch arm64 x86_64 "$bundle/Contents/MacOS/mwTasky"
+          codesign --verify --deep --strict "$bundle"
+          lipo "$bundle/Contents/MacOS/mwTasky" -verify_arch arm64 x86_64
           test -s "$bundle/Contents/Resources/app.asar"
+          echo "Verified mwTasky.app signature, arm64 and x86_64 slices, and app.asar."
       - name: Stage desktop packages and checksums
         run: node ci/stage-desktop.cjs ${{ matrix.platform }}
       - uses: actions/upload-artifact@v6
