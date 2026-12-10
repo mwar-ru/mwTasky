@@ -3332,6 +3332,49 @@ function displayedTimer() {
 }
 function timerSignature(model){return {id:Number(model.id),running:!!model.running,work_time:model.work_time,stamp:activeTimer&&Number(activeTimer.task_id)===model.id?activeTimer.start_stamp:timerStates.get(String(model.id))?.start_stamp||null,state:model.task?.state||null};}
 function changeDock(value){dockCollapsed=value;const epoch=session;dockWrite=dockWrite.catch(()=>{}).then(()=>{if(epoch===session)return native('timerDock',{action:'write',collapsed:value});}).catch(()=>{});}
+// Keep the dock measurable while parked so restoring it never depends on a guessed breakpoint.
+let dockLayoutFrame=0;
+const dockSizes=new ResizeObserver(queueDockLayout);
+let dockTargets=[];
+function queueDockLayout(){
+    if(!dockLayoutFrame)dockLayoutFrame=requestAnimationFrame(syncCommentDock);
+}
+function syncCommentDock(){
+    dockLayoutFrame=0;
+    const dock=app.querySelector('.timer-dock');
+    const composer=dock&&app.querySelector('.comment-composer');
+    const surface=dock?.querySelector('.sidebar-dock-popover')||dock;
+    const targets=[surface,composer].filter(Boolean);
+    if(targets.length!==dockTargets.length||targets.some((node,i)=>node!==dockTargets[i])){
+        dockSizes.disconnect();
+        targets.forEach(node=>dockSizes.observe(node));
+        dockTargets=targets;
+    }
+    const a=surface?.getBoundingClientRect(),b=composer?.getBoundingClientRect();
+    const page=composer?.closest('.page-scroll')?.getBoundingClientRect();
+    const overlap=a&&b&&b.width&&b.height&&
+        Math.max(0,a.left,b.left,page?.left??0)<Math.min(innerWidth,a.right,b.right,page?.right??innerWidth)&&
+        Math.max(0,a.top,b.top,page?.top??0)<Math.min(innerHeight,a.bottom,b.bottom,page?.bottom??innerHeight);
+    dock?.classList.toggle('parked-for-comments',!!overlap);
+    const head=app.querySelector('.task-topbar');
+    let badge=app.querySelector('.comment-dock-link');
+    if(!overlap||!head){badge?.remove();return;}
+    if(!badge){
+        badge=h('button',{type:'button',class:'comment-dock-link icon-btn',onclick:()=>go('task',{id:Number(badge.dataset.taskId)})},ico('clock'));
+        head.insertBefore(badge,head.querySelector(':scope > .task-more-control')||null);
+    }
+    badge.dataset.taskId=dock.dataset.taskId;
+    badge.title='Задача таймера: '+(dock.querySelector('.timer-dock-title,.dock-mini-title')?.textContent||dock.dataset.taskId);
+    badge.setAttribute('aria-label',badge.title);
+}
+app.addEventListener('scroll',queueDockLayout,true);
+window.addEventListener('resize',queueDockLayout);
+window.visualViewport?.addEventListener('resize',queueDockLayout);
+new MutationObserver(records=>{
+    if(records.some(record=>[...record.addedNodes,...record.removedNodes].some(node=>
+        node.nodeType===1&&(node.matches('.comment-composer,.timer-dock,.task-topbar')||
+        node.querySelector('.comment-composer,.timer-dock,.task-topbar')))))queueDockLayout();
+}).observe(app,{childList:true,subtree:true});
 function refreshTimerDock() {
     const previous=app.querySelector('.timer-dock'),slot=app.querySelector('.sidebar-timer-slot'),side=sideLayout(),compact=compactSidebar();
     const model=me?displayedTimer():null;
@@ -4932,8 +4975,13 @@ function projectEventChanges(event){
         }
         return changes;
     }
-    const old=endpoint(before,d.old_stage_id??d.from_stage_id??(removed?d.stage_id:null));
-    const next=endpoint(after,d.new_stage_id??d.to_stage_id??(!removed?d.stage_id:null));
+    function stageEndpoint(value,stage,id){
+        if(!stage)return endpoint(value,id);
+        const snapshot=typeof stage==='object'?stage:{name:typeof stage==='string'&&!/^\d+$/.test(stage)?stage:undefined};
+        return endpoint({...((value&&typeof value==='object')?value:{}),stage:snapshot},id??snapshot.id??(snapshot.name?undefined:stage));
+    }
+    const old=stageEndpoint(before,d.old_stage??d.from_stage??d.stage_from,d.old_stage_id??d.from_stage_id??(removed?d.stage_id:null));
+    const next=stageEndpoint(after,d.new_stage??d.to_stage??d.stage_to,d.new_stage_id??d.to_stage_id??(!removed?d.stage_id:null));
     if(!old.pid&&!next.pid&&!old.stage&&!next.stage&&!d.project_name&&!d.project?.name)return [];
     if(added)return [change(null,next,'add')];
     if(removed)return [change(old,null,'remove')];
@@ -4995,10 +5043,12 @@ function eventChangeTitle(event,rich=false){
         parts.push(({move:'Перемещено в проекте',add:'Добавлено в проект',remove:'Откреплено от проекта'})[kind]+': ',
             rich?projectIcon(project,true):'📁 ',project.name);
         const endpoints=kind==='move'?[old,next]:[next||old];
-        if(kind==='move'||endpoints[0].stage){
+        if(endpoints.some(point=>point.stage)){
             parts.push(': ');
             endpoints.forEach((point,index)=>{
-                if(index)parts.push(' → ');
+                if(!point.stage)return;
+                if(index&&old?.stage)parts.push(' → ');
+                else if(kind==='move'&&(!old.stage||!next.stage))parts.push(index?'в этап ':'из этапа ');
                 if(point.stage&&rich)parts.push(colorDot(point.stage.color),' ');
                 parts.push(point.stage?.name||'Этап не указан');
             });

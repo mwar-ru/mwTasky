@@ -1369,8 +1369,9 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .comment-send {grid-row:3}
 .comment-attach {grid-row:4}
 .comment-draft-state:not(.is-error):not([data-status=error]):not(:has(~ button:not([hidden]):last-child)) {display:none}
-#app:has(.comment-composer.expanded) .timer-dock:not(.sidebar-dock),
-#app:has(.comment-composer.expanded) .sidebar-dock-compact {display:none}
+#app .timer-dock.parked-for-comments {visibility:hidden;pointer-events:none}
+#app .task-topbar > .comment-dock-link {flex:0 0 auto;align-self:center;width:28px;min-width:0;padding:2px}
+
 #app.page-shell:has(.comment-composer.expanded) .page-scroll > .task-detail {padding-bottom:0}
 @container task-page (max-width:799.99px) {
   #app.page-shell .page-scroll > .task-detail:has(.task-workspace[data-panel=comments]) {height:100%;min-height:0;padding-bottom:0}
@@ -1737,3 +1738,9 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .attachment-queue {min-width:0;max-height:min(20dvh,140px);overflow:auto}
 .comment-composer .comment-editor .markdown.rich-editor {overflow:auto;overscroll-behavior:contain;min-width:0;max-width:100%}
 .comment-editor .rich-editor :is(.pending-inline-preview,.inline-image,img) {max-width:100%;box-sizing:border-box}
+
+#app.page-shell > .task-topbar:has(> .comment-dock-link) {grid-template-columns:minmax(0,1fr) 28px 32px 40px}
+.task-topbar > .comment-dock-link {grid-column:2;grid-row:1}
+@container app-shell (min-width:540px) {
+  #app.page-shell > .task-topbar:has(> .comment-dock-link):has(> .task-copy-link) {grid-template-columns:minmax(0,1fr) 28px 32px 32px 40px}
+}
