@@ -1268,8 +1268,8 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 
 /* Task controls stay in the application header while either pane scrolls. */
 #app.page-shell > .task-topbar {
-  height:auto;
-  min-height:calc(58px + env(safe-area-inset-top));
+  height:calc(58px + env(safe-area-inset-top) + var(--task-edit-extra,0px));
+  min-height:0;overflow:clip;transition:height 160ms ease-out;
 }
 .task-topbar .topbar-main {gap:6px}
 .task-topbar .task-header {display:grid;gap:2px;min-width:0}
@@ -1335,8 +1335,12 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
   padding:0; border:0; border-radius:0; background:transparent; box-shadow:none;
 }
 .task-topbar .topbar-main > :is(.icon-btn,.brand-mark) {position:static;align-self:center}
-.task-topbar .task-title-row {padding:0;min-width:0;flex:1 1 max-content}
-.task-topbar .task-name {white-space:normal;overflow-wrap:anywhere;overflow:visible}
+.task-topbar .task-title-row {padding:0;min-width:0;flex:1 1 0%}
+.task-topbar .task-name {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-topbar .task-inline-title:focus {white-space:pre-wrap;overflow-wrap:anywhere;text-overflow:clip}
+@media (prefers-reduced-motion:reduce) {
+  #app.page-shell > .task-topbar {transition:none}
+}
 .task-topbar .task-control-row,.task-topbar .task-extra-actions {align-items:center;flex-wrap:nowrap}
 .task-topbar .task-inline-timer {margin:0}
 .task-topbar .task-inline-title {padding:1px 2px}

@@ -1088,6 +1088,7 @@ function desktopCompanion(){
 }
 function refreshDesktopCompanion(){if(!desktop||route.name!=='task'||app.querySelector('.feed-companion'))return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;if(old)old.replaceWith(next);else app.append(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
 function renderShell(main){
+    taskHeaderResize?.disconnect();
     aiClose();
     const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;
     const companion=desktopCompanion();
@@ -1203,11 +1204,27 @@ function mountFilters(host,...controls){
     actions.after(panel);if(host.isConnected)syncFilterHeader(host);return panel;
 }
 function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
+let taskHeaderResize;
+function trackTaskHeader(head,content){
+    taskHeaderResize?.disconnect();
+    const update=()=>{
+        const editing=content.contains(document.activeElement)&&document.activeElement.matches('.task-inline-title');
+        const style=getComputedStyle(head);
+        const extra=editing?Math.ceil(content.getBoundingClientRect().height+parseFloat(style.paddingBottom)+parseFloat(style.borderBottomWidth)+4-58):0;
+        head.style.setProperty('--task-edit-extra',Math.max(0,extra)+'px');
+    };
+    taskHeaderResize=new ResizeObserver(update);
+    taskHeaderResize.observe(content);
+    content.onfocusin=update;
+    content.onfocusout=()=>queueMicrotask(update);
+    update();
+}
 function mountTaskHeader(main){
     const slot=app.querySelector('.task-header-slot');
     if(slot&&main.isConnected&&main._taskHeader){
         replace(slot,main._taskHeader);
         const head=slot.closest('.task-topbar');
+        trackTaskHeader(head,slot);
         head.querySelector(':scope > .task-more-control')?.remove();
         head.querySelector(':scope > .task-copy-link')?.remove();
         head.querySelector('.ai-toggle').before(main._taskLink,main._taskMenu);
@@ -1817,6 +1834,17 @@ function trackInlineGesture(node,controller){
     if(!inlineCleanup)inlineCleanup=new MutationObserver(()=>{for(const [el,ctrl] of inlineGestures)if(!el.isConnected&&!allViews().some(v=>v.valid&&v.node.contains(el))){ctrl.dispose();inlineGestures.delete(el);}});
     inlineCleanup.observe(document.body,{childList:true,subtree:true});
 }
+function clippedHeaderText(target){
+    const node=target.closest?.('.topbar :is(h1,h2,.top-account,.current-filter,.eyebrow,.task-number,.header-timer span)');
+    if(node&&!node.isContentEditable&&node.scrollWidth>node.clientWidth)return node;
+    return null;
+}
+document.addEventListener('pointerover',event=>{
+    if(event.pointerType==='mouse'){
+        const node=clippedHeaderText(event.target);
+        if(node)node.title=node.textContent.trim();
+    }
+});
 // Delegate to the document so buttons created by navigation and dialogs work too.
 if(!desktop){
     let press=null, timer=0, hint=null, consumed=null;
@@ -1831,8 +1859,9 @@ if(!desktop){
         consumed=null;
         if(!event.isPrimary||event.pointerType!=='touch')return;
         if(event.target.closest('a,[data-attachment-menu],[data-person-details],[data-tasky-avatar]'))return;
-        const button=event.target.closest('button,[role="button"]');
-        const label=button?.dataset.formatHint||button?.title||button?.getAttribute('aria-label');
+        const clipped=clippedHeaderText(event.target);
+        const button=clipped||event.target.closest('button,[role="button"]');
+        const label=clipped?.textContent.trim()||button?.dataset.formatHint||button?.title||button?.getAttribute('aria-label');
         if(!label)return;
         press={id:event.pointerId,x:event.clientX,y:event.clientY};
         timer=setTimeout(()=>{
@@ -4911,6 +4940,22 @@ function projectEventChanges(event){
     if(old.pid&&next.pid&&String(old.pid)!==String(next.pid))return [change(old,null,'remove'),change(null,next,'add')];
     return [change(old,next,'move')];
 }
+function timerEventTitle(event){
+    const type=String(event.type||'').replace(/^task_/,'');
+    const edit=['timer_edit','timer_clear','work_time_changed'].includes(type);
+    if(!edit&&!/^timer_(start|started|pause|paused|stop|stopped)$/.test(type))return null;
+    const d=event.data||{};
+    function duration(value){
+        if(value&&typeof value==='object')value=value.total_time??value.work_time??value.seconds;
+        if(typeof value!=='number'&&!(typeof value==='string'&&/^\d+$/.test(value)))return null;
+        return Number.isSafeInteger(Number(value))&&Number(value)>=0?A.duration(Number(value)):null;
+    }
+    const before=duration(d.old_val??d.old_work_time??d.from);
+    const after=duration(d.new_val??d.new_work_time??d.to)??duration(d.total_time??d.work_time??d.seconds??event.total_time??event.work_time);
+    const label=eventLabel(type);
+    if(edit&&(before||after))return label+': '+(before||'не указано')+' → '+(after||'не указано');
+    return after?label+' · '+after:null;
+}
 function fieldEventChange(event,rich){
     const type=String(event.type||'').replace(/^task_/,''),d=event.data||{};
     const state=value=>stateNames[value]||value;
@@ -4940,6 +4985,8 @@ function fieldEventChange(event,rich){
     return rich?h('span',{class:'event-change'},h('span',{text:title}),': ',parts):title+': '+parts.join('');
 }
 function eventChangeTitle(event,rich=false){
+    const timer=timerEventTitle(event);
+    if(timer)return timer;
     const changes=projectEventChanges(event);
     if(!changes.length)return fieldEventChange(event,rich);
     const parts=[];
