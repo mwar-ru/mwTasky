@@ -1762,3 +1762,18 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 
 .settings-update-row {display:flex;flex-wrap:wrap;align-items:stretch;gap:4px;padding:4px;border:1px solid var(--element-line);border-radius:var(--radius);background:var(--element-surface)}
 .settings-update-row > .menu-item {flex:1 1 200px;min-width:0;margin:0;border:0;background:transparent}
+
+.content :is(.menu-item,.project-card,.person-card,.notification-card,.method-card,.task-row),.settings-update-row {
+  border:1px solid var(--element-line);border-radius:10px;box-sizing:border-box;
+}
+.content .menu-item {padding:4px 8px;gap:6px;min-height:40px}
+.content > .menu-item + .menu-item {margin-top:calc(3px - var(--section-gap))}
+.content .settings-update-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:1px 3px;gap:2px}
+.content .settings-update-row > .menu-item {border:0;margin:0;padding:3px 4px;min-width:0}
+.settings-update-row .update-check {flex-direction:column;justify-content:center;gap:0;min-width:42px}
+.settings-update-row .update-check .menu-icon {width:23px;height:23px}
+.settings-update-row .update-installed {font-size:10px;line-height:1.15;text-align:center}
+.settings-update-row .update-control:not([data-phase=downloading]) :is(.update-title,.update-details,progress,.update-transfer) {display:none}
+.settings-update-row .update-control[data-phase=downloading] {grid-column:1/-1}
+.settings-update-row .update-control[data-phase=downloading] .update-check {flex-direction:row;text-align:start}
+.settings-update-row .update-control[data-phase=downloading] .update-installed {display:none}

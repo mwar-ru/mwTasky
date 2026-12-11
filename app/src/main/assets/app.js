@@ -321,6 +321,9 @@ function paintUpdateControls(){
         phase==='error'?(state.error||'Не удалось проверить обновления'):(state.version||'GitHub Releases');
     for(const node of document.querySelectorAll('.update-control')){
         const setText=(selector,value)=>{const target=node.querySelector(selector);if(target.textContent!==value)target.textContent=value;};
+        node.dataset.phase=phase;
+        const installed=node.querySelector('.update-installed');
+        if(installed){installed.textContent=appVersion||'—';node.querySelector('.update-check').title=title+' · '+result;}
         setText('.update-title',title);setText('.update-details',result);
         const bar=node.querySelector('progress');bar.hidden=phase!=='downloading'&&phase!=='verifying';bar.value=phase==='verifying'?100:percent;
         const transfer=node.querySelector('.update-transfer');transfer.hidden=phase!=='downloading';
@@ -351,10 +354,11 @@ async function runUpdateAction(action){
     try{await native('updates',{action});}catch(e){toast(errText(e));}
     finally{updateUiAction=false;await readUpdateState();paintUpdateControls();}
 }
-function updateControl(){
+function updateControl(compact=false){
     const check=b([div('menu-icon',ico('refresh')),div('grow',
         h('strong',{class:'update-title',text:'Проверить обновления'}),
         p('GitHub Releases','muted update-details'),
+        compact?h('span',{class:'update-installed',text:appVersion}):null,
         h('progress',{max:100,value:0,hidden:'','aria-label':'Прогресс скачивания обновления'}),
         div('update-transfer',div('update-transfer-line',h('span',{class:'update-size'}),h('span',{class:'update-rate'})),h('span',{class:'update-eta'})))],
         ()=>runUpdateAction('check'),'update-check',{'aria-label':'Проверить обновления'});
@@ -5635,7 +5639,7 @@ function moreScreen(host) {
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
         menu('Приложение','Ссылки Tasky, изображения и иконки проектов',applicationSettings),
-        div('settings-update-row',menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),updateControl()),
+        div('settings-update-row',menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),updateControl(true)),
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
