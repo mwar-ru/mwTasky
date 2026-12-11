@@ -304,8 +304,11 @@ with sync_playwright() as pw:
     expect(final).to_have_count(1)
     expect(page.locator('.ai-message').last).to_contain_text('Итог по задачам')
     assert page.get_by_text('Промежуточный ответ', exact=True).count() >= 2
-    expect(page.locator('.ai-event').first).to_contain_text('Включено авторазбиение')
-    expect(page.locator('.ai-event').last).to_contain_text('в итоговый ответ')
+    progress_notes = page.locator('.ai-thread > .ai-event').filter(
+        has=page.get_by_text('Ход анализа', exact=True)
+    )
+    expect(progress_notes.first).to_contain_text('Включено авторазбиение')
+    expect(progress_notes.last).to_contain_text('в итоговый ответ')
     expect(button('Отправить сообщение')).to_be_enabled()
     packet_requests = page.evaluate("""
         window.__modelBodies.map(body => body.messages.at(-1).content)
@@ -405,7 +408,7 @@ with sync_playwright() as pw:
     button('Сжать контекст').click()
     expect(page.locator('.ai-status')).to_contain_text('Контекст сжат')
     expect(page.locator('.ai-message')).to_have_count(message_count)
-    expect(page.locator('.ai-event').last).to_contain_text('Сводка истории готова')
+    expect(progress_notes.last).to_contain_text('Сводка истории готова')
     compact_thinking = page.locator('.ai-thread > .ai-reasoning').last
     expect(compact_thinking).not_to_have_attribute('open', '')
     compact_thinking.locator('summary').click()
@@ -429,7 +432,7 @@ with sync_playwright() as pw:
     composer.fill('Проанализируй ленту сразу')
     button('Проанализировать').click()
     expect(page.locator('.ai-scroll .error')).to_contain_text('Выборка не помещается')
-    expect(page.locator('.ai-event').last).to_contain_text('Провайдер отклонил отправленный запрос')
+    expect(progress_notes.last).to_contain_text('Провайдер отклонил отправленный запрос')
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(0)
     direct_request = page.evaluate('window.__modelBodies.at(-1).messages.at(-1).content')
     assert 'Проанализируй ленту сразу' in direct_request
@@ -440,8 +443,8 @@ with sync_playwright() as pw:
     button('Продолжить анализ').click()
     expect(page.locator('.ai-message[data-final=true]')).to_have_count(1)
     expect(page.get_by_text('Промежуточный ответ', exact=True)).to_have_count(0)
-    expect(page.locator('.ai-event').filter(has_text='Автосжатие подготовит сводки по частям')).to_have_count(1)
-    expect(page.locator('.ai-event').filter(has_text='Сводка по части').first).to_be_visible()
+    expect(progress_notes.filter(has_text='Автосжатие подготовит сводки по частям')).to_have_count(1)
+    expect(progress_notes.filter(has_text='Сводка по части').first).to_be_visible()
     assert not page.evaluate("""
         window.__modelBodies.some(body => body.messages.some(message =>
             message.content.includes('Автосжатие подготовит сводки по частям')))
