@@ -1777,3 +1777,14 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .settings-update-row .update-control[data-phase=downloading] {grid-column:1/-1}
 .settings-update-row .update-control[data-phase=downloading] .update-check {flex-direction:row;text-align:start}
 .settings-update-row .update-control[data-phase=downloading] .update-installed {display:none}
+
+/* Keep pending edit actions inside the header's layout box after title blur. */
+#app.page-shell > .task-topbar:has(.description-actions:not([hidden])) {
+  height:auto;min-height:calc(58px + env(safe-area-inset-top));
+}
+.content > :is(.settings-update-row,.menu-item) + :is(.settings-update-row,.menu-item) {
+  margin-top:calc(3px - var(--section-gap));
+}
+.list:has(> :is(.task-row,.project-card,.person-card,.notification-card,.method-card,.menu-item)) {
+  row-gap:3px;
+}
