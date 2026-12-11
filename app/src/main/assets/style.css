@@ -1788,3 +1788,12 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .list:has(> :is(.task-row,.project-card,.person-card,.notification-card,.method-card,.menu-item)) {
   row-gap:3px;
 }
+
+.markdown :is(.inline-image,.editor-pending-image) {display:inline-flex;flex-direction:column;position:relative;vertical-align:middle;min-width:0;max-width:100%;margin:0}
+.rich-editor .pending-inline-preview {margin:0}
+.rich-editor .remove-inline-image {position:absolute;inset:2px 2px auto auto;z-index:1;min-width:24px;min-height:24px;width:24px;height:24px;padding:0;border-radius:50%;background:var(--surface);color:var(--text);border:1px solid var(--line);line-height:1}
+.rich-editor:not([contenteditable=true]) .remove-inline-image {display:none}
+.rich-editor p:has(> :is(.inline-image,.editor-pending-image):first-child) {padding-inline-end:6px}
+[data-small-comment-images=true] :is(.task-description,.comment-list,.comment-editor) :is(.inline-image,.editor-pending-image) {width:min(112px,100%);margin-inline-end:2px}
+[data-small-comment-images=true] :is(.task-description,.comment-list,.comment-editor) :is(.attachment-preview,.pending-inline-preview img) {max-height:80px}
+[data-small-comment-images=true] .markdown :is(.inline-image,.editor-pending-image) + br:has(+ :is(.inline-image,.editor-pending-image)) {display:none}

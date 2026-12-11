@@ -2006,7 +2006,26 @@ function readMdLink(text,start){
 }
 function mdLinkNode(link,links,depth,task){
     const {title,image}=link,raw=link.url,edit=links==='edit',mention=/^user:([1-9]\d*)$/.exec(raw);
-    const atom=(node)=>{if(edit){node.setAttribute('contenteditable','false');node.dataset.mdAtom=link.source||((image?'!':'')+'['+title+']('+raw+')');}return node;};
+    const atom=node=>{
+        if(!edit)return node;
+        if(node.matches('.pending-inline-preview'))node=h('span',{class:'editor-pending-image'},node);
+        node.setAttribute('contenteditable','false');
+        node.dataset.mdAtom=link.source||((image?'!':'')+'['+title+']('+raw+')');
+        if(node.matches('.editor-pending-image,.inline-image')){
+            const remove=b('×',event=>{
+                event.preventDefault();event.stopPropagation();
+                const editor=node.closest('.rich-editor');
+                if(!editor?.isContentEditable||busy)return;
+                editor.focus({preventScroll:true});
+                const caret=document.createRange();caret.setStartBefore(node);caret.collapse(true);
+                node.remove();const selection=getSelection();selection.removeAllRanges();selection.addRange(caret);
+                editor.dispatchEvent(new Event('input',{bubbles:true}));
+            },'remove-inline-image',{'aria-label':'Убрать из текста: '+title,title:'Убрать изображение из текста'});
+            remove.addEventListener('pointerdown',event=>event.preventDefault());
+            node.append(remove);
+        }
+        return node;
+    };
     const pending=(!links||edit)&&image&&/^mw-pending:([A-Za-z0-9_-]{1,100})$/.exec(raw);
     if(pending)return atom(h('span',{class:'pending-inline-preview','data-pending-attachment':pending[1]},ico('image'),h('span',{text:title||'Изображение'})));
     const url=markdownUrl(raw),attached=links?attachmentFor(task,url||raw,title,image):null;
@@ -2217,6 +2236,12 @@ function markdownEditor(el,contextTask=null,comment=false){
     function render(){
         source=el.value;const parsed=markdown(source,'edit',contextTask);
         replace(visual,...parsed.childNodes);if(!visual.childNodes.length)visual.append(h('p',{},h('br')));
+        // A trailing BR gives Chromium a caret position after a non-editable
+        // image. richBlock strips this end-of-paragraph caret placeholder.
+        for(const paragraph of visual.querySelectorAll('p')){
+            if(paragraph.lastChild?.matches?.('.inline-image,.editor-pending-image'))
+                paragraph.append(h('br',{'data-caret-end':'true'}));
+        }
         baseline=richSerialize(visual,false);remembered=null;el.__renderPendingPreview?.(visual);paintEmpty();
     }
     function sync(){if(writing||el.readOnly||busy)return false;paintEmpty();
@@ -2229,7 +2254,7 @@ function markdownEditor(el,contextTask=null,comment=false){
         const atom=[...visual.querySelectorAll('[data-pending-attachment]')].find(node=>node.dataset.pendingAttachment===String(id));
         if(!atom)return;
         remembered=document.createRange();
-        remembered.setStartAfter(atom);
+        remembered.setStartAfter(atom.closest('[data-md-atom]')||atom);
         remembered.collapse(true);
     }
     el.__caretAfterImage=caretAfterImage;
@@ -3867,7 +3892,7 @@ function appearanceSettings(){
         if(epoch!==session)return false;
         if(!saved){preferences.appearance=previous;persistPreferences(true);throw Error('Не удалось сохранить оформление. Повторите попытку.');}
         appearancePreview=null;applyAppearance();draw();toast('Оформление сохранено');
-    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,h('label',{class:'row'},smallImages,'Маленькие превью в комментариях'),h('label',{class:'row'},minimap,'Миникарта доски проекта'),gradientField,intensityField,spreadField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
+    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,h('label',{class:'row'},smallImages,'Маленькие превью в описании и комментариях'),h('label',{class:'row'},minimap,'Миникарта доски проекта'),gradientField,intensityField,spreadField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
     editor.content.closest('.sheet')?.classList.add('appearance-editor');
     modeControl=editor.controls[0][1].node.querySelector('select');modeControl.addEventListener('change',preview);preview();
 }
