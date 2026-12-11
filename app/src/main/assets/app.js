@@ -2574,7 +2574,7 @@ function control(f) {
         reorder(f.pin??me?.user?.id);
         details.append(h('summary', {id, 'aria-label':f.label || f.key}, selectedView), search, group);
         showSelected();
-        el = dropdownDetails(details);
+        el = f.inlinePicker?details:dropdownDetails(details);
         read = () => selected === '' ? undefined : f.number ? intVal(selected, f.label) : selected;
     } else if (f.type === 'select' || f.type === 'bool') {
         const opts = f.type === 'bool' ? [['true','Да'],['false','Нет']] : f.options || [];
@@ -4252,7 +4252,7 @@ function taskFieldDraft(task,host,linkedStages={}){
             fieldChoices(anchor,title,[[true,'Да'],[false,'Нет']],field.value,value=>set(field.key,value));
             return;
         }
-        const controls=fields.map(f=>[f,control(f)]),error=div('error hidden');
+        const controls=fields.map(f=>[f,control({...f,inlinePicker:true})]),error=div('error hidden');
         const panel=div('task-inline-fields stack',controls.map(([,c])=>c.node),error);
         panel.setAttribute('role','group');
         panel.setAttribute('aria-label','Редактирование поля «'+title+'»');

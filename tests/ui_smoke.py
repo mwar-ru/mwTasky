@@ -732,7 +732,7 @@ with sync_playwright() as pw:
     # Complete editing via focus exit. A screenshot can outlast the autosave debounce.
     page.evaluate("""() => { const editor=document.querySelector('.task-description .rich-editor');
         if(editor?.isConnected){editor.focus();editor.blur();} }""")
-    page.wait_for_function("window.__requests.some(r=>r.operation==='updateTask'&&r.body?.text?.includes('[description.txt](https://api.tasky.online/v2/tasks/'))")
+    page.wait_for_function("window.__requests.some(r=>r.operation==='updateTask'&&r.body?.text?.includes('[description.txt](https://cdn1.tasky.online/account/'))")
     body=json.loads(last_req('updateTask')['body']['text'])['body']
     assert body.index('Описание перед картинкой') < body.index('![inline.JPG](') < body.index('Описание после картинки') < body.index('[description.txt](')
     assert 'mw-pending:' not in body
