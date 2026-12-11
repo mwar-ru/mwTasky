@@ -675,7 +675,8 @@ public final class MainActivity extends Activity {
             }finally{synchronized(sessionLock){activeCalls.remove(call);}}
         }
         if(bytes==null)throw new IOException("image unavailable");
-        return encodePreview(bytes,thumbnail,scope);
+        JSONObject preview=encodePreview(bytes,thumbnail,scope);
+        return p.optBoolean("resolveImage")?new JSONObject().put("image_url",url.toString()):preview;
     }
     private JSONObject encodePreview(byte[] bytes,boolean thumbnail,Scope scope)throws Exception{
         android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);

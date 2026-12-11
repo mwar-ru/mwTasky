@@ -87,7 +87,7 @@ async function publicResponse(raw,{signal,onlyTasky=false,headers={},firstAuthen
         const result=await request(url,requestHeaders,signal);
         if(REDIRECTS.has(result.status)){const next=result.headers.get('location');await discard(result.body);if(!next||i===8)throw Error('Redirect limit');url=P.publicUrl(new URL(next,url).href);continue;}
         if(result.status<200||result.status>=300){await discard(result.body);throw Error('Media unavailable (HTTP '+result.status+'). Проверьте настройки сети.');}
-        return {...result,ok:true};
+        return {...result,ok:true,finalUrl:url.href};
     }
 }
 async function diagnostics(){const {net}=require('electron');const route=await mediaSession().resolveProxy(P.BASE+'/me');return {online:net.isOnline(),proxy:route.split(';').some(x=>x.trim()&&!/^DIRECT$/i.test(x.trim()))?'system':'direct'};}
@@ -99,12 +99,12 @@ function boundedImage(bytes){
     else if(bytes.length>=30&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'){const kind=bytes.toString('ascii',12,16);if(kind==='VP8X'){w=1+bytes.readUIntLE(24,3);h=1+bytes.readUIntLE(27,3);}else if(kind==='VP8L'&&bytes[20]===0x2f){const bits=bytes.readUInt32LE(21);w=(bits&0x3fff)+1;h=((bits>>>14)&0x3fff)+1;}else if(kind==='VP8 '&&bytes[23]===0x9d&&bytes[24]===1&&bytes[25]===0x2a){w=bytes.readUInt16LE(26)&0x3fff;h=bytes.readUInt16LE(28)&0x3fff;}}
     if(!w||!h||w>16384||h>16384||w*h>40*1024*1024)throw Error('Unsupported or oversized image');return {w,h};
 }
-async function preview(nativeImage,raw,{token,attachment=false,onlyTasky=false,thumbnail=false,avatar=false,signal}={}){
+async function preview(nativeImage,raw,{token,attachment=false,onlyTasky=false,thumbnail=false,avatar=false,resolveImage=false,signal}={}){
     const url=attachment?P.apiUrl(raw):P.publicUrl(String(raw).split('#')[0]);
     const response=await publicResponse(url.href,{signal,onlyTasky,trustedSource:avatar||attachment,firstAuthenticated:attachment,headers:attachment?{'X-Api-Key':token,Accept:'image/*, application/octet-stream'}:{}});
     const max=avatar?2*1024*1024:P.LIMIT;
     if(Number(response.headers.get('content-length'))>max){response.body.destroy?.();throw Error('Image exceeds size limit');}
-    const bytes=await readLimited(response.body,max);return encodePreview(nativeImage,bytes,{thumbnail,avatar});
+    const bytes=await readLimited(response.body,max);const data=encodePreview(nativeImage,bytes,{thumbnail,avatar});return resolveImage?{image_url:response.finalUrl}:data;
 }
 function encodePreview(nativeImage,bytes,{thumbnail=false,avatar=false}={}){
     boundedImage(bytes);let image=nativeImage.createFromBuffer(bytes);if(image.isEmpty())throw Error('Image format unavailable');

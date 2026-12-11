@@ -1675,6 +1675,21 @@ async function uploadedAttachmentLink(taskId,file,selected){
         const entry=Object.entries(response.task?.files||{}).find(([key,item])=>String(item.id??key)===String(file.id));
         if(entry)file={...file,...entry[1]};
     }
+    if(selected.presentation==='image'&&file?.id){
+        const epoch=session;
+        const candidate=publicAttachmentUrl(file);
+        // Try the document URL first. A registered file may also redirect to storage.
+        for(const params of [candidate&&{url:candidate,allowExternal:true},{task_id:taskId,file_id:file.id}].filter(Boolean)){
+            try{
+                const result=await native('previewImage',{...params,thumbnail:true,resolveImage:true});
+                if(epoch!==session)throw Error('Подключение изменено');
+                const direct=publicAttachmentUrl({url:result.image_url});
+                if(direct)return attachmentLink(taskId,{...file,url:direct},selected);
+            }catch(error){if(epoch!==session)throw error;}
+        }
+        toast('У изображения нет доступной прямой ссылки. Добавлена ссылка на документ.');
+        return attachmentLink(taskId,file,{...selected,presentation:'document'});
+    }
     return attachmentLink(taskId,file,selected);
 }
 function canonicalAttachmentLink(url,task,file){try{const u=new URL(url);return u.hostname==='api.tasky.online'&&u.protocol==='https:'&&u.pathname==='/v2/tasks/'+task.id+'/files/'+file.id;}catch{return false;}}
@@ -4563,6 +4578,9 @@ async function taskScreen(host, alive, currentRoute) {
         div('task-detail-grid',main,side));
     const thread=div('task-thread-scroll'),timeline=div('task-thread-pane',thread);
     const workspace=div('task-workspace',details,timeline);
+    thread.addEventListener('scroll',()=>{
+        host.classList.toggle('thread-scrolled',thread.scrollTop>0);
+    },{passive:true});
     workspace.dataset.panel=initial;
     const detailsTab=b('Карточка',()=>switchPanel('details'),'segment');
     const commentsTab=b('Комментарии'+(task.comments?' · '+task.comments:''),()=>switchPanel('comments'),'segment');
@@ -4679,7 +4697,6 @@ async function timerAction(id, action, workTime) {
         });
         if (epoch !== session || generation !== timerGeneration) return false;
         applyTimerResponse(id, result.timer, action);
-        if(Number(dockCollapsed?.id)===Number(id))changeDock(null);
         timerSyncError = '';
         if (action === 'start' || (action === 'pause' && current.running && isMyTimerTask(current.task))) {
             await saveLastTimerId(Number(id));

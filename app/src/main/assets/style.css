@@ -1755,3 +1755,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 
 .dropdown-surface[popover] {position:fixed;inset:auto;margin:0;box-sizing:border-box;width:max-content;max-width:calc(100vw - 12px);overflow:auto;overscroll-behavior:contain;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 6px 20px #0003}
 .dropdown-surface > :not(:first-child) {margin-top:4px}
+
+@container task-page (max-width:799.99px) {
+  #app.page-shell .page-scroll > .task-detail.thread-scrolled:has(.task-workspace[data-panel=comments]) {padding-top:0}
+}
