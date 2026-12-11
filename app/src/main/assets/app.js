@@ -1655,8 +1655,9 @@ function publicAttachmentUrl(uploaded){
         try{const u=new URL(raw);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.hash&&(!u.port||u.port==='443')&&u.hostname!=='api.tasky.online')return u.href.replace(/\)/g,'%29');}catch{}
     }
     const account=me?.account?.id,cdn=uploaded?.cdn_id,hash=uploaded?.remote_hash;
-    if(/^\d+$/.test(account)&&/^\d+$/.test(cdn)&&typeof hash==='string'&&hash)
-        return 'https://cdn1.tasky.online/account/'+account+'/ajax/files/'+cdn+'/download?hash='+encodeURIComponent(hash);
+    const remote=/^[1-9]\d*$/.test(uploaded?.remote_id)?uploaded.remote_id:uploaded?.id;
+    if(/^\d+$/.test(account)&&/^[1-9]\d*$/.test(cdn)&&/^[1-9]\d*$/.test(remote)&&typeof hash==='string'&&hash)
+        return 'https://cdn'+cdn+'.tasky.online/account/'+account+'/ajax/files/'+remote+'/download?hash='+encodeURIComponent(hash);
     return null;
 }
 function attachmentLink(taskId,uploaded,selected){
@@ -1670,7 +1671,7 @@ function attachmentLink(taskId,uploaded,selected){
     return (image?'!':'')+'['+title+']('+(direct||'https://api.tasky.online/v2/tasks/'+taskId+'/files/'+id+(!image&&selected.source==='picker'?'#mw-document':''))+')';
 }
 async function uploadedAttachmentLink(taskId,file,selected){
-    if(file?.id&&!publicAttachmentUrl(file)){
+    if(file?.id&&!file.remote_id&&!publicAttachmentUrl({...file,remote_hash:null})){
         const response=await call('getTask',{path:{task_id:taskId}},true);
         const entry=Object.entries(response.task?.files||{}).find(([key,item])=>String(item.id??key)===String(file.id));
         if(entry)file={...file,...entry[1]};

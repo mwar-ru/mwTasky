@@ -683,7 +683,7 @@ with sync_playwright() as pw:
     fallback=json.loads(last_req('addComment')['body']['text'])['text']
     uploaded=page.evaluate("Object.values(window.__taskyFixture.task(5513).files).find(f=>f.name==='fallback.webp')")
     account_id=last_req('addComment')['accountId']
-    expected_url=f"https://cdn1.tasky.online/account/{account_id}/ajax/files/{uploaded['cdn_id']}/download?hash={uploaded['remote_hash']}"
+    expected_url=f"https://cdn1.tasky.online/account/{account_id}/ajax/files/{uploaded['remote_id']}/download?hash={uploaded['remote_hash']}"
     assert f'![fallback.webp]({expected_url})' in fallback and 'mw-pending:' not in fallback
     expect(button('Просмотр fallback.webp')).to_have_count(1)
     page.evaluate('window.__taskyFixture.omitImageUrl(false)')
