@@ -6420,7 +6420,7 @@ function aiMarkRunning(host=app){
 }
 function aiClose(){
     const wasOpen=!!aiPanel;
-    aiOpening++;aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');aiMarkRunning();schedulePageLoad();
+    aiOpening++;aiView?.menu?.remove();aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');aiMarkRunning();schedulePageLoad();
     if(wasOpen&&route.name==='aiSettings')void currentView?.aiHistoryRefresh?.();
 }
 function aiNavigateScope({scope,key}){
@@ -6836,6 +6836,28 @@ function aiMessage(msg,tasks){
         }
         return div('ai-step',head,timing,details);
     }
+    if(msg.role==='analysis-selection'){
+        const conversation=aiView.record;
+        const list=div('ai-selection-list');
+        function taskRow(task){
+            const id=Number(task.id);
+            return b([h('code',{text:'#'+id}), ' ',task.title||'Открыть задачу'],
+                ()=>openVerifiedTask(id,()=>aiView?.record===conversation),'quiet md-link');
+        }
+        list.append(...msg.tasks.slice(0,5).map(taskRow));
+        if(msg.tasks.length>5){
+            const more=h('details',{},h('summary',{},'Ещё задач: '+(msg.tasks.length-5)));
+            more.open=aiOpenThoughts.has(msg);
+            more.ontoggle=()=>{
+                if(!more.open){aiOpenThoughts.delete(msg);return;}
+                aiOpenThoughts.add(msg);
+                if(more.children.length===1)more.append(div('ai-selection-list',msg.tasks.slice(5).map(taskRow)));
+            };
+            if(more.open)more.ontoggle();
+            list.append(more);
+        }
+        return div('ai-event ai-selection',row(h('strong',{text:'Задачи в выборке · '+msg.tasks.length}),aiMessageTime(msg.postedAt)),list);
+    }
     if(msg.role==='analysis-event')return div('ai-event',row(h('strong',{text:'Ход анализа'}),aiMessageTime(msg.postedAt)),p(msg.content));
     const body=div('card ai-message',row(h('strong',{text:msg.role==='user'?'Вы':msg.label||'Модель'}),aiMessageTime(msg.postedAt)),aiMarkup(msg.content||'',tasks));
     body.dataset.role=msg.role;body.dataset.cardTone=msg.role==='user'?'1':'0';
@@ -7080,6 +7102,16 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         }else if(r.pendingPart!=null){user=r.messages.find(m=>r.pendingUserId&&m.id===r.pendingUserId)||r.messages[0];prompt=user.content;}
         else if(retry&&r.retryAction?.userId){user=r.messages.find(m=>m.id===r.retryAction.userId);prompt=user.content;}
         else{user={role:'user',id:run.requestId,content:prompt,postedAt:run.start};r.messages.push(user);}
+        if(user.records&&(initial||enrich||refresh)&&!r.messages.some(m=>m.role==='analysis-selection'&&m.selectionId===user.id&&m.recordCount===user.records.length)){
+            const index=aiTaskIndex(aiChatRecords(r)),selected=new Map();
+            for(const item of user.records){
+                const id=String(item.task?.id??item.task_id??item.notification?.task_id??'');
+                if(!selected.has(id)&&/^[1-9]\d*$/.test(id)&&Number.isSafeInteger(Number(id))){
+                    selected.set(id,{id,title:index.get(id)?.title||''});
+                }
+            }
+            post({role:'analysis-selection',selectionId:user.id,recordCount:user.records.length,tasks:[...selected.values()]});
+        }
         if(user.records)user.inputDataEstimate=aiEstimate(prompt)+user.records.reduce((sum,item)=>sum+aiEstimate(JSON.stringify(item)),0);
         r.provider=provider.id;r.model=model;r.context=context;r.thought=thought;delete r.compactNext;await save();
         if(aiView?.record===r)aiRender();
@@ -7449,15 +7481,17 @@ function aiRender(){
         }
     }});
     const enrichment=h('label',{class:'choice ai-enrich'},autoEnrich,'Автонасыщение контекста дополнительными задачами');
-    let header=controls;
+    view.menu?.remove();
+    view.menu=null;
     if(started||locked){
         const menu=h('details',{class:'ai-chat-options',open:!!view.optionsOpen},
             h('summary',{'aria-label':'Меню ИИ',title:'Меню ИИ'},ico('more')),controls,enrichment,
             b('Дополнить контекст актуальными данными по фильтру',()=>aiAnalyze(r,provider,model,r.thought,r.context||P.defaultAIContext,'',r.selectionLimit??100,{refresh:true}),'secondary',{disabled:locked||r.pendingPart!=null||!model||!started}));
         menu.ontoggle=()=>{if(menu.isConnected)view.optionsOpen=menu.open;};
-        header=dropdownDetails(menu);
+        view.menu=dropdownDetails(menu);
+        app.querySelector('.topbar > .ai-toggle').before(view.menu);
     }
-    replace(panel,p(scopeLabel,'ai-scope muted'),header,started||locked?null:enrichment,
+    replace(panel,p(scopeLabel,'ai-scope muted'),view.menu?null:controls,view.menu?null:enrichment,
         scroll,status,div('ai-composer',composer,send));
     function positionLatest(){
         if(!view.followLatest)return;

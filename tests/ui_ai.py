@@ -113,7 +113,12 @@ with sync_playwright() as pw:
     def open_chat_menu():
         menu = page.locator('.ai-chat-options')
         if menu.count() and menu.get_attribute('open') is None:
-            menu.locator('summary').click()
+            toggle = page.locator('.topbar > .ai-toggle')
+            summary = page.locator('.topbar > .ai-chat-options > summary')
+            burger, ai = summary.bounding_box(), toggle.bounding_box()
+            assert burger and ai and 0 <= ai['x'] - burger['x'] - burger['width'] <= 10
+            assert abs(burger['y'] + burger['height']/2 - ai['y'] - ai['height']/2) < 2
+            summary.click()
 
     expect(page.get_by_role('heading', name='История обновлений')).to_be_visible()
     expect(page.locator('.update-history .markdown strong')).to_have_text('Новые функции')
@@ -161,6 +166,9 @@ with sync_playwright() as pw:
     assert composer_geometry()
     button('Проанализировать').click()
     expect(page.locator('.ai-status')).to_contain_text('Ожидаем первый фрагмент')
+    selection = page.locator('.ai-thread .ai-selection')
+    expect(selection.get_by_text('Задачи в выборке · 1', exact=True)).to_be_visible()
+    expect(selection.get_by_role('button', name=re.compile(r'^#\d+'))).to_be_enabled()
     expect(page.locator('.ai-status')).to_contain_text('Вход: ≈')
     button('AI-анализ').click()
     expect(page.locator('.ai-panel')).to_have_count(0)
