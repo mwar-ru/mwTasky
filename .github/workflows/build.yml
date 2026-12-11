@@ -6,10 +6,12 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
-    if: github.event_name != 'push' || github.event.deleted != true
+    needs: [desktop-lock, mobile-ui]
+    if: ${{ always() && !cancelled() && needs.desktop-lock.result == 'success' && (needs.mobile-ui.result == 'success' || (!fromJSON(needs.desktop-lock.outputs.plan).ui && needs.mobile-ui.result == 'skipped')) && !fromJSON(needs.desktop-lock.outputs.plan).sources.android }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -27,15 +29,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Validate Android signing secrets
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          bash ci/validate-signing.sh
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -87,13 +80,14 @@ jobs:
       - name: Upload signed artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: mwTasky-release
+          name: ${{ fromJSON(needs.desktop-lock.outputs.plan).names.android }}
           path: dist/
           if-no-files-found: error
           retention-days: 7
 
   mobile-ui:
-    if: github.event_name != 'push' || github.event.deleted != true
+    needs: desktop-lock
+    if: ${{ fromJSON(needs.desktop-lock.outputs.plan).ui }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
@@ -107,17 +101,23 @@ jobs:
           persist-credentials: false
       - name: Install Playwright Python client
         run: python -m pip install playwright==1.51.0
-      - name: ui_smoke
+      - name: ui_smoke ${{ fromJSON(needs.desktop-lock.outputs.plan).keys.ui_smoke }}
+        if: ${{ !contains(fromJSON(needs.desktop-lock.outputs.plan).passed, 'ui_smoke') }}
         run: python tests/ui_smoke.py
-      - name: ui_ai
+      - name: ui_ai ${{ fromJSON(needs.desktop-lock.outputs.plan).keys.ui_ai }}
+        if: ${{ !contains(fromJSON(needs.desktop-lock.outputs.plan).passed, 'ui_ai') }}
         run: python tests/ui_ai.py
-      - name: ui_connections
+      - name: ui_connections ${{ fromJSON(needs.desktop-lock.outputs.plan).keys.ui_connections }}
+        if: ${{ !contains(fromJSON(needs.desktop-lock.outputs.plan).passed, 'ui_connections') }}
         run: python tests/ui_connections.py
-      - name: ui_recent
+      - name: ui_recent ${{ fromJSON(needs.desktop-lock.outputs.plan).keys.ui_recent }}
+        if: ${{ !contains(fromJSON(needs.desktop-lock.outputs.plan).passed, 'ui_recent') }}
         run: python tests/ui_recent.py
-      - name: ui_navigation
+      - name: ui_navigation ${{ fromJSON(needs.desktop-lock.outputs.plan).keys.ui_navigation }}
+        if: ${{ !contains(fromJSON(needs.desktop-lock.outputs.plan).passed, 'ui_navigation') }}
         run: python tests/ui_navigation.py
-      - name: ui_people
+      - name: ui_people ${{ fromJSON(needs.desktop-lock.outputs.plan).keys.ui_people }}
+        if: ${{ !contains(fromJSON(needs.desktop-lock.outputs.plan).passed, 'ui_people') }}
         run: python tests/ui_people.py
       - name: Upload UI screenshots
         if: always()
@@ -131,11 +131,14 @@ jobs:
   desktop-lock:
     if: github.event_name != 'push' || github.event.deleted != true
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    outputs:
+      plan: ${{ steps.retry.outputs.plan }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -148,18 +151,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Validate Android signing secrets
+        id: signer
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          bash ci/validate-signing.sh
+      - name: Plan checks and packages
+        id: retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNER: ${{ steps.signer.outputs.fingerprint }}
+        run: python3 ci/plan-retry.py
+
   desktop:
-    needs: desktop-lock
+    needs: [desktop-lock, mobile-ui]
+    name: desktop-${{ matrix.platform }}
+    if: ${{ always() && !cancelled() && needs.desktop-lock.result == 'success' && (needs.mobile-ui.result == 'success' || (!fromJSON(needs.desktop-lock.outputs.plan).ui && needs.mobile-ui.result == 'skipped')) && fromJSON(needs.desktop-lock.outputs.plan).desktop }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - platform: windows
-            os: windows-2025
-          - platform: linux
-            os: ubuntu-24.04
-          - platform: macos
-            os: macos-15-intel
+      matrix: ${{ fromJSON(needs.desktop-lock.outputs.plan).matrix }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -256,17 +271,22 @@ jobs:
         run: node ci/stage-desktop.cjs ${{ matrix.platform }}
       - uses: actions/upload-artifact@v6
         with:
-          name: mwTasky-desktop-${{ matrix.platform }}
+          name: ${{ fromJSON(needs.desktop-lock.outputs.plan).names[matrix.platform] }}
           path: desktop-release/
           if-no-files-found: error
           retention-days: 7
 
   release:
-    needs: [build, mobile-ui, desktop]
-    if: needs.build.result == 'success' && needs.mobile-ui.result == 'success' && needs.desktop.result == 'success' && github.ref == 'refs/heads/main' && github.event.deleted != true
+    needs: [desktop-lock, build, mobile-ui, desktop]
+    if: >-
+      always() && !cancelled() && needs.desktop-lock.result == 'success' && (needs.mobile-ui.result == 'success' || (!fromJSON(needs.desktop-lock.outputs.plan).ui && needs.mobile-ui.result == 'skipped')) &&
+      (needs.build.result == 'success' || (fromJSON(needs.desktop-lock.outputs.plan).sources.android && needs.build.result == 'skipped')) &&
+      (needs.desktop.result == 'success' || (!fromJSON(needs.desktop-lock.outputs.plan).desktop && needs.desktop.result == 'skipped')) &&
+      github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     concurrency:
       group: publish-mwtasky-main
       cancel-in-progress: false
@@ -276,19 +296,27 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: mwTasky-release
+          name: ${{ fromJSON(needs.desktop-lock.outputs.plan).names.android }}
+          github-token: ${{ github.token }}
+          run-id: ${{ fromJSON(needs.desktop-lock.outputs.plan).sources.android || github.run_id }}
           path: dist
       - uses: actions/download-artifact@v7
         with:
-          name: mwTasky-desktop-windows
+          name: ${{ fromJSON(needs.desktop-lock.outputs.plan).names.windows }}
+          github-token: ${{ github.token }}
+          run-id: ${{ fromJSON(needs.desktop-lock.outputs.plan).sources.windows || github.run_id }}
           path: dist/windows
       - uses: actions/download-artifact@v7
         with:
-          name: mwTasky-desktop-linux
+          name: ${{ fromJSON(needs.desktop-lock.outputs.plan).names.linux }}
+          github-token: ${{ github.token }}
+          run-id: ${{ fromJSON(needs.desktop-lock.outputs.plan).sources.linux || github.run_id }}
           path: dist/linux
       - uses: actions/download-artifact@v7
         with:
-          name: mwTasky-desktop-macos
+          name: ${{ fromJSON(needs.desktop-lock.outputs.plan).names.macos }}
+          github-token: ${{ github.token }}
+          run-id: ${{ fromJSON(needs.desktop-lock.outputs.plan).sources.macos || github.run_id }}
           path: dist/macos
       - uses: actions/setup-java@v5
         with:

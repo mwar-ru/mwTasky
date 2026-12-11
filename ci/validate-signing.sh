@@ -25,6 +25,11 @@ keytool -list -storetype PKCS12 -keystore "$work/signing.p12" \
 keytool -certreq -storetype PKCS12 -keystore "$work/signing.p12" \
   -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEY_PASSWORD \
   -alias "$ANDROID_KEY_ALIAS" -file "$work/check.csr" > /dev/null
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  fingerprint=$(keytool -exportcert -storetype PKCS12 -keystore "$work/signing.p12" \
+    -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d ' ' -f1)
+  echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+fi
 printf '%s\n' 'Signing keystore, alias and private key verified.'
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   echo 'Android signing secrets: validated (private key accessible).' >> "$GITHUB_STEP_SUMMARY"
