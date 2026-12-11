@@ -1213,10 +1213,24 @@ textarea.markdown-storage[hidden] { display:none!important; }
 .ai-composer textarea {min-height:40px;padding:7px 10px;line-height:23px;resize:none;margin:0}
 .ai-composer .ai-send {width:40px;height:auto;min-height:0;align-self:stretch;display:grid;place-items:center;padding:0}
 .ai-thread,.ai-message {display:grid;gap:8px;min-width:0}
-.ai-event {border-inline-start:2px solid var(--accent);padding:4px 10px;color:var(--muted);font-size:.875rem;overflow-wrap:anywhere}
-.ai-event p {margin:2px 0 0}
-.ai-step {border-inline-start:2px solid var(--line);padding:4px 10px;overflow-wrap:anywhere;font-size:.875rem}
-.ai-step p {margin:2px 0}
+.ai-event,.ai-step {
+  min-width:0;
+  padding:6px 10px;
+  border:1px solid color-mix(in srgb,var(--line) 65%,transparent);
+  border-radius:10px;
+  background:color-mix(in srgb,var(--surface2) 58%,transparent);
+  color:var(--text);
+  font-size:.875rem;
+  overflow-wrap:anywhere;
+}
+.ai-event > .row,.ai-step > .row {gap:4px 8px;align-items:baseline;flex-wrap:wrap}
+.ai-event > .row > strong,.ai-step > .row > strong,.ai-reasoning > summary {font-weight:600}
+.ai-event p,.ai-step p {margin:2px 0}
+.ai-step > details[open],.ai-reasoning[open] > .ai-thought-text {
+  margin-top:5px;
+  border-top:1px solid color-mix(in srgb,var(--line) 55%,transparent);
+  padding-top:5px;
+}
 .ai-scope {margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.8rem}
 .ai-history-item {display:grid;gap:4px;text-align:start;overflow-wrap:anywhere}
 .ai-history-item p {margin:0}
