@@ -1744,3 +1744,14 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 @container app-shell (min-width:540px) {
   #app.page-shell > .task-topbar:has(> .comment-dock-link):has(> .task-copy-link) {grid-template-columns:minmax(0,1fr) 28px 32px 32px 40px}
 }
+
+.task-detail .coworker-row,.coworker-avatars,.coworker-avatars .user-group {display:flex;flex-flow:row wrap;align-items:center;justify-content:flex-start;gap:4px}
+.coworker-avatars {flex:1 1 160px}
+.coworker-avatars .user-group {display:contents}
+.task-inline-fields[popover] {background:var(--surface);color:var(--text);border:1px solid var(--line);padding:8px}
+@container task-page (max-width:799.99px) {
+  .task-detail > .task-panel-switch {position:sticky;top:0;z-index:4;background:var(--surface)}
+}
+
+.dropdown-surface[popover] {position:fixed;inset:auto;margin:0;box-sizing:border-box;width:max-content;max-width:calc(100vw - 12px);overflow:auto;overscroll-behavior:contain;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 6px 20px #0003}
+.dropdown-surface > :not(:first-child) {margin-top:4px}

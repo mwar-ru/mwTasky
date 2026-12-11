@@ -668,7 +668,7 @@ with sync_playwright() as pw:
     prior_uploads=page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")
     button('Отправить').click()
     page.locator('.comment-composer.expanded').wait_for(state='detached')
-    assert '![protected.png](https://api.tasky.online/' in json.loads(last_req('addComment')['body']['text'])['text']
+    assert '![protected.png](https://cdn1.tasky.online/account/' in json.loads(last_req('addComment')['body']['text'])['text']
     assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads+1
     expect(button('Просмотр protected.png')).to_have_count(1)
     # Non-native image formats still use the separate endpoint. A protected link is
@@ -681,7 +681,7 @@ with sync_playwright() as pw:
     button('Отправить').click()
     page.locator('.comment-composer.expanded').wait_for(state='detached')
     fallback=json.loads(last_req('addComment')['body']['text'])['text']
-    assert '![fallback.webp](https://api.tasky.online/v2/tasks/' in fallback and 'mw-pending:' not in fallback
+    assert '![fallback.webp](https://cdn1.tasky.online/account/v2/tasks/' in fallback and 'mw-pending:' not in fallback
     expect(button('Просмотр fallback.webp')).to_have_count(1)
     page.evaluate('window.__taskyFixture.omitImageUrl(false)')
     # Preserve an image at the end of the comment.

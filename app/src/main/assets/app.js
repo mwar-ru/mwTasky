@@ -1652,8 +1652,12 @@ function estimatedAttachmentLink(taskId,f){return f.uploadedLink||attachmentLink
 function publicAttachmentUrl(uploaded){
     for(const raw of [uploaded?.url,uploaded?.download_url,uploaded?.file_url,uploaded?.remote_url,uploaded?.remote_id]){
         if(typeof raw!=='string'||raw.length>2048)continue;
-        try{const u=new URL(raw);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&(!u.port||u.port==='443')&&u.hostname!=='api.tasky.online')return u.href.replace(/\)/g,'%29');}catch{}
-    }return null;
+        try{const u=new URL(raw);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.hash&&(!u.port||u.port==='443')&&u.hostname!=='api.tasky.online')return u.href.replace(/\)/g,'%29');}catch{}
+    }
+    const account=me?.account?.id,cdn=uploaded?.cdn_id,hash=uploaded?.remote_hash;
+    if(/^\d+$/.test(account)&&/^\d+$/.test(cdn)&&typeof hash==='string'&&hash)
+        return 'https://cdn1.tasky.online/account/'+account+'/ajax/files/'+cdn+'/download?hash='+encodeURIComponent(hash);
+    return null;
 }
 function attachmentLink(taskId,uploaded,selected){
     const id=Number(uploaded?.id);if(!Number.isSafeInteger(id)||id<=0)throw Error('Сервер не вернул номер файла');
@@ -1661,8 +1665,17 @@ function attachmentLink(taskId,uploaded,selected){
     const image=selected.presentation==='image';
     // Canonical download links have no presentation flag in the REST contract.
     // A standard URL fragment records an explicit document choice without changing the download URL.
-    const direct=image?publicAttachmentUrl(uploaded):null;
+    const direct=publicAttachmentUrl(uploaded);
+    if(image&&!direct&&id!==Number.MAX_SAFE_INTEGER)return title;
     return (image?'!':'')+'['+title+']('+(direct||'https://api.tasky.online/v2/tasks/'+taskId+'/files/'+id+(!image&&selected.source==='picker'?'#mw-document':''))+')';
+}
+async function uploadedAttachmentLink(taskId,file,selected){
+    if(file?.id&&!publicAttachmentUrl(file)){
+        const response=await call('getTask',{path:{task_id:taskId}},true);
+        const entry=Object.entries(response.task?.files||{}).find(([key,item])=>String(item.id??key)===String(file.id));
+        if(entry)file={...file,...entry[1]};
+    }
+    return attachmentLink(taskId,file,selected);
 }
 function canonicalAttachmentLink(url,task,file){try{const u=new URL(url);return u.hostname==='api.tasky.online'&&u.protocol==='https:'&&u.pathname==='/v2/tasks/'+task.id+'/files/'+file.id;}catch{return false;}}
 function explicitDocumentLink(url,task,file){return canonicalAttachmentLink(url,task,file)&&new URL(url).hash==='#mw-document';}
@@ -2401,8 +2414,48 @@ const avatarAccessibility=new MutationObserver(records=>{for(const record of rec
 avatarAccessibility.observe(document.body,{childList:true,subtree:true});
 function userBadge(id, options = {}) { return V.person(id, {name:userName(id), size:'small', ...options}); }
 function userLabel(id) { return h('span', {class:'user-name', 'data-tasky-name':'true', 'data-user-id':id, text:userName(id)}); }
+// Keep the panel inside its form for focus, events and form reads; the
+// popover top layer lets it escape clipping by scrollable ancestors.
+function dropdownDetails(details){
+    const summary=details.querySelector('summary');
+    const panel=div('dropdown-surface');
+    panel.append(...Array.from(details.children).filter(node=>node!==summary));
+    details.append(panel);
+    if(!panel.showPopover)return details;
+    panel.setAttribute('popover','auto');
+    let watching=null;
+    function place(){
+        if(!panel.matches(':popover-open'))return;
+        const r=summary.getBoundingClientRect(),gap=4;
+        const below=innerHeight-r.bottom-gap,above=r.top-gap;
+        panel.style.minWidth=Math.min(r.width,innerWidth-12)+'px';
+        panel.style.maxHeight=Math.max(32,Math.max(below,above)-6)+'px';
+        panel.style.left=Math.max(6,Math.min(r.left,innerWidth-panel.offsetWidth-6))+'px';
+        panel.style.top=(below>=panel.offsetHeight||below>=above?r.bottom+gap:Math.max(4,r.top-gap-panel.offsetHeight))+'px';
+    }
+    function sync(){
+        if(!details.isConnected||!details.open){panel.hidePopover();return;}
+        panel.showPopover();place();
+    }
+    details.addEventListener('toggle',event=>{if(event.target===details)sync();});
+    panel.addEventListener('toggle',event=>{
+        if(event.target!==panel)return;
+        watching?.abort();watching=null;
+        if(!panel.matches(':popover-open')){details.open=false;return;}
+        watching=new AbortController();
+        const signal=watching.signal;
+        window.addEventListener('resize',place,{signal});
+        document.addEventListener('scroll',place,{signal,capture:true});
+    });
+    summary.addEventListener('pointerdown',()=>{summary.dataset.wasOpen=String(details.open);});
+    summary.addEventListener('click',e=>{
+        if(e.detail&&summary.dataset.wasOpen==='true'){e.preventDefault();details.open=false;}
+        delete summary.dataset.wasOpen;
+    });
+    return details;
+}
 function userGroup(ids,pin=me?.user?.id) {
-    return ids?.length ? h('span',{class:'user-group'},sortedPeople(ids.map(id=>users.get(String(id))||{id,name:userName(id)}),pin).map(u=>userBadge(u.id))) : h('span', {text:'—'});
+    return ids?.length ? h('span',{class:'user-group'},sortedPeople(ids.map(id=>users.get(String(id))||{id,name:userName(id)}),pin).map(u=>{const avatar=userAvatar(u.id,{size:'small'});avatar.title=u.name;return avatar;})) : h('span', {text:'—'});
 }
 function groupName(id){return groups.get(String(id))?.name||(id?'#'+id:'Без отдела');}
 function projectName(id){return projects.get(String(id))?.name||'Проект #'+id;}
@@ -2521,7 +2574,7 @@ function control(f) {
         reorder(f.pin??me?.user?.id);
         details.append(h('summary', {id, 'aria-label':f.label || f.key}, selectedView), search, group);
         showSelected();
-        el = details;
+        el = dropdownDetails(details);
         read = () => selected === '' ? undefined : f.number ? intVal(selected, f.label) : selected;
     } else if (f.type === 'select' || f.type === 'bool') {
         const opts = f.type === 'bool' ? [['true','Да'],['false','Нет']] : f.options || [];
@@ -3406,10 +3459,10 @@ function refreshTimerDock() {
     }else changeDock(collapsed?null:signature);refreshTimerDock();};
     const toggle=b(ico(compact?(collapsed?'chevron':'back'):(collapsed?'up':'down')),toggleAction,'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер','aria-expanded':String(!collapsed)});
     const close=b(ico('close'),()=>{changeDock({...signature,hidden:true});refreshTimerDock();app.querySelector('.header-timer')?.focus({preventScroll:true});},'icon-btn dock-close',{'aria-label':'Скрыть плашку таймера',title:'Показать название в верхней панели'});
-    const mini=b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),timerCounter(model,'timer-dock-time timer-digits')],toggleAction,'dock-mini',{'aria-label':collapsed?'Развернуть плашку таймера':'Свернуть плашку таймера'});
+    const mini=b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),side?timerCounter(model,'timer-dock-time timer-digits'):null],toggleAction,'dock-mini',{'aria-label':collapsed?'Развернуть плашку таймера':'Свернуть плашку таймера'});
     const dock=h('section',{class:'timer-dock '+(model.running?'is-running':'is-paused')+(collapsed?' collapsed':'')+(side?' sidebar-dock':'')+(compact?' sidebar-dock-compact':'')+(compact&&!collapsed?' sidebar-dock-expanded':''),'aria-label':'Таймер задачи','data-task-id':String(model.id),'data-timer-status':model.running?'running':'paused'},
         compact?[b(h('strong',{class:'dock-mini-title',text:model.title}),toggleAction,'dock-mini',{title:model.title}),toggle,
-            collapsed?[timerControl(model,'dock'),timerCounter(model,'compact-dock-time timer-digits')]:div('sidebar-dock-popover',main,dockActions(model))]:side?[toggle,collapsed?mini:[main,dockActions(model)]]:collapsed?[mini,toggle,close]:[main,dockActions(model,side?null:toggle,side?null:close)]);
+            collapsed?[timerControl(model,'dock'),timerCounter(model,'compact-dock-time timer-digits')]:div('sidebar-dock-popover',main,dockActions(model))]:side?[toggle,collapsed?mini:[main,dockActions(model)]]:collapsed?[mini,timerControl(model,'dock'),timerCounter(model,'timer-dock-time timer-digits'),toggle,close]:[main,dockActions(model,side?null:toggle,side?null:close)]);
     const target=side&&slot?slot:app;
     if(previous?.parentElement===target)previous.replaceWith(dock);else{previous?.remove();target.append(dock);}
 }
@@ -4097,7 +4150,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
                 if(epoch!==session)return;
                 const links=[],failed=[];let ambiguous=false;
                 if(!Number.isSafeInteger(Number(savedId))||Number(savedId)<=0){toast('Задача сохранена, но сервер не вернул её номер. Вложения не отправлены. Проверьте список задач.');draw();return;}
-                for(let i=0;i<pendingFiles.length;i++){const f=pendingFiles[i];try{if(epoch!==session)return;const result=await call('uploadTaskFile',{path:{task_id:savedId},files:[f]});f.uploadedLink=attachmentLink(savedId,result?.file,f);links.push(f.uploadedLink);}catch(e){if(epoch!==session)return;failed.push(f.name+': '+errText(e),...pendingFiles.slice(i+1).map(x=>x.name+' (не отправлен)'));ambiguous=true;break;}}
+                for(let i=0;i<pendingFiles.length;i++){const f=pendingFiles[i];try{if(epoch!==session)return;const result=await call('uploadTaskFile',{path:{task_id:savedId},files:[f]});f.uploadedLink=await uploadedAttachmentLink(savedId,result?.file,f);links.push(f.uploadedLink);}catch(e){if(epoch!==session)return;failed.push(f.name+': '+errText(e),...pendingFiles.slice(i+1).map(x=>x.name+' (не отправлен)'));ambiguous=true;break;}}
                 let linkError='';try{const body=attachmentBody(template,pendingFiles,f=>f.uploadedLink||'');if(body.length>100000)throw Error('Достигнут лимит описания');if(edit&&can('tasks:read')){const latest=await call('getTask',{path:{task_id:savedId}},true);if(epoch!==session)return;const current=latest.task?.body_markdown??latest.task?.body_text??'';const original=source.body_markdown??source.body_text??'';if(current!==original)throw Error('Описание изменено на другом устройстве. Проверьте актуальное описание и вложения.');}if(edit||body!==cleanBody)await call('updateTask',{path:{task_id:savedId},body:{body}});}catch(e){if(epoch!==session)return;linkError=errText(e);}
                 if(epoch!==session)return;return ()=>{if(can('tasks:read'))go('task',{id:Number(savedId)},edit);else draw();loadTimer(true);
                 if(failed.length||linkError||stageError){const detail=[stageError,'Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',linkError?'Не удалось сохранить итоговое описание: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);};
@@ -4181,6 +4234,15 @@ function taskFieldDraft(task,host,linkedStages={}){
         for(const listen of listeners)listen(field);notify();
     }
     let openEditor=null;
+    function floatChoices(panel,anchor,onDismiss){
+        if(!panel.showPopover)return;
+        panel.setAttribute('popover','auto');panel.showPopover();
+        const rect=anchor.getBoundingClientRect();
+        panel.style.cssText+=';position:fixed;inset:auto;margin:0;max-width:calc(100vw - 12px);max-height:45dvh;overflow:auto';
+        panel.style.left=Math.max(6,Math.min(rect.left,innerWidth-panel.offsetWidth-6))+'px';
+        panel.style.top=Math.max(4,Math.min(rect.bottom,innerHeight-panel.offsetHeight-4))+'px';
+        panel.addEventListener('toggle',e=>{if(e.newState==='closed'&&panel.isConnected)onDismiss();});
+    }
     async function inlineFields(anchor,title,fields,transform){
         if(busy||locked||!anchor?.isConnected)return;
         if(openEditor&&!await openEditor.finish())return;
@@ -4233,6 +4295,7 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(fields.length===1&&['select','bool'].includes(fields[0].type))panel.addEventListener('change',e=>{if(e.target.matches('select,[role=radio]'))finish();});
         const details=panel.querySelector('.user-select');
         if(details)details.open=true;
+        if(fields.length===1&&['ids','select','bool'].includes(field.type)||details)floatChoices(panel,anchor,finish);
         (panel.querySelector('input[type=search]')||panel.querySelector('select,input,textarea,button'))?.focus();
     }
     async function withDirectory(action,opts={}){if(busy||locked)return;const previous=activeModal;try{await directory(opts);if(epoch===session&&host.isConnected&&activeModal===previous)action();}catch(e){toast(errText(e));}}
@@ -4256,6 +4319,13 @@ function taskFieldDraft(task,host,linkedStages={}){
         return node;
     }
     function property(label,fields,render,editField,kind='task-property-button'){
+        if(editField==='coworkers'){
+            const group=div('coworker-avatars'),change=e=>edit(editField,e.currentTarget);
+            const plus=b('+',change,'quiet',{'aria-label':'Добавить соисполнителя'});
+            const node=div('detail-row coworker-row',b(label,change,'quiet',{'aria-label':'Изменить соисполнители'}),group);
+            const paint=()=>replace(group,render(),plus);
+            listeners.push(field=>{if(fields.includes(field)||field==='resp_id')paint();});paint();return node;
+        }
         const value=h('strong',{}),node=b([h('span',{class:'label',text:label}),value],e=>edit(editField,e.currentTarget),kind+' task-editable-field',{'aria-label':editField==='resp_id'?'Изменить ответственного':'Изменить '+label.toLowerCase()});
         const paint=()=>{replace(value,render());node.classList.toggle('field-changed',fields.some(f=>record.changes.has(f)));};listeners.push(field=>{if(node.isConnected&&(fields.includes(field)||editField==='coworkers'&&field==='resp_id'))paint();});paint();return node;
     }
@@ -4279,6 +4349,7 @@ function taskFieldDraft(task,host,linkedStages={}){
             },'project-choice',{'data-choice':id,'aria-pressed':String(String(id)===String(selected))}));
         }
         (anchor.closest('.task-project-row,.section-head')||anchor).after(choices);
+        floatChoices(choices,anchor,()=>choices.remove());
         choices.addEventListener('focusout',event=>{
             if(choices.contains(event.relatedTarget)||anchor.contains(event.relatedTarget))return;
             setTimeout(()=>{
@@ -4401,7 +4472,7 @@ function taskDescription(task,writable,owner,draft){
             if(dirty&&attachmentBody(template,queued,f=>estimatedAttachmentLink(task.id,f)).length>100000)throw Error('Недостаточно места для ссылок на вложения');
             const check=async()=>{const latest=await call('getTask',{path:{task_id:task.id}},true);if(epoch!==session||disposed)throw Error('Подключение изменено');const conflicts=draft.check(latest.task),server=String(latest.task.body_markdown??latest.task.body_text??'');if(dirty&&(savedBase!==base||server!==original))conflicts.push({field:'body',base:savedBase===base?original:undefined,server,mine:template});if(conflicts.length)throw new TaskEditConflict(conflicts);};
             await check();
-            for(const f of queued){if(f.uploadedLink)continue;try{const result=await call('uploadTaskFile',{path:{task_id:task.id},files:[f]});f.uploadedLink=attachmentLink(task.id,result?.file,f);}
+            for(const f of queued){if(f.uploadedLink)continue;try{const result=await call('uploadTaskFile',{path:{task_id:task.id},files:[f]});f.uploadedLink=await uploadedAttachmentLink(task.id,result?.file,f);}
                 catch(e){f.uploadUncertain=true;pick.refresh();throw Error('Файл «'+f.name+'»: '+errText(e)+'\nПроверьте вложения перед повторной загрузкой.');}pick.refresh();}
             if(queued.length)await check();
             const body=attachmentBody(template,queued,f=>f.uploadedLink||'');
@@ -4776,7 +4847,7 @@ function commentForm(taskId, reply, composer, focus=false) {
         const estimate=attachmentBody(initial,queued,f=>special.includes(f)?estimatedAttachmentLink(taskId,f):'');
         if(estimate.length>8000)throw Error('Недостаточно места в тексте комментария для ссылок на файлы');
         for(const f of special){if(f.uploadedLink)continue;if(epoch!==session)return;
-            try{const response=await call('uploadTaskFile',{path:{task_id:taskId},files:[f]});f.uploadedLink=attachmentLink(taskId,response?.file,f);}
+            try{const response=await call('uploadTaskFile',{path:{task_id:taskId},files:[f]});f.uploadedLink=await uploadedAttachmentLink(taskId,response?.file,f);}
             catch(e){f.uploadUncertain=true;pick.refresh();throw Error('Файл «'+f.name+'»: '+errText(e)+'\nПроверьте вложения задачи; повторная загрузка автоматически не выполняется.');}
             pick.refresh();saveDraft();
         }
@@ -7201,7 +7272,7 @@ function aiRender(){
             h('summary',{'aria-label':'Меню ИИ',title:'Меню ИИ'},ico('more')),controls,enrichment,
             b('Дополнить контекст актуальными данными по фильтру',()=>aiAnalyze(r,provider,model,r.thought,r.context||P.defaultAIContext,'',r.selectionLimit??100,{refresh:true}),'secondary',{disabled:locked||r.pendingPart!=null||!model||!started}));
         menu.ontoggle=()=>{if(menu.isConnected)view.optionsOpen=menu.open;};
-        header=menu;
+        header=dropdownDetails(menu);
     }
     replace(panel,p(scopeLabel,'ai-scope muted'),header,started||locked?null:enrichment,
         scroll,status,div('ai-composer',composer,send));
