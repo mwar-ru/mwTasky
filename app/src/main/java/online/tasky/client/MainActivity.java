@@ -426,7 +426,12 @@ public final class MainActivity extends Activity {
             }
             case "models":target=v1+"/models";break;
             case "chat":target=v1+"/chat/completions";break;
-            case "props":target=root+"/props";break;
+            case "props":{
+                HttpUrl.Builder props=HttpUrl.get(root+"/props").newBuilder();
+                if(p.has("model"))props.addQueryParameter("model",p.getString("model"))
+                    .addQueryParameter("autoload",p.optBoolean("autoload")?"true":"false");
+                target=props.build().toString();break;
+            }
             case "show":target=root+"/api/show";break;
             case "ollama":target=root+"/api/chat";break;
             default:throw new IllegalArgumentException();

@@ -1828,3 +1828,21 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 
 .ai-selection-list {display:grid;justify-items:start;gap:2px;min-width:0}
 .ai-selection-list .md-link {max-width:100%;text-align:start;overflow-wrap:anywhere}
+
+#app.page-shell.in-ai > .topbar:has(> .ai-chat-header) {
+  display:flex;
+  flex-direction:row;
+  align-items:center;
+  gap:4px;
+}
+#app.in-ai .topbar:has(> .ai-chat-header) > .topbar-main {display:contents}
+#app.in-ai .topbar:has(> .ai-chat-header) > .topbar-main > :not(.icon-btn),
+#app.in-ai .topbar:has(> .ai-chat-header) > :is(.header-timer,.task-more-control,.task-copy-link,.comment-dock-link,.wide-page-actions) {display:none}
+#app.in-ai .topbar > .ai-chat-header {
+  flex:1;min-width:0;display:grid;align-content:center;gap:1px;
+  padding:0 4px;min-height:0;border:0;background:transparent;color:var(--text);text-align:start;
+}
+.ai-chat-header > * {margin:0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15}
+.ai-chat-usage {font-size:11px;font-variant-numeric:tabular-nums}
+#app.in-ai .topbar > .ai-toggle {flex:0 0 40px}
+.ai-scroll > * {flex-shrink:0}

@@ -12,6 +12,7 @@ async function request(p,profile,signal,save,emit){
     if(p.action==='secret'){save(key,String(p.token||''));return {};}
     const targets={models:v1+'/models',chat:v1+'/chat/completions',show:root+'/api/show',ollama:root+'/api/chat',props:root+'/props'};
     let target=targets[p.action];
+    if(p.action==='props'&&p.model)target+='?'+new URLSearchParams({model:p.model,autoload:p.autoload?'true':'false'});
     if(p.action==='cloud'){
         if(!['https://api.f5ai.ru/v2','https://api.openai.com/v1','https://generativelanguage.googleapis.com/v1beta'].includes(base)||
             !/^(?:models(?:\?[^#\s]*)?|models\/[\w.-]+:streamGenerateContent\?alt=sse|responses|conversations(?:\/[\w-]+)?)$/.test(p.path))throw Error('Некорректный запрос к провайдеру');

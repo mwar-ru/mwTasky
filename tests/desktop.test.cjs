@@ -272,3 +272,16 @@ test('cloud model transports send provider credentials separately from request b
         }finally{mocked.mock.restore();}
     }
 });
+
+test('llama.cpp probes only the selected model behind a proxy',async t=>{
+    const {request}=require('../desktop/ai-provider.cjs');
+    t.mock.method(globalThis,'fetch',async target=>{
+        const url=new URL(target);
+        assert.equal(url.pathname,'/props');
+        assert.equal(url.searchParams.get('model'),'fast/test +1');
+        assert.equal(url.searchParams.get('autoload'),'false');
+        return Response.json({default_generation_settings:{n_ctx:131072}});
+    });
+    const data=await request({provider:'local',url:'http://localhost:8080/v1',action:'props',model:'fast/test +1'}, {},undefined);
+    assert.equal(data.default_generation_settings.n_ctx,131072);
+});

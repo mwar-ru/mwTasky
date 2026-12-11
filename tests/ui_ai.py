@@ -81,6 +81,7 @@ with sync_playwright() as pw:
                     }
                     if(last==='Запрос для остановки'){
                         heldStreams.set(p.job,id);
+                        window.__appendHeldText=text=>window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{content:text}})});
                         window.taskyAiChunk({job:p.job,line:JSON.stringify({message:{content:'Часть ответа'}})});
                         return;
                     }
@@ -100,7 +101,7 @@ with sync_playwright() as pw:
                     if(last==='Уточни этапы'){
                         answer='Т`12345`, T`23456`, `34567`\\n\\n`#5513` [Название модели](tasky-ref:5513)\\n\\n`5513` [ссылка недоступна]\\n\\n[https://d2118.tasky.online/tasks/5513]';
                     }
-                    for(const frame of [{message:{content:answer}},{done:true,prompt_eval_count:!compact&&window.__reportHighUsage?40000:42,eval_count:3}]){
+                    for(const frame of [{message:{content:answer}},{done:true,prompt_eval_count:!compact&&window.__reportHighUsage?40000:42,eval_count:3,eval_duration:250000000}]){
                         window.taskyAiChunk({job:p.job,line:JSON.stringify(frame)});
                     }
                 }
@@ -189,6 +190,7 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-toggle.ai-running')).to_have_count(0)
     expect(page.locator('.ai-toggle.ai-ready')).to_be_visible()
     button('AI-анализ').click()
+    expect(page.locator('.ai-answer-stats')).to_have_text('Ollama · demo · 12 ток/с')
     expect(page.locator('.ai-thread')).to_contain_text('42 входных токенов')
     expect(page.locator('.ai-thread')).to_contain_text('Ответ')
     collection = page.locator('.ai-step').filter(has_text='Сбор данных для анализа')
@@ -206,8 +208,11 @@ with sync_playwright() as pw:
         expect(page.locator(f'.ai-message[data-role={role}] time')).to_have_attribute('datetime', re.compile(r'^\d{4}-\d{2}-\d{2}T'))
     first = page.evaluate('window.__modelBodies[0].messages.at(-1).content')
     assert '"task":' in first and '"comment":' in first and '"event":' in first
-    assert page.evaluate('window.__modelBodies[0].messages[0].content') == (
-        custom_prompt + '\n\nЗамечания к системному промпту:\n' + custom_notes)
+    clock_prefix = '\n\nТекущие дата и время на устройстве пользователя: '
+    system, clock = page.evaluate('window.__modelBodies[0].messages[0].content').split(clock_prefix)
+    assert system == custom_prompt + '\n\nЗамечания к системному промпту:\n' + custom_notes
+    assert page.evaluate('Intl.DateTimeFormat().resolvedOptions().timeZone') in clock
+    expect(page.locator('.topbar .ai-chat-usage')).to_contain_text('42 входных / 3 выходных')
     task_facts = [json.loads(line)['facts'] for line in first.splitlines() if line.startswith('{"task":')]
     assert task_facts and all(project['stage_name'] for facts in task_facts for project in facts['projects'])
     assert 'Период по датам постановки задач: ' + task_facts[0]['created_at'][:10] in first
@@ -363,6 +368,19 @@ with sync_playwright() as pw:
     composer.fill('Запрос для остановки')
     button('Отправить сообщение').click()
     expect(page.locator('.ai-stream')).to_contain_text('Часть ответа')
+    stream = page.locator('.ai-stream')
+    scroller = page.locator('.ai-scroll')
+    page.evaluate("window.__appendHeldText((' длинная строка'.repeat(12)+'\\n\\n').repeat(45))")
+    expect(stream).to_contain_text('длинная строка')
+    bottom = scroller.evaluate('el => {el.scrollTop=el.scrollHeight;return el.scrollTop}')
+    assert bottom > scroller.evaluate('el=>el.clientHeight')
+    page.evaluate("window.__appendHeldText('новый фрагмент')")
+    expect(stream).to_contain_text('новый фрагмент')
+    assert scroller.evaluate('el=>el.scrollTop') >= bottom - 2
+    middle = scroller.evaluate('el=>{el.scrollTop/=2;return el.scrollTop}')
+    page.evaluate("window.__appendHeldText('ещё текст')")
+    expect(stream).to_contain_text('ещё текст')
+    assert abs(scroller.evaluate('el=>el.scrollTop') - middle) < 2
     button('Настройки').click()
     page.get_by_role('button', name='ИИ и промпты', exact=False).click()
     page.locator('.ai-history-item').filter(has=page.get_by_text('Подведи итоги', exact=True)).click()
@@ -379,6 +397,8 @@ with sync_playwright() as pw:
     composer.fill('Можно продолжать')
     button('Отправить сообщение').click()
     expect(page.locator('.ai-message').last).to_contain_text('Ответ')
+    expect(button('Отправить сообщение')).to_be_enabled()
+    assert page.evaluate("window.__modelBodies.at(-1).messages.some(m=>m.role==='assistant' && m.content.includes('Часть ответа') && m.content.endsWith('ещё текст'))")
     def set_compaction(enabled, split=True):
         button('Настройки').click()
         page.get_by_role('button', name='ИИ и промпты', exact=False).click()
@@ -482,7 +502,7 @@ with sync_playwright() as pw:
     tickets.get_by_role('button', name='Копировать', exact=True).click()
     expect(page.locator('html')).to_have_attribute(
         'data-fixture-clipboard', re.compile(r'\]\(https://d2118\.tasky\.online/tasks/5513\)'))
-    assert page.evaluate('window.__modelBodies.at(-1).messages[0].content') == default_prompt
+    assert page.evaluate('window.__modelBodies.at(-1).messages[0].content').split(clock_prefix)[0] == default_prompt
     task_links.last.click()
     expect(page.locator('.ai-panel')).to_have_count(0)
     button('Настройки').click()
