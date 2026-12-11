@@ -2034,6 +2034,19 @@ function readMdLink(text,start){
     if(text[i]==='"'||text[i]==="'"||text[i]==='('){const close=text[i]==='('?')':text[i];i++;for(;i<text.length;i++){if(text[i]==='\\'){i++;continue;}if(text[i]===close)break;}if(text[i]!==close)return null;i++;while(/[ \t]/.test(text[i]||'')&&i<text.length)i++;}
     if(text[i]!==')'||!raw)return null;return {end:i+1,title:unescapeMd(title),url:unescapeMd(raw),image};
 }
+function eventImageName(url,label,attachment){
+    if(attachment?.name&&attachment.name!=='Вложение')return attachment.name;
+    const caption=String(label||'').trim();
+    if(caption&&!/^(?:https?:|\/\/)/i.test(caption))return caption;
+    try{
+        const address=new URL(url);
+        const leaf=decodeURIComponent(address.pathname.split('/').pop()||'');
+        for(const candidate of [address.searchParams.get('filename'),address.searchParams.get('name'),address.searchParams.get('file'),leaf]){
+            if(fileIsImage({name:candidate}))return candidate;
+        }
+    }catch{}
+    return 'Изображение';
+}
 function mdLinkNode(link,links,depth,task){
     const {title,image}=link,raw=link.url,edit=links==='edit',mention=/^user:([1-9]\d*)$/.exec(raw);
     const atom=node=>{
@@ -2059,6 +2072,9 @@ function mdLinkNode(link,links,depth,task){
     const pending=(!links||edit)&&image&&/^mw-pending:([A-Za-z0-9_-]{1,100})$/.exec(raw);
     if(pending)return atom(h('span',{class:'pending-inline-preview','data-pending-attachment':pending[1]},ico('image'),h('span',{text:title||'Изображение'})));
     const url=markdownUrl(raw),attached=links?attachmentFor(task,url||raw,title,image):null;
+    if(links==='event'&&(image||imageUrl(url)||fileIsImage(attached)||fileIsImage({name:title}))){
+        return document.createTextNode(eventImageName(url,title,attached));
+    }
     if(links&&task?.aiOutput){
         const node=aiTaskLinkNode(raw,url,title,task.aiTasks,task.openTask);
         if(node)return node;
@@ -2087,6 +2103,9 @@ function mdInline(value,links=true,depth=0,task=null){
             node=h('span',{},h('code',{text:'#'+match[1]}),' ',link);end=i+match[0].length;
         }
         else if((match=/^(`+)([\s\S]*?)\1(?!`)/.exec(rest))&&match[2]){let value=match[2];if(value.startsWith(' ')&&value.endsWith(' ')&&value.trim())value=value.slice(1,-1);node=h('code',{text:value});end=i+match[0].length;}
+        else if(links==='event'&&(match=/^\[image=(https?:\/\/[^\s|\]\r\n]+)(?:\|([^\]\r\n]*))?(?:\]|$)/i.exec(rest))){
+            node=mdLinkNode({title:match[2]||'',url:match[1],image:true},links,depth,task);end=i+match[0].length;
+        }
         else if((match=/^\[mention=([1-9]\d*)\|([^\]\r\n]+)\]/i.exec(rest))&&Number.isSafeInteger(Number(match[1]))){node=mdLinkNode({title:match[2],url:'user:'+match[1],image:false,source:match[0]},links,depth,task);end=i+match[0].length;}
         else if((source[i]==='['||rest.startsWith('!['))&&(match=readMdLink(source,i))){match.source=source.slice(i,match.end);node=mdLinkNode(match,links,depth,task);end=match.end;}
         else if(links&&task?.aiOutput&&(match=/^\[(https:\/\/[^\s\]]+)\]/i.exec(rest))&&parseTaskLink(match[1])){
@@ -5300,7 +5319,7 @@ function taskEventCard(event,task){
     const body=notificationEventBody(event);
     return div('card task-history-event',
         div('event-copy',h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
-            body?markdown(body,true,task):null,
+            body?eventBodyView(event,body,task):null,
             div('event-byline',userAvatar(event.owner_id,{size:'small'}),userLabel(event.owner_id),h('time',{text:dateText(event.created_at)}))),
         toggle,payload);
 }
@@ -5534,6 +5553,9 @@ async function boardScreen(host, alive, currentRoute) {
 
 }
 
+function eventBodyView(event,text,task=timerTasks.get(String(event.task_id))){
+    return markdown(text,isCommentEvent(event)?true:'event',task);
+}
 function notificationEventBody(event){
     const data=event.data&&typeof event.data==='object'?event.data:{},comment=data.comment&&typeof data.comment==='object'?data.comment:null;
     const preferred=[comment?.body_markdown,comment?.text,data.body_markdown,data.comment_text,data.text,typeof data.comment==='string'&&!/^[a-f0-9]{24}$/i.test(data.comment)?data.comment:null,data.body,data.message].find(v=>typeof v==='string'&&v.trim());
@@ -5578,7 +5600,7 @@ function notificationsScreen(host,alive){
     add(host,quickAccess(newTaskAction()),mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary'),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('API Tasky не отмечает события ленты прочитанными.'));
     listPage(host,alive,'listNotifications',{query:f},'events',e=>{
         let text=notificationEventBody(e);const comment=isCommentEvent(e)&&!!e.task_id,context=()=>timerTasks.get(String(e.task_id))||null;
-        const detail=text||comment?div('feed-event-body',markdown(text,true,context())):null;
+        const detail=text||comment?div('feed-event-body',eventBodyView(e,text,context())):null;
         const fullState=comment?div('feed-full-status muted'):null;let resolved=false,loading=false;
         function loadFull(){
             if(!comment||resolved||loading||!alive()||preferences.feedDisplay!=='full')return;
@@ -5591,10 +5613,10 @@ function notificationsScreen(host,alive){
         }
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
-        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,fromFeed:true});else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?markdown(text,true):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
+        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,fromFeed:true});else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type))),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
         node.feedEntry={id:e.task_id,title:eventChangeTitle(e)||node.querySelector('strong').textContent,
-            summary:[e.task_id?notificationTaskText(e.task_id):'',text].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
+            summary:[e.task_id?notificationTaskText(e.task_id):'',comment?text:detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
     },{empty:'Уведомлений нет'});
