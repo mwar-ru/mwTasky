@@ -1759,3 +1759,6 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 @container task-page (max-width:799.99px) {
   #app.page-shell .page-scroll > .task-detail.thread-scrolled:has(.task-workspace[data-panel=comments]) {padding-top:0}
 }
+
+.settings-update-row {display:flex;flex-wrap:wrap;align-items:stretch;gap:4px;padding:4px;border:1px solid var(--element-line);border-radius:var(--radius);background:var(--element-surface)}
+.settings-update-row > .menu-item {flex:1 1 200px;min-width:0;margin:0;border:0;background:transparent}

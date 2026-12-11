@@ -980,23 +980,23 @@ with sync_playwright() as pw:
     button('Сохранить').click()
     page.locator('.overlay').wait_for(state='detached')
 
-    # The progress indicator belongs to the dedicated update settings.
+    # Show the same transfer on the settings card and in its submenu.
     nav('Настройки')
-    expect(page.locator('.update-control')).to_have_count(0)
-    page.get_by_text('Настройки обновлений',exact=True).click()
+    expect(page.locator('.settings-update-row .update-check')).to_be_visible()
     page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.7.1',percent:42,receivedBytes:42*1048576,totalBytes:100*1048576,bytesPerSecond:2*1048576,lastDataAt:Date.now()+10000})")
     expect(page.locator('.update-control .update-title')).to_have_text('Скачивание обновления · 42%')
-    expect(page.locator('.update-control progress')).to_be_visible()
-    expect(page.locator('.update-control .update-size')).to_have_text('42 МБ из 100 МБ')
-    expect(page.locator('.update-control .update-rate')).to_have_text('2 МБ/с')
-    expect(page.locator('.update-control .update-eta')).to_have_text('Осталось ≈ 29 сек.')
+    page.get_by_text('Настройки обновлений',exact=True).click()
+    expect(page.locator('.overlay .update-control progress')).to_be_visible()
+    expect(page.locator('.overlay .update-control .update-size')).to_have_text('42 МБ из 100 МБ')
+    expect(page.locator('.overlay .update-control .update-rate')).to_have_text('2 МБ/с')
+    expect(page.locator('.overlay .update-control .update-eta')).to_have_text('Осталось ≈ 29 сек.')
     page.evaluate("window.__taskyFixture.updateState({phase:'downloading',version:'0.7.1',percent:42,receivedBytes:42*1048576,totalBytes:100*1048576,bytesPerSecond:2*1048576,lastDataAt:Date.now()-5000})")
-    expect(page.locator('.update-control .update-rate')).to_have_text('Ожидание данных')
-    expect(page.locator('.update-control .update-eta')).to_have_text('')
-    assert page.locator('.update-control progress').get_attribute('value')=='42' or page.locator('.update-control progress').evaluate('el=>el.value')==42
+    expect(page.locator('.overlay .update-control .update-rate')).to_have_text('Ожидание данных')
+    expect(page.locator('.overlay .update-control .update-eta')).to_have_text('')
+    assert page.locator('.overlay .update-control progress').get_attribute('value')=='42' or page.locator('.overlay .update-control progress').evaluate('el=>el.value')==42
     page.evaluate("window.__taskyFixture.updateState({phase:'ready',version:'0.6.17',percent:100})")
-    expect(page.locator('.update-control .update-details')).to_have_text('Версия 0.6.17 скачана')
-    button('Установить обновление').click()
+    expect(page.locator('.overlay .update-control .update-details')).to_have_text('Версия 0.6.17 скачана')
+    page.locator('.overlay').get_by_role('button',name='Установить обновление',exact=True).click()
     page.wait_for_function('window.__updateInstalls===1')
     page.evaluate("window.__taskyFixture.updateState({phase:'idle'})")
     button('Закрыть').click()
@@ -1113,7 +1113,6 @@ with sync_playwright() as pw:
 
     # Real task URLs and accessible named controls replace the expert forms.
     nav('Настройки')
-    page.get_by_text('Настройки обновлений',exact=True).click()
     button('Проверить обновления').click()
     expect(page.locator('.update-control .update-details')).to_have_text('Установлена последняя версия 9.8.7')
     expect(button('Скачать и установить обновление')).to_be_hidden()
@@ -1124,7 +1123,6 @@ with sync_playwright() as pw:
     page.wait_for_function('window.__updateInstalls === 2')
     expect(page.locator('.update-control .update-title')).to_have_text('Установка обновления…')
     page.evaluate("window.__taskyFixture.updateState({phase:'idle'})")
-    button('Закрыть').click()
     expect(page.get_by_text('Все методы API', exact=True)).to_have_count(0)
     page.get_by_text('Открыть ссылку на задачу', exact=True).click()
     page.get_by_label('Ссылка Tasky', exact=True).fill('https://d2118.tasky.online/tasks/5513')

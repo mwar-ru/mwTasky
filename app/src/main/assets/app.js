@@ -5634,7 +5634,7 @@ function moreScreen(host) {
         !can('projects:read') && can('projects:write') ? menu('Создать проект', 'Ключ разрешает создание без чтения', createProject, 'plus') : null,
         div('eyebrow', 'ДОПОЛНИТЕЛЬНО'),
         menu('Приложение','Ссылки Tasky, изображения и иконки проектов',applicationSettings),
-        menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),
+        div('settings-update-row',menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),updateControl()),
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
         can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
