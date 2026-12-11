@@ -2225,6 +2225,33 @@ function markdownEditor(el,contextTask=null,comment=false){
         const wasLimited=el.dataset.richTooLong==='true';delete el.dataset.richTooLong;if(el.value!==value){writing=true;el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));writing=false;}else if(wasLimited){writing=true;el.dispatchEvent(new Event('input',{bubbles:true}));writing=false;}return true;
     }
     function currentRange(){const s=window.getSelection();return s?.rangeCount&&visual.contains(s.getRangeAt(0).commonAncestorContainer)?s.getRangeAt(0):null;}
+    function caretAfterImage(id){
+        const atom=[...visual.querySelectorAll('[data-pending-attachment]')].find(node=>node.dataset.pendingAttachment===String(id));
+        if(!atom)return;
+        remembered=document.createRange();
+        remembered.setStartAfter(atom);
+        remembered.collapse(true);
+    }
+    el.__caretAfterImage=caretAfterImage;
+    visual.addEventListener('beforeinput',event=>{
+        const forward=event.inputType==='deleteContentForward';
+        if(!forward&&event.inputType!=='deleteContentBackward'||busy||el.readOnly||!event.cancelable)return;
+        const range=currentRange();
+        if(!range?.collapsed)return;
+        let node=range.startContainer,at=range.startOffset;
+        if(node.nodeType===Node.TEXT_NODE){
+            if(at!==(forward?node.length:0))return;
+            at=Array.prototype.indexOf.call(node.parentNode.childNodes,node)+(forward?1:0);
+            node=node.parentNode;
+        }
+        let adjacent=node.childNodes[at-(forward?0:1)];
+        while(adjacent?.nodeType===Node.TEXT_NODE&&!adjacent.length)adjacent=forward?adjacent.nextSibling:adjacent.previousSibling;
+        if(!adjacent?.matches?.('[data-md-atom]')||!adjacent.dataset.mdAtom.startsWith('!['))return;
+        event.preventDefault();
+        range.selectNode(adjacent);
+        range.deleteContents();
+        sync();remember();
+    });
     function offset(container,at){
         // Use exact source offsets in plain text; never split a Markdown atom
         // or a formatting delimiter when the caret is in a formatted block.
@@ -2236,6 +2263,13 @@ function markdownEditor(el,contextTask=null,comment=false){
         const before=[...visual.childNodes].slice(0,[...visual.childNodes].indexOf(node));
         const prefix=before.map(n=>richBlock(n)).join('\n\n');const base=prefix.length+(before.length?2:0);const block=richBlock(node);
         if(node.nodeType===1&&/^(P|DIV)$/.test(node.tagName)&&[...node.childNodes].every(n=>n.nodeType===Node.TEXT_NODE)&&block===node.textContent){const r=document.createRange();r.selectNodeContents(node);r.setEnd(container,at);return Math.min(el.value.length,base+r.toString().length);}
+        if(node.matches?.('p,div')&&node.querySelector('[data-md-atom]')){
+            const prefixRange=document.createRange();
+            prefixRange.selectNodeContents(node);prefixRange.setEnd(container,at);
+            const fragment=prefixRange.cloneContents();
+            const partial=[...fragment.childNodes].map(richInline).join('');
+            if(block.startsWith(partial))return Math.min(el.value.length,base+partial.length);
+        }
         return Math.min(el.value.length,base+block.length);
     }
     function remember(){const r=currentRange();if(!r)return;remembered=r.cloneRange();if(!sync())return;const start=offset(r.startContainer,r.startOffset),end=offset(r.endContainer,r.endOffset);el.setSelectionRange(Math.min(start,end),Math.max(start,end));}
@@ -2744,8 +2778,8 @@ function picker({multiple=false,photo=false,accumulate=false}={}){
     function render(){replace(box,...selected.map(f=>h('div',{class:'row','data-presentation':f.presentation},ico(f.presentation==='image'?'image':'file'),div('grow',h('strong',{text:f.name}),p((f.presentation==='image'?'Изображение':'Документ')+' · '+(f.size>=0?(f.size/1048576).toFixed(2)+' МБ':f.mime)+(f.uploadedLink?' · Уже загружен':f.uploadUncertain?' · Проверьте вложения задачи':''),'muted')),b('×',()=>{if(!busy&&!loading)remove(f);},'icon-btn',{'aria-label':'Удалить '+f.name}))));}
     function previewLocal(root){for(const node of root.querySelectorAll('[data-pending-attachment]')){const f=selected.find(x=>String(x.id)===node.dataset.pendingAttachment);if(!f)continue;if(f.previewSrc){if(!node.querySelector('img'))replace(node,h('img',{src:f.previewSrc,alt:f.name,draggable:'false'}));continue;}if(f.previewFailed){replace(node,ico('image'),h('span',{text:f.name+' · Предпросмотр недоступен'}));continue;}if(!f.previewPending){f.previewPending=true;runPreviewRequest(()=>native('previewImage',{local_file_id:f.id,thumbnail:true}),epoch).then(v=>{if(disposed||epoch!==session||!selected.includes(f))return;if(!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v?.data_url||''))throw Error('Некорректное превью');f.previewSrc=v.data_url;}).catch(()=>{f.previewFailed=true;}).finally(()=>{f.previewPending=false;if(!disposed&&epoch===session&&selected.includes(f))editor?.__refreshMarkdownPreview?.();});}}}
     function onTextChanged(){if(!editor)return;const present=new Set(pendingIds(editor.value));const removed=selected.filter(f=>f.presentation==='image'&&!present.has(String(f.id)));if(!removed.length)return;selected=selected.filter(f=>!removed.includes(f));release(removed.map(f=>f.id));if(removed.some(f=>f.uploadedLink||f.uploadUncertain))toast('Уже загруженные файлы остались во вложениях задачи.');render();}
-    function addMarkers(next){const images=next.filter(f=>f.presentation==='image');if(!editor||!images.length)return;const start=selection?.start??editor.selectionStart,end=selection?.end??editor.selectionEnd;const before=editor.value.slice(0,start),after=editor.value.slice(end);const chunk=(before&&!before.endsWith('\n\n')?'\n\n':'')+images.map(pendingImageMarker).join('\n\n')+'\n\n';if(editor.maxLength>0&&before.length+chunk.length+after.length>editor.maxLength)throw Error('Достигнут лимит текста');return {start,end,chunk};}
-    async function accept(fs,source='auto'){if(!Array.isArray(fs)||!fs.length)return;fs=[...new Map(fs.map(f=>[f.id,f])).values()];if(disposed||epoch!==session){await release(fs.map(x=>x.id));return;}if(fs.some(f=>f.size===0)){await release(fs.map(f=>f.id));throw Error('Пустой файл. Выберите файл или скопируйте изображение заново.');}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await release(fs.map(x=>x.id));throw Error('Требуется JPEG или PNG');}if(accumulate)fs=fs.filter(f=>!selected.some(x=>x.id===f.id));const room=accumulate?10-selected.length:multiple?10:1;if(fs.length>room){await release(fs.map(x=>x.id));throw Error('Можно прикрепить не более '+(multiple?10:1)+' файлов');}const old=selected;const next=fs.map(f=>({...f,source,presentation:photo?'image':attachmentPresentation(f)}));let placement;try{placement=addMarkers(next);}catch(e){await release(next.map(f=>f.id));throw e;}selected=accumulate?[...selected,...next]:next;if(!accumulate)await release(old.filter(x=>!next.some(f=>f.id===x.id)).map(x=>x.id));if(placement){editor.setRangeText(placement.chunk,placement.start,placement.end,'end');selection={start:editor.selectionStart,end:editor.selectionEnd};editor.dispatchEvent(new Event('input',{bubbles:true}));editor.__showMarkdownPreview?.();}render();}
+    function addMarkers(next){const images=next.filter(f=>f.presentation==='image');if(!editor||!images.length)return;const start=selection?.start??editor.selectionStart,end=selection?.end??editor.selectionEnd;const before=editor.value.slice(0,start),after=editor.value.slice(end);const chunk=images.map(pendingImageMarker).join('\n');if(editor.maxLength>0&&before.length+chunk.length+after.length>editor.maxLength)throw Error('Достигнут лимит текста');return {start,end,chunk};}
+    async function accept(fs,source='auto'){if(!Array.isArray(fs)||!fs.length)return;fs=[...new Map(fs.map(f=>[f.id,f])).values()];if(disposed||epoch!==session){await release(fs.map(x=>x.id));return;}if(fs.some(f=>f.size===0)){await release(fs.map(f=>f.id));throw Error('Пустой файл. Выберите файл или скопируйте изображение заново.');}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await release(fs.map(x=>x.id));throw Error('Требуется JPEG или PNG');}if(accumulate)fs=fs.filter(f=>!selected.some(x=>x.id===f.id));const room=accumulate?10-selected.length:multiple?10:1;if(fs.length>room){await release(fs.map(x=>x.id));throw Error('Можно прикрепить не более '+(multiple?10:1)+' файлов');}const old=selected;const next=fs.map(f=>({...f,source,presentation:photo?'image':attachmentPresentation(f)}));let placement;try{placement=addMarkers(next);}catch(e){await release(next.map(f=>f.id));throw e;}selected=accumulate?[...selected,...next]:next;if(!accumulate)await release(old.filter(x=>!next.some(f=>f.id===x.id)).map(x=>x.id));if(placement){editor.setRangeText(placement.chunk,placement.start,placement.end,'end');selection={start:editor.selectionStart,end:editor.selectionEnd};editor.dispatchEvent(new Event('input',{bubbles:true}));editor.__showMarkdownPreview?.();editor.__caretAfterImage?.(next.filter(f=>f.presentation==='image').at(-1)?.id);}render();}
     async function run(fn){
         if(busy||loading||disposed||epoch!==session)return;
         loading=true;
