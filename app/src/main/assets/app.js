@@ -374,7 +374,7 @@ function errText(e){return e?.message||String(e);}
 class ApiError extends Error{constructor(r){let data;try{data=JSON.parse(r.text);}catch{}const e=data?.error||{};const details=Object.entries(e.fields||{}).map(([k,v])=>k+': '+(Array.isArray(v)?v.join(', '):v)).join('\n');super([e.message||({401:'Ключ недействителен или отозван',403:'Недостаточно прав или ограничение тарифа',404:'Объект не найден',409:'Конфликт трекера',413:'Файл слишком большой',429:'Слишком много запросов',500:'Ошибка сервера'}[r.status])||('HTTP '+r.status),e.required?'Требуется: '+e.required:'',details,e.task_id?'Задача с таймером: #'+e.task_id:'',e.max_size?'Лимит: '+Math.round(e.max_size/1048576*10)/10+' МБ':'',r.status===429&&r.retryAfter?'Retry-After: '+r.retryAfter:''].filter(Boolean).join('\n'));this.status=r.status;this.code=e.code;this.data=e;}}
 function can(scope){return !scope||!!me?.apikey?.scopes?.includes(scope);}
 function normalizeResponse(r){if(r.saved!==undefined)return r;if(r.status<200||r.status>=300)throw new ApiError(r);if(!r.text)return {};try{return JSON.parse(r.text);}catch{throw Error('Сервер вернул не JSON');}}
-function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;if(operation==='listUsers'&&Array.isArray(data.users)){directorySnapshot=new Map(data.users.filter(u=>Number.isSafeInteger(Number(u.id))&&Number(u.id)>0).map(u=>[String(u.id),u]));}rememberTimerData(data, operation, timerVersion);for(const t of [...(Array.isArray(data.tasks)?data.tasks:[]),...Object.values(data.linked?.tasks||{}),...(data.task?[data.task]:[])])if(t?.id&&t.title)taskTitles.set(String(t.id),String(t.title));for(const u of data.users||[]){if(u.id)users.set(String(u.id),{...users.get(String(u.id)),...u});}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}V.refresh(data.user&&Object.prototype.hasOwnProperty.call(data.user,'photo')?[data.user.id]:undefined);for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
+function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;if(operation==='listUsers'&&Array.isArray(data.users)){directorySnapshot=new Map(data.users.filter(u=>Number.isSafeInteger(Number(u.id))&&Number(u.id)>0).map(u=>[String(u.id),u]));}rememberTimerData(data, operation, timerVersion);if(data.task?.files)rememberImageSources(data.task);for(const t of [...(Array.isArray(data.tasks)?data.tasks:[]),...Object.values(data.linked?.tasks||{}),...(data.task?[data.task]:[])])if(t?.id&&t.title)taskTitles.set(String(t.id),String(t.title));for(const u of data.users||[]){if(u.id)users.set(String(u.id),{...users.get(String(u.id)),...u});}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}V.refresh(data.user&&Object.prototype.hasOwnProperty.call(data.user,'photo')?[data.user.id]:undefined);for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
 async function call(id, args = {}, force = false) {
     const operation = A.operations[id];
     if (!operation) throw Error('Неизвестный метод');
@@ -1743,8 +1743,38 @@ function previewData(task,file,url,thumbnail){
         previewCache.set(key,request);request.then(src=>{if(previewCache.get(key)!==request)return;request.bytes=src.length;let total=[...previewCache.values()].reduce((sum,item)=>sum+(item.bytes||0),0);for(const [old,item] of previewCache){if(total<=24*1024*1024)break;total-=item.bytes||0;previewCache.delete(old);}},()=>{if(previewCache.get(key)===request)previewCache.delete(key);});
     }return request;
 }
+function rememberImageSources(task){
+    if(!task?.id||!task.files||!activeProfileId)return;
+    const key='image-sources:'+activeProfileId;
+    try{
+        const sources=new Map(JSON.parse(localStorage.getItem(key)||'[]'));
+        let changed=false;
+        for(const [id,file] of Object.entries(task.files)){
+            const url=publicAttachmentUrl(file),fileId=Number(file.id??id);
+            if(!url||!Number.isSafeInteger(fileId)||fileId<=0||sources.has(url))continue;
+            sources.set(url,[task.id,fileId]);changed=true;
+        }
+        if(changed)localStorage.setItem(key,JSON.stringify([...sources].slice(-1000)));
+    }catch{}
+}
 async function resolvedPreview(task,file,url,thumbnail){
-    const epoch=session;try{return await previewData(task,file,url,thumbnail);}catch(e){if(epoch!==session||!file||!url||!url.startsWith('https://')||canonicalAttachmentLink(url,task,file))throw e;return previewData(task,null,url,thumbnail);}
+    const epoch=session;
+    try{return await previewData(task,file,url,thumbnail);}
+    catch(first){
+        if(epoch!==session||!url?.startsWith('https://'))throw first;
+        const u=new URL(url);
+        const api=u.origin==='https://api.tasky.online'&&/^\/v2\/tasks\/([1-9]\d*)\/files\/([1-9]\d*)\/?$/.exec(u.pathname);
+        let source;
+        if(api)source=[Number(api[1]),Number(api[2])];
+        else{
+            if(file){try{return await previewData(null,null,url,thumbnail);}catch(error){if(epoch!==session)throw error;}}
+            try{source=new Map(JSON.parse(localStorage.getItem('image-sources:'+activeProfileId)||'[]')).get(url);}catch{}
+        }
+        if(source&&!(String(task?.id)===String(source[0])&&String(file?.id)===String(source[1])))
+            return previewData({id:source[0]},{id:source[1]},null,thumbnail);
+        if(/HTTP 401/i.test(first.message))throw Error('Сервер отклонил доступ к изображению (HTTP 401).');
+        throw first;
+    }
 }
 // An off-DOM redraw leaves previews pending until renderShell mounts the view.
 let mediaObserver=null;
@@ -4139,6 +4169,30 @@ async function mutate(id, args, after = null) {
     if (['taskTimer', 'updateTask', 'deleteTask'].includes(id)) loadTimer(true);
     return result;
 }
+async function copyDescriptionImages(source,destination,body){
+    const files=new Map(),parts=[],epoch=session;
+    let last=0;
+    for(let i=0;i<body.length;i++){
+        if(body[i]!=='!'||body[i+1]!=='[')continue;
+        const link=readMdLink(body,i);
+        if(!link)continue;
+        const file=attachmentFor(source,link.url,link.title,true);
+        if(!file)continue;
+        if(!files.has(file.id)){
+            const local=await native('importFile',{action:'taskImage',task_id:Number(source.id),file_id:Number(file.id),name:file.name||link.title||'image',mime:file.mime||'application/octet-stream'});
+            try{
+                if(epoch!==session)throw Error('Подключение изменено');
+                const result=await call('uploadTaskFile',{path:{task_id:destination},files:[local]});
+                files.set(file.id,result.file);
+            }finally{if(epoch===session)await native('release',{ids:[local.id]}).catch(()=>{});}
+        }
+        const uploaded=files.get(file.id);
+        const url=publicAttachmentUrl(uploaded)||'https://api.tasky.online/v2/tasks/'+destination+'/files/'+uploaded.id;
+        parts.push(body.slice(last,i),body.slice(i,link.end).replace(link.url,()=>url));
+        last=link.end;i=last-1;
+    }
+    return parts.join('')+body.slice(last);
+}
 async function taskForm(task = null, parent = null, presetProject = null, presetStage = null, copyId = null) {
     const epoch = session, view = screenEpoch;
     try {
@@ -4146,6 +4200,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
         if (epoch !== session || view !== screenEpoch) return;
         const copy=copyId?(await call('getTask',{path:{task_id:copyId}},true)).task:null;
         if(epoch!==session||view!==screenEpoch)return;
+        if(copy)rememberImageSources(copy);
         if(copyId&&!copy)throw Error('Не удалось получить исходную задачу');
         const edit = !!task, source = task || copy || {};
         const pick=picker({multiple:true,accumulate:true});
@@ -4174,7 +4229,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
         ];
         const editor=form(edit ? 'Редактировать задачу' : copy ? 'Копировать задачу' : parent ? 'Новая подзадача' : 'Новая задача', fields, async values => {
             const pendingFiles=pick.get().slice();
-            const template=values.body??'';
+            let template=values.body??'';
             if(pendingFiles.length){const estimate=attachmentBody(template,pendingFiles,f=>estimatedAttachmentLink(task?.id||Number.MAX_SAFE_INTEGER,f));if(estimate.length>100000)throw Error('Недостаточно места в описании для ссылок на файлы');}
             const cleanBody=attachmentBody(template,pendingFiles,()=>'',false);
             if(pendingFiles.length){if(edit)delete values.body;else if(cleanBody.trim())values.body=cleanBody;else delete values.body;}else if(/mw-pending:/i.test(template))throw Error('Удалите неполный маркер изображения из текста');
@@ -4230,6 +4285,18 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
                     }
                 }
                 if(epoch!==session)return;
+                if(copy&&savedId&&template.includes('![')){
+                    try{
+                        const rewritten=await copyDescriptionImages(copy,savedId,template);
+                        if(epoch!==session)return;
+                        if(rewritten!==template){
+                            const latest=(await call('getTask',{path:{task_id:savedId}},true)).task;
+                            if((latest.body_markdown??latest.body_text??'')!==cleanBody)throw Error('Описание копии уже изменилось');
+                            await call('updateTask',{path:{task_id:savedId},body:{body:attachmentBody(rewritten,pendingFiles,()=>'',false)}});
+                            template=rewritten;
+                        }
+                    }catch(error){stageError='Задача #'+savedId+' создана. Не удалось перенести все изображения: '+errText(error);}
+                }
                 if(!pendingFiles.length){toast(stageError||'Задача создана');if (can('tasks:read') && savedId)return ()=>go('task', {id:savedId});else draw();}
             }
             if(pendingFiles.length){

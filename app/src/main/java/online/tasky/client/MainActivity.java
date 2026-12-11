@@ -72,6 +72,10 @@ public final class MainActivity extends Activity {
     private void releaseFile(String id){ImportFile pending=imports.remove(id);if(pending!=null)pending.local.delete();SelectedFile selected=files.remove(id);if(selected!=null&&selected.local!=null)selected.local.delete();}
     private void releaseFiles(){for(String id:new ArrayList<>(imports.keySet()))releaseFile(id);for(String id:new ArrayList<>(files.keySet()))releaseFile(id);}
     private JSONObject importFile(JSONObject p,Scope scope)throws Exception{
+        if("taskImage".equals(p.optString("action"))){
+            p.put("copyOriginal",true);
+            return previewImage(p,scope);
+        }
         synchronized(sessionLock){requireCurrent(scope,false);if(scope.profileId==null)throw new IllegalArgumentException();String action=p.getString("action");
             if(action.equals("begin")){String name=safeName(p.getString("name")),mime=p.optString("mime","application/octet-stream").toLowerCase(Locale.ROOT);if(mime.length()>120||!mime.matches("[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*"))mime="application/octet-stream";long size=p.getLong("size");if(size<0||size>(mime.startsWith("image/")?IMAGE_LIMIT:FILE_LIMIT)||files.size()+imports.size()>=50)throw new IOException("file_limit");String id=UUID.randomUUID().toString();File tmp=File.createTempFile("tasky-import-",".tmp",getCacheDir());imports.put(id,new ImportFile(tmp,name,mime,size));return obj("id",id);}
             String id=p.getString("id");ImportFile item=imports.get(id);if(item==null)throw new IllegalArgumentException();
@@ -675,6 +679,18 @@ public final class MainActivity extends Activity {
             }finally{synchronized(sessionLock){activeCalls.remove(call);}}
         }
         if(bytes==null)throw new IOException("image unavailable");
+        if(attachment&&p.optBoolean("copyOriginal")){
+            synchronized(sessionLock){
+                requireCurrent(scope,false);
+                if(bytes.length==0||files.size()+imports.size()>=50)throw new IOException("file_limit");
+                String id=UUID.randomUUID().toString(),name=safeName(p.getString("name")),mime=p.optString("mime","application/octet-stream");
+                if(!mime.matches("image/[a-zA-Z0-9.+-]+"))mime="application/octet-stream";
+                File tmp=File.createTempFile("tasky-import-",".tmp",getCacheDir());
+                try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);}catch(IOException error){tmp.delete();throw error;}
+                files.put(id,new SelectedFile(null,tmp,name,mime,bytes.length));
+                return obj("id",id).put("name",name).put("mime",mime).put("size",bytes.length);
+            }
+        }
         JSONObject preview=encodePreview(bytes,thumbnail,scope);
         return p.optBoolean("resolveImage")?new JSONObject().put("image_url",url.toString()):preview;
     }
