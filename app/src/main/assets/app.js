@@ -5024,9 +5024,15 @@ function commentsPanel(host,thread,alive,task,historyToggle){
         composer.cleanup=null;
         composer.beforeCollapse=null;
     }};
-    function open(reply){
-        if(!alive()||busy||composer.beforeCollapse?.()===false)return;
-        composer.setReply(reply);
+    function replyButton(comment){
+        const button=b('Ответить',()=>{
+            if(alive()&&!busy)composer.setReply(comment);
+        },'quiet');
+        // Keep the composer height stable between pointer down and click.
+        button.addEventListener('pointerdown',event=>{
+            if(event.button===0&&node.contains(document.activeElement))event.preventDefault();
+        });
+        return button;
     }
     node.addEventListener('focusin',event=>{
         if(event.target.closest('.rich-editor'))node.classList.add('expanded');
@@ -5044,7 +5050,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
             markdown(comment.text,true,task),
             Object.keys(comment.reactions||{}).length?div('tags',Object.entries(comment.reactions).filter(([,v])=>v?.length)
                 .map(([key,users])=>div('reaction-users',chip(key+' '+users.length),users.map(id=>userAvatar(id,{size:'small'}))))):null,
-            row(writable?b('Ответить',()=>open(comment),'quiet'):null,
+            row(writable?replyButton(comment):null,
                 String(comment.owner_id)===String(me?.user?.id)?b('Копировать текст',()=>native('copy',{text:markdown(comment.text||'',false).textContent||''}).then(()=>toast('Текст скопирован')).catch(error=>toast(errText(error))),'quiet'):null,
                 can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',
                     ()=>mutate('deleteComment',{path:{task_id:task.id,comment_id:comment.id}})),'danger-text'):null)
