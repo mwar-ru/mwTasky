@@ -51,6 +51,10 @@ final class UiStatePolicy {
                 if (!(input.get("smallCommentImages") instanceof Boolean)) throw invalid();
                 clean.put("smallCommentImages", input.get("smallCommentImages"));
             }
+            if (input.containsKey("smallDescriptionImages")) {
+                if (!(input.get("smallDescriptionImages") instanceof Boolean)) throw invalid();
+                clean.put("smallDescriptionImages", input.get("smallDescriptionImages"));
+            }
             if (input.containsKey("patternElements")) {
                 if (!(input.get("patternElements") instanceof Boolean)) throw invalid();
                 clean.put("patternElements", input.get("patternElements"));

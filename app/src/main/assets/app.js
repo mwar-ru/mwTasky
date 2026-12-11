@@ -242,7 +242,7 @@ function paintPalette(node,value,mode){
 }
 function applyAppearance(value=appearancePreview||preferences.appearance){
     const a=P.normalizeAppearance(value), mode=a.mode==='system'?(themeMedia.matches?'dark':'light'):a.mode;
-    const root=document.documentElement;root.dataset.theme=mode;root.dataset.boardMinimap=String(a.boardMinimap!==false);root.dataset.smallCommentImages=String(a.smallCommentImages===true);paintPalette(root,a,mode);
+    const root=document.documentElement;root.dataset.theme=mode;root.dataset.boardMinimap=String(a.boardMinimap!==false);root.dataset.smallDescriptionImages=String(a.smallDescriptionImages===true);root.dataset.smallCommentImages=String(a.smallCommentImages===true);paintPalette(root,a,mode);
     const menu=themeMenuPalette(a,mode);
     for(const [key,color] of Object.entries(menu))root.style.setProperty('--menu-'+key,color);
     if(desktopBridge){
@@ -3826,6 +3826,7 @@ function appearanceSettings(){
     const colorFields={};let modeControl=null;
     const gradient=h('input',{type:'checkbox',checked:original.gradient,'aria-label':'Использовать градиенты'});
     const minimap=h('input',{type:'checkbox',checked:original.boardMinimap!==false});
+    const descriptionImages=h('input',{type:'checkbox',checked:original.smallDescriptionImages});
     const smallImages=h('input',{type:'checkbox',checked:original.smallCommentImages});
     const gradientField=h('label',{class:'row appearance-gradient'},gradient,h('span',{text:'Использовать градиенты'}));
     const intensity=h('input',{type:'range',min:0,max:100,step:1,value:original.intensity,'aria-label':'Интенсивность акцентных цветов','aria-valuetext':original.intensity+'%'});
@@ -3866,7 +3867,7 @@ function appearanceSettings(){
     }
     const samples=[sample('light','Светлая тема'),sample('dark','Тёмная тема')];
     const previews=div('appearance-preview-grid',samples);
-    const current=()=>({boardMinimap:minimap.checked,smallCommentImages:smallImages.checked,mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),cardSpread:Number(spread.value),noiseIntensity:Number(noiseIntensity.value),pattern:pattern.value,patternBrightness:Number(brightness.value),patternElements:patternElements.checked});
+    const current=()=>({boardMinimap:minimap.checked,smallDescriptionImages:descriptionImages.checked,smallCommentImages:smallImages.checked,mode:modeControl?.value||original.mode,first:colorFields.first?.hex.value.trim()??original.first,second:colorFields.second?.hex.value.trim()??original.second,gradient:gradient.checked,intensity:Number(intensity.value),cardSpread:Number(spread.value),noiseIntensity:Number(noiseIntensity.value),pattern:pattern.value,patternBrightness:Number(brightness.value),patternElements:patternElements.checked});
     const validColor=v=>/^#[a-f0-9]{6}$/i.test(v);
     const preview=()=>{
         const value=current();brightness.disabled=value.pattern==='none';brightnessValue.textContent=brightness.value+'%';brightness.setAttribute('aria-valuetext',brightnessValue.textContent);spreadValue.textContent=value.cardSpread+'%';spread.setAttribute('aria-valuetext',spreadValue.textContent);noiseValue.textContent=value.noiseIntensity+'%';noiseIntensity.setAttribute('aria-valuetext',value.noiseIntensity+'%');intensityValue.textContent=value.intensity+'%';intensity.setAttribute('aria-valuetext',value.intensity+'%');for(const key of ['first','second'])colorFields[key]?.hex.setAttribute('aria-invalid',String(!validColor(value[key])));
@@ -3884,7 +3885,7 @@ function appearanceSettings(){
     minimap.addEventListener('change',preview);
     brightness.addEventListener('input',preview);brightness.addEventListener('change',preview);
     spread.addEventListener('input',preview);spread.addEventListener('change',preview);gradient.addEventListener('change',preview);intensity.addEventListener('input',preview);intensity.addEventListener('change',preview);noiseIntensity.addEventListener('input',preview);noiseIntensity.addEventListener('change',preview);pattern.addEventListener('change',preview);patternElements.addEventListener('change',preview);
-    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;minimap.checked=true;smallImages.checked=false;brightness.value=40;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;spread.value=appearanceDefaults.cardSpread;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
+    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;minimap.checked=true;smallImages.checked=false;descriptionImages.checked=false;brightness.value=40;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;spread.value=appearanceDefaults.cardSpread;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
     const editor=form('Оформление',[selectField('mode','Тема',modes,original.mode,{required:true})],async values=>{
         const value={...current(),mode:values.mode};if(!validColor(value.first)||!validColor(value.second))throw Error('Введите оба цвета в формате #RRGGBB.');
         if(epoch!==session)return false;const previous=preferences.appearance;preferences.appearance=P.normalizeAppearance(value);
@@ -3892,7 +3893,7 @@ function appearanceSettings(){
         if(epoch!==session)return false;
         if(!saved){preferences.appearance=previous;persistPreferences(true);throw Error('Не удалось сохранить оформление. Повторите попытку.');}
         appearancePreview=null;applyAppearance();draw();toast('Оформление сохранено');
-    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,h('label',{class:'row'},smallImages,'Маленькие превью в описании и комментариях'),h('label',{class:'row'},minimap,'Миникарта доски проекта'),gradientField,intensityField,spreadField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
+    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,h('label',{class:'row'},descriptionImages,'Маленькие превью в описании задачи'),h('label',{class:'row'},smallImages,'Маленькие превью в комментариях'),h('label',{class:'row'},minimap,'Миникарта доски проекта'),gradientField,intensityField,spreadField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
     editor.content.closest('.sheet')?.classList.add('appearance-editor');
     modeControl=editor.controls[0][1].node.querySelector('select');modeControl.addEventListener('change',preview);preview();
 }

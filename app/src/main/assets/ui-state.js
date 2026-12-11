@@ -23,6 +23,8 @@
         }
         if(source.boardMinimap===false)result.boardMinimap=false;
         if(source.smallCommentImages===true)result.smallCommentImages=true;
+        const descriptionSmall=source.smallDescriptionImages??source.smallCommentImages;
+        if(descriptionSmall===true||source.smallCommentImages===true)result.smallDescriptionImages=descriptionSmall===true;
         if(typeof source.gradient==='boolean')result.gradient=source.gradient;
         if(Number.isInteger(source.intensity)&&source.intensity>=0&&source.intensity<=100)result.intensity=source.intensity;
         if(Number.isInteger(source.patternBrightness)&&source.patternBrightness>=0&&source.patternBrightness<=100&&source.patternBrightness!==40)
