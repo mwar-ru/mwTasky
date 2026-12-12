@@ -275,9 +275,9 @@ function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  switch(command){
  case 'boot':return {...profileSnapshot(),appVersion:'9.8.7',historyFrom:'9.8.5',openUpdateHistory:window.__fixtureJustUpdated===true};
  case 'connectionNotice':
-  if(p.action==='device')return {os:'Android',version:'15',architecture:'arm64-v8a',model:'Fixture',persistent:true,suffix:window.__fixtureEndpoint?.slice(-5)};
+  if(p.action==='device')return {os:'Android',version:'15',architecture:'arm64-v8a',model:'Fixture',persistent:true,savedUrl:window.__fixtureEndpoint};
   if(p.action==='clear'){delete window.__fixtureEndpoint;return {cleared:true};}
-  if(!p.confirmed||(p.url||window.__fixtureEndpoint)!=='https://hooks.tglk.ru/in/fixture')return {status:0};
+  if(!p.confirmed||p.url!=='https://example.org/receive?source=app')return {status:0};
   window.__fixtureEndpoint=p.url||window.__fixtureEndpoint;
   (window.__testReports??=[]).push(p.body);return {status:204};
  case 'login':return connectProfile(fixtureTokens[p.token]);

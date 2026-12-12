@@ -336,11 +336,13 @@ function run(options={}){
         case 'connectionNotice':{
             const saved=vault.state.noticeUrl||'';
             if(p.action==='device')return {os:os.type(),version:os.release(),architecture:process.arch,
-                suffix:saved.slice(-5),persistent:vault.persistent};
+                savedUrl:saved,persistent:vault.persistent};
             if(p.action==='clear')return vault.transaction(()=>{delete vault.state.noticeUrl;return {cleared:true};});
-            const url=p.url||saved,body=p.body;
+            const url=p.url,body=p.body;
+            let target;
+            try{target=new URL(url);}catch{return {status:0};}
             if(p.confirmed!==true||typeof url!=='string'||typeof body!=='string'||Buffer.byteLength(body)>32768||
-                !/^https:\/\/hooks\.tglk\.ru\/in\/[A-Za-z0-9_-]{1,220}$/.test(url)||
+                url.length>4096||!/^https:\/\/[^/?#]/i.test(url)||target.username||target.password||/[\s\\#]/.test(url)||
                 vault.state.profiles.some(x=>x.token&&body.includes(x.token)))return {status:0};
             const report=JSON.parse(body);
             if(report.app_name!=='mwTasky'||report.workspace_id!==profile.accountId||report.user_id!==profile.userId)return {status:0};

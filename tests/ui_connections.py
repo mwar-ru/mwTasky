@@ -345,12 +345,17 @@ with sync_playwright() as pw:
     reviewed=preview.text_content()
     assert 'other_connection_2' in json.loads(reviewed)
     assert 'fixture-token' not in reviewed and primary['keyId'] not in reviewed
-    page.get_by_label('URL вебхука').fill('https://hooks.tglk.ru/in/fixture')
+    address=page.get_by_label('URL вебхука')
+    expect(address).to_have_attribute('type','url')
+    address.fill('https://example.org/receive?source=app')
     page.locator('.overlay').get_by_role('button',name='Отправить',exact=True).click()
     expect(preview).to_have_count(0)
     assert page.evaluate('window.__testReports')==[reviewed]
     version.click(click_count=7)
+    expect(address).to_have_value('https://example.org/receive?source=app')
+    expect(preview).not_to_contain_text('example.org')
     page.locator('.overlay').get_by_role('button',name='Удалить адрес').click()
+    expect(address).to_have_value('')
     expect(page.locator('.overlay')).to_contain_text('Адрес удалён')
     page.locator('.overlay').get_by_role('button',name='Отмена',exact=True).click()
     assert page.evaluate('window.__testReports')==[reviewed]

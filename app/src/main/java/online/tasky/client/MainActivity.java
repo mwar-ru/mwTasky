@@ -307,13 +307,14 @@ public final class MainActivity extends Activity {
         String saved=vault.noticeUrl(null);
         if("clear".equals(p.optString("action"))){vault.noticeUrl("");return obj("cleared",true);}
         if("device".equals(p.optString("action"))){
-            return obj("os","Android").put("persistent",true).put("suffix",saved.substring(Math.max(0,saved.length()-5))).put("version",android.os.Build.VERSION.RELEASE)
+            return obj("os","Android").put("persistent",true).put("savedUrl",saved).put("version",android.os.Build.VERSION.RELEASE)
                 .put("architecture",android.os.Build.SUPPORTED_ABIS[0]).put("model",android.os.Build.MODEL);
         }
         String url=p.getString("url"),body=p.getString("body");
-        if(url.isEmpty())url=saved;
+        HttpUrl target=HttpUrl.parse(url);
         if(!p.optBoolean("confirmed")||body.getBytes(StandardCharsets.UTF_8).length>32768||
-            !url.matches("https://hooks[.]tglk[.]ru/in/[A-Za-z0-9_-]{1,220}"))return obj("status",0);
+            url.length()>4096||target==null||!target.isHttps()||!target.username().isEmpty()||!target.password().isEmpty()||
+            !url.matches("(?i)https://[^/?#].*")||url.matches(".*[\\s\\\\#].*"))return obj("status",0);
         JSONObject report=new JSONObject(body);
         synchronized(sessionLock){
             requireCurrent(scope,false);

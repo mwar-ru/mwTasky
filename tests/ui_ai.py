@@ -129,6 +129,10 @@ with sync_playwright() as pw:
     expect(page.locator('.timer-dock')).to_have_attribute('data-task-id','5516')
     button('Настройки').click()
     expect(page.locator('.footnote')).to_contain_text('mwTasky 9.8.7')
+    button('AI-анализ').click()
+    expect(button('Задать системный промпт')).to_be_visible()
+    button('AI-анализ').click()
+    expect(page.locator('.ai-panel')).to_have_count(0)
     page.get_by_role('button', name='ИИ и промпты', exact=False).click()
     button('Ollama').click()
     expect(page.get_by_label('Контекст по умолчанию, токенов')).to_have_value('32768')
@@ -641,5 +645,34 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-scroll .error')).to_have_count(0)
     expect(button('Отправить сообщение')).to_be_enabled()
     expect(page.locator('.ai-message[data-role=user]').filter(has_text='Проверка переподключения')).to_have_count(1)
+    # Standalone prompts do not inherit Tasky instructions, selection or enrichment.
+    open_chat_menu()
+    button('Обычный чат').click()
+    expect(page.locator('.ai-enrich')).to_have_count(0)
+    page.get_by_label('Модель', exact=True).select_option(label='Ollama · demo')
+    calls = page.evaluate('window.__modelBodies.length')
+    composer.fill('Ты переводчик.')
+    button('Задать системный промпт').click()
+    expect(button('Отправить сообщение')).to_be_enabled()
+    assert page.evaluate('window.__modelBodies.length') == calls
+    composer.fill('Переведи приветствие')
+    button('Отправить сообщение').click()
+    expect(page.locator('.ai-message[data-role=assistant]')).to_have_count(1)
+    expect(button('Отправить сообщение')).to_be_enabled()
+    turns = [{'role':'system','content':'Ты переводчик.'},
+             {'role':'user','content':'Переведи приветствие'}]
+    assert page.evaluate('window.__modelBodies.at(-1).messages') == turns
+    expect(page.locator('.ai-selection, .ai-enrich')).to_have_count(0)
+    page.locator('.ai-scroll').evaluate('el=>el.scrollTop=el.scrollHeight')
+    expect(page.locator('.ai-toggle.ai-ready')).to_have_count(0)
+    button('AI-анализ').click()
+    button('Настройки').click()
+    button('AI-анализ').click()
+    expect(page.locator('.ai-scroll')).to_contain_text('Ты переводчик.')
+    composer.fill('И прощание')
+    button('Отправить сообщение').click()
+    expect(page.locator('.ai-message[data-role=assistant]')).to_have_count(2)
+    assert page.evaluate('window.__modelBodies.at(-1).messages') == turns + [
+        {'role':'assistant','content':'Ответ'}, {'role':'user','content':'И прощание'}]
     assert not errors, errors
     browser.close()
