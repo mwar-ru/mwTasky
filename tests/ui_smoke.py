@@ -379,7 +379,7 @@ with sync_playwright() as pw:
     author = page.locator('.detail-row').filter(has_text='Постановщик')
     author.scroll_into_view_if_needed()
     avatar_loaded(author, 17)
-    coworkers = page.locator('.detail-row').filter(has_text='Соисполнители')
+    coworkers = page.locator('.detail-row').filter(has_text='Участники')
     coworkers.scroll_into_view_if_needed()
     avatar_loaded(coworkers, 17)
     page.evaluate('document.querySelector(".page-scroll").scrollTo(0,0)')

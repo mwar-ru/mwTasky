@@ -83,7 +83,7 @@ with sync_playwright() as pw:
     expect(page.locator('.task-inline-fields .choice:not(.hidden)').filter(has_text='Анна Смирнова')).to_be_visible()
     assert page.locator('.task-inline-fields .user-options .choice:not(.hidden)').count()==1
     page.locator('.task-inline-fields button').last.press('Escape')
-    button('Изменить соисполнители').click()
+    button('Изменить участников').click()
     expect(page.locator('.task-inline-fields .pinned-user .user-name')).to_have_text('Иван Петров')
     expect(page.get_by_role('checkbox',name='Уволенный сотрудник',exact=True)).to_have_count(0)
     button('Мой отдел').click()
@@ -98,7 +98,7 @@ with sync_playwright() as pw:
     page.locator('.task-inline-fields button').last.press('Escape')
     # Preset membership is checked against the fresh account directory, not the saved ids alone.
     page.evaluate("window.__taskyFixture.upsertUser({id:22,role:'dismissed'})")
-    button('Изменить соисполнители').click()
+    button('Изменить участников').click()
     button('Команда выпуска').click()
     expect(page.get_by_role('checkbox',name='Максим Орлов',exact=True)).to_have_count(0)
     assert checked()==['Анна Смирнова'],checked()

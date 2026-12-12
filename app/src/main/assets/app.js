@@ -2759,7 +2759,7 @@ function control(f) {
         read = () => {
             const values = checks.filter(item => item.check.checked).map(item => item.value);
             if(memberLimit&&values.length>memberLimit)throw Error('Можно выбрать до '+memberLimit+' сотрудников');
-            if(f.originalMembers){const old=f.originalMembers.map(String);if(values.filter(v=>!old.includes(v)).length>50||old.filter(v=>!values.includes(v)).length>50)throw Error('За один запрос можно добавить или убрать до 50 соисполнителей');}
+            if(f.originalMembers){const old=f.originalMembers.map(String);if(values.filter(v=>!old.includes(v)).length>50||old.filter(v=>!values.includes(v)).length>50)throw Error('За один запрос можно добавить или убрать до 50 участников');}
             return [...new Set(values)].map(value => f.number ? intVal(value, f.label) : value);
         };
     } else if (f.type === 'textarea' || f.type === 'json') {
@@ -3040,7 +3040,7 @@ function filterUserChoices(list,choices,query){for(const item of choices)item.it
 function activeIdsForDepartment(dept){return dept&&directorySnapshot?[...directorySnapshot.values()].filter(u=>activeEmployee(u)&&userDepartment(u)===String(dept)).map(u=>Number(u.id)):[];}
 function employeePresetPanel(checks,limit,originalMembers){
     const panel=div('coworker-presets stack');
-    function apply(ids){if(!directorySnapshot){toast('Обновите справочник сотрудников');return;}const wanted=new Set(ids.map(String)),eligible=checks.filter(x=>wanted.has(x.value)&&activeEmployee(directorySnapshot.get(x.value)));const count=checks.filter(x=>x.check.checked||eligible.includes(x)).length;if(limit&&count>limit){toast('Лимит Tasky: '+limit+' сотрудников. Уменьшите выбор.');return;}if(originalMembers){const previous=new Set(originalMembers.map(String));const additions=checks.filter(x=>(x.check.checked||eligible.includes(x))&&!previous.has(x.value));if(additions.length>50){toast('За один запрос можно добавить до 50 соисполнителей. Уменьшите выбор.');return;}}for(const x of eligible)x.check.checked=true;toast(eligible.length?'Выбрано сотрудников: '+eligible.length:'Нет активных сотрудников в этом наборе');}
+    function apply(ids){if(!directorySnapshot){toast('Обновите справочник сотрудников');return;}const wanted=new Set(ids.map(String)),eligible=checks.filter(x=>wanted.has(x.value)&&activeEmployee(directorySnapshot.get(x.value)));const count=checks.filter(x=>x.check.checked||eligible.includes(x)).length;if(limit&&count>limit){toast('Лимит Tasky: '+limit+' сотрудников. Уменьшите выбор.');return;}if(originalMembers){const previous=new Set(originalMembers.map(String));const additions=checks.filter(x=>(x.check.checked||eligible.includes(x))&&!previous.has(x.value));if(additions.length>50){toast('За один запрос можно добавить до 50 участников. Уменьшите выбор.');return;}}for(const x of eligible)x.check.checked=true;toast(eligible.length?'Выбрано сотрудников: '+eligible.length:'Нет активных сотрудников в этом наборе');}
     function redraw(){const presets=preferences.userPresets||[];replace(panel,H('Быстрые наборы',3),div('preset-buttons',b('Мой отдел',()=>apply(activeIdsForDepartment(currentDepartment())),'secondary'),...presets.map(x=>b(x.name,()=>apply(x.userIds),'secondary'))),p('Наборы добавляют активных сотрудников к текущему выбору.','muted'),...(!currentDepartment()?[p('У текущего пользователя нет отдела.','muted')]:[]));}
     redraw();return {panel,apply};
 }
@@ -4306,7 +4306,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
             textField('title', 'Название', source.title, {required:true, maxLength:300}),
             textField('body', 'Описание', source.body_markdown ?? source.body_text ?? '', {type:'textarea', markdown:true, contextTask:source, rows:5, maxLength:100000, keepEmpty:edit}),
             selectField('resp_id', 'Ответственный', people, edit ? source.resp_id ?? 0 : copy ? source.resp_id : me.user.id, {number:true,pin:me.user.id}),
-            idsField('coworkers', 'Соисполнители', existingCoworkers, userOpts(pinned),{pin:pinned,maxMembers:edit?null:50,originalMembers:edit?existingCoworkers:null}),
+            idsField('coworkers', 'Участники', existingCoworkers, userOpts(pinned),{pin:pinned,maxMembers:edit?null:50,originalMembers:edit?existingCoworkers:null}),
             ...(!edit ? [
                 idsField('projects', 'Проекты', presetProject ? [presetProject] : existingProjects, projectOpts()),
                 ...(!parent && can('tasks:read') ? [{key:'parent_id',label:'Родительская задача',type:'task-picker'}] : [])
@@ -4447,7 +4447,7 @@ const fieldEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 class TaskEditConflict extends Error{
     constructor(conflicts){super('Другой пользователь изменил сохраняемые поля. Изменения не отправлены.');this.conflicts=conflicts;}
 }
-function taskConflictLabel(key){return ({title:'Название',body:'Описание',resp_id:'Ответственный',coworkers:'Соисполнители',state:'Статус',complete_from:'Начало срока',complete_at:'Срок выполнения',delay_at:'Отложена до',verifiable:'Контроль завершения',projects:'Проекты и этапы'})[key]||(key.startsWith('cf:')?customFields.find(f=>String(f.id)===key.slice(3))?.name||'Дополнительное поле':'Поле задачи');}
+function taskConflictLabel(key){return ({title:'Название',body:'Описание',resp_id:'Ответственный',coworkers:'Участники',state:'Статус',complete_from:'Начало срока',complete_at:'Срок выполнения',delay_at:'Отложена до',verifiable:'Контроль завершения',projects:'Проекты и этапы'})[key]||(key.startsWith('cf:')?customFields.find(f=>String(f.id)===key.slice(3))?.name||'Дополнительное поле':'Поле задачи');}
 function taskConflictValue(key,value,task){
     if(value===undefined)return p('Прежняя версия недоступна','muted');
     if(key==='body')return value?div('conflict-description',markdown(String(value),false,task)):p('Пусто','muted');
@@ -4549,7 +4549,7 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(openEditor?.anchor===anchor){void openEditor.finish();return;}
         if(field==='resp_id')return withDirectory(()=>inlineFields(anchor,'Ответственный',[selectField('resp_id','Ответственный',[['0','Не назначен'],...userOpts()],get(field),{number:true,required:true,pin:me.user.id})]));
         if(field==='dates')return inlineFields(anchor,'Срок выполнения',[dateTimeField('complete_from','Начало срока',get('complete_from'),{keepEmpty:true}),dateTimeField('complete_at','Срок выполнения',get('complete_at'),{keepEmpty:true,taskState:get('state')})],v=>{validateTaskDates(v);return v;});
-        if(field==='coworkers')return withDirectory(()=>inlineFields(anchor,'Соисполнители',[idsField('coworkers','Соисполнители',get(field),userOpts(get('resp_id')||me.user.id),{pin:get('resp_id')||me.user.id,originalMembers:taskFieldValue(task,'coworkers')})],v=>({coworkers:v.coworkers||[]})),{freshPeople:true});
+        if(field==='coworkers')return withDirectory(()=>inlineFields(anchor,'Участники',[idsField('coworkers','Участники',get(field),userOpts(get('resp_id')||me.user.id),{pin:get('resp_id')||me.user.id,originalMembers:taskFieldValue(task,'coworkers')})],v=>({coworkers:v.coworkers||[]})),{freshPeople:true});
         if(field==='verifiable')return inlineFields(anchor,'Контроль завершения',[{key:field,label:'Контроль завершения',type:'bool',value:get(field),required:true}]);
         if(field==='state')return inlineFields(anchor,'Статус задачи',[selectField('state','Статус',states,get('state'),{required:true}),dateTimeField('delay_at','Отложить до',get('delay_at'),{keepEmpty:true})]);
         if(field==='delay_at')return inlineFields(anchor,'Отложена до',[dateTimeField(field,'Отложить до',get(field),{keepEmpty:true})]);
@@ -4567,8 +4567,8 @@ function taskFieldDraft(task,host,linkedStages={}){
     function property(label,fields,render,editField,kind='task-property-button'){
         if(editField==='coworkers'){
             const group=div('coworker-avatars'),change=e=>edit(editField,e.currentTarget);
-            const plus=b('+',change,'quiet',{'aria-label':'Добавить соисполнителя'});
-            const node=div('detail-row coworker-row',b(label,change,'quiet',{'aria-label':'Изменить соисполнители'}),group);
+            const plus=b('+',change,'quiet',{'aria-label':'Добавить участника'});
+            const node=div('detail-row coworker-row',b(label,change,'quiet',{'aria-label':'Изменить участников'}),group);
             const paint=()=>replace(group,render(),plus);
             listeners.push(field=>{if(fields.includes(field)||field==='resp_id')paint();});paint();return node;
         }
@@ -4638,7 +4638,7 @@ function taskFieldDraft(task,host,linkedStages={}){
     }
     function payload(){
         const body={};for(const [field,value] of record.changes){if(field==='projects')continue;if(field==='title'){const text=String(value).trim();if(!text||text.length>300)throw Error('Название должно содержать от 1 до 300 символов');body.title=text;}
-            else if(field==='coworkers'){const old=record.base.get(field)||[],add=value.filter(id=>!old.includes(id)),remove=old.filter(id=>!value.includes(id));if(add.length>50||remove.length>50)throw Error('За одно сохранение можно добавить или убрать до 50 соисполнителей');if(add.length)body.coworkers_add=add;if(remove.length)body.coworkers_remove=remove;}
+            else if(field==='coworkers'){const old=record.base.get(field)||[],add=value.filter(id=>!old.includes(id)),remove=old.filter(id=>!value.includes(id));if(add.length>50||remove.length>50)throw Error('За одно сохранение можно добавить или убрать до 50 участников');if(add.length)body.coworkers_add=add;if(remove.length)body.coworkers_remove=remove;}
             else if(field.startsWith('cf:'))(body.cfields??={})[field.slice(3)]=value;
             else body[field]=value;}
         if('complete_from' in body||'complete_at' in body)validateTaskDates({complete_from:get('complete_from'),complete_at:get('complete_at')});
@@ -4865,7 +4865,7 @@ async function taskScreen(host, alive, currentRoute) {
         draft?draft.property('Отложена до',['delay_at'],()=>dateText(draft.get('delay_at')),'delay_at'):task.delay_at?infoRow('Отложена до',dateText(task.delay_at)):null,
         draft&&canReviewTask(task)?draft.property('Контроль завершения',['verifiable'],()=>draft.get('verifiable')?'Включён':'Выключен','verifiable'):infoRow('Контроль завершения',task.verifiable?'Включён':'Выключен'),
         task.rotate?infoRow('Повторение',task.rotate):null,
-        draft?draft.property('Соисполнители',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Соисполнители',userGroup(task.coworkers,task.resp_id||me.user.id)),custom);
+        draft?draft.property('Участники',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Участники',userGroup(task.coworkers,task.resp_id||me.user.id)),custom);
     detailCard.classList.add('task-facts');grid.insertBefore(detailCard,main);
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
     // Show the complete server registry, including images already present in text.
@@ -5258,7 +5258,7 @@ const eventNames=Object.freeze({
     text_changed:'Описание изменено',body_changed:'Описание изменено',resp_changed:'Ответственный изменён',title_changed:'Название изменено',
     deadline_changed:'Срок изменён',complete_changed:'Срок изменён',complete_at_changed:'Срок изменён',delay_changed:'Отсрочка изменена',
     stage_changed:'Этап изменён',projects_changed:'Проекты изменены',project_added:'Проект добавлен',project_deleted:'Проект удалён',
-    coworkers_changed:'Соисполнители изменены',coworkers_added:'Соисполнители добавлены',coworkers_deleted:'Соисполнители удалены',
+    coworkers_changed:'Состав участников изменён',coworkers_added:'Участники добавлены',coworkers_deleted:'Участники удалены',
     file_added:'Файл добавлен',file_deleted:'Файл удалён',files_added:'Файлы добавлены',files_deleted:'Файлы удалены',
     timer_start:'Таймер запущен',timer_started:'Таймер запущен',timer_pause:'Таймер приостановлен',timer_paused:'Таймер приостановлен',timer_stop:'Таймер остановлен',timer_stopped:'Таймер остановлен',
     timer_edit:'Время изменено',timer_clear:'Время сброшено',work_time_changed:'Время изменено',
@@ -5938,7 +5938,7 @@ function moreScreen(host) {
         menu('ИИ и промпты','Провайдеры, модели и шаблоны для анализа',aiSettings,'ai'),
         can('tasks:read') ? menu('Трекер времени', 'Активный таймер и последняя задача устройства', () => go('timer'), 'clock') : null,
         can('tasks:read') ? menu('Недавно завершённые задачи','Период в списке «Мои активные»: '+recentDoneLabel(preferences.recentDoneHours),recentDoneSettings,'tasks') : null,
-        can('account:read') ? menu('Пресеты сотрудников','Наборы для быстрого выбора соисполнителей',userPresetSettings,'user') : null,
+        can('account:read') ? menu('Пресеты сотрудников','Наборы для быстрого выбора участников',userPresetSettings,'user') : null,
         can('reports:read') ? menu('Отчёты', 'Время по сотрудникам и проектам', () => go('reports'), 'tasks') : null,
         can('tasks:read') ? menu('Кастомные поля', 'Справочник полей аккаунта', () => go('custom'), 'tasks') : null,
         menu('Аккаунт', 'Данные, тариф и разрешения ключа', () => go('account'), 'user'),
