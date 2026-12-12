@@ -146,7 +146,7 @@
         if (notifications.readed === 0 || notifications.readed === 1) result.notifications.readed = notifications.readed;
         if (Array.isArray(notifications['owner_id[]'])) result.notifications['owner_id[]'] = ids(notifications['owner_id[]'], 100);
         if (Array.isArray(notifications['types[]'])) result.notifications['types[]'] = [...new Set(notifications['types[]'].map(value => text(value, 80)).filter(Boolean))].slice(0, 30);
-        for (const key of ['created_from', 'created_to']) if (notifications[key]) result.notifications[key] = text(notifications[key], 32);
+        for (const key of ['created_from', 'created_to', 'task_created_from', 'task_created_to']) if (notifications[key]) result.notifications[key] = text(notifications[key], 32);
         for (const [key, entry] of Object.entries(object(source.boards)).slice(-30)) {
             if (!id(key)) continue;
             const board = object(entry);

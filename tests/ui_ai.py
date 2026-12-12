@@ -171,6 +171,11 @@ with sync_playwright() as pw:
     expect(selection.get_by_text('Задачи в выборке · 1', exact=True)).to_be_visible()
     expect(selection.get_by_role('button', name=re.compile(r'^#\d+'))).to_be_enabled()
     expect(page.locator('.ai-status')).to_contain_text('Вход: ≈')
+    assert page.locator('.ai-scroll').evaluate("""node=>{
+        const chat=node.getBoundingClientRect();
+        return Math.abs(chat.top-document.querySelector('.topbar').getBoundingClientRect().bottom)<1 &&
+               Math.abs(chat.bottom-document.querySelector('.ai-composer').getBoundingClientRect().top)<1;
+    }""")
     stats = button('Состояние анализа')
     expect(stats.locator('.ai-compact-status')).to_be_visible()
     expect(stats.locator('.ai-model-name')).to_have_text('demo')

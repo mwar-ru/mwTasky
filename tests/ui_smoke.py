@@ -317,6 +317,8 @@ with sync_playwright() as pw:
     page.get_by_label('Вид задач', exact=True).select_option('all')
     button('Фильтры').click()
     heading('Фильтры задач').wait_for()
+    for group in ('Ответственные и отделы','Авторы и отделы'):
+        page.locator('.filter-group > summary').filter(has_text=group).click()
     def filter_field(name):
         return page.locator('.overlay .field').filter(has=page.get_by_text(name,exact=True))
     filter_field('Ответственные').get_by_role('checkbox',name='Иван Петров',exact=True).check()

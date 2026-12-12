@@ -1124,7 +1124,9 @@ function currentFilterSummary(){
     switch(route.name){
         case 'tasks':{const f=taskFilters.filters;return taskFilters.query?'Поиск: '+taskFilters.query:[taskPresets.find(x=>x[0]===taskFilters.preset)?.[1]||'Свой фильтр',taskFilters.mine&&taskFilters.preset!=='mine_active'?'Только мои':null,taskFilters.preset==='custom'&&f['state[]']?.length?f['state[]'].map(x=>stateNames[x]||x).join(', '):null,f['projects[]']?.length?f['projects[]'].map(projectName).join(', '):null,taskFilters.preset==='custom'&&f['resp_id[]']?.length?'Ответственные: '+f['resp_id[]'].length:null].filter(Boolean).join(' · ');}
         case 'projects':return projectFilters.query?'Поиск: '+projectFilters.query:[projectFilters.filters.favorite===1?'Избранные':projectFilters.filters.favorite===0?'Без избранных':'Все проекты',projectFilters.filters.id?projectName(projectFilters.filters.id):null,projectFilters.filters['users[]']?.length?'Участники: '+projectFilters.filters['users[]'].length:null,projectFilters.filters.sort?.created_at==='asc'?'Сначала старые':null].filter(Boolean).join(' · ');
-        case 'notifications':return [notificationFilters.category==='archive'?'Архив':'Активные',notificationFilters.readed===0?'Непрочитанные':notificationFilters.readed===1?'Прочитанные':'Все',Object.keys(notificationFilters).some(k=>!['limit','category','readed'].includes(k))?'Свой фильтр':null].filter(Boolean).join(' · ');
+        case 'notifications':return [notificationFilters.category==='archive'?'Архив':'Активные',notificationFilters.readed===0?'Непрочитанные':notificationFilters.readed===1?'Прочитанные':'Все',notificationFilters.created_from||notificationFilters.created_to?'Период событий':null,
+            notificationFilters.task_created_from||notificationFilters.task_created_to?'Создание задач':null,
+            notificationFilters['types[]']?.length||notificationFilters['owner_id[]']?.length?'Свой фильтр':null].filter(Boolean).join(' · ');
         case 'board':return [route.mode==='list'?'Список':'Доска',route.mode==='list'?null:Array.isArray(route.stageIds)?'Этапов: '+route.stageIds.length:'Все этапы',route.states?.length?route.states.map(x=>stateNames[x]||x).join(', '):'Все статусы'].filter(Boolean).join(' · ');
         case 'people':return 'Все сотрудники';
         case 'reports':return reportPresetLabels.find(x=>x[0]===preferences.reports?.preset)?.[1]||'Активные + закрытые за текущий месяц';
@@ -2807,12 +2809,72 @@ function control(f) {
         return value;
     }};
 }
+function filterGroups(controls){
+    const sections=new Map();
+    const names={
+        'state[]':'Статусы и проекты','projects[]':'Статусы и проекты',states:'Статусы',
+        'resp_id[]':'Ответственные и отделы',resp_group_ids:'Ответственные и отделы',
+        'created_by[]':'Авторы и отделы',author_group_ids:'Авторы и отделы',
+        'users[]':'Участники проекта','group_id[]':'Отделы',id:'Проект',favorite:'Проект',
+        order:'Сортировка',sortKey:'Сортировка',sortDir:'Сортировка',
+        category:'Уведомления',readed:'Уведомления','types[]':'Типы событий','owner_id[]':'Авторы событий'
+    };
+    const feed=controls.some(([f])=>f.key==='category');
+    const periods={created:feed?'Дата события':'Создание задачи',task_created:'Создание задачи',closed:'Закрытие задачи',complete:'Срок выполнения'};
+    for(const [f,c] of controls){
+        const range=periods[f.key.replace(/_(from|to)$/,'')];
+        const name=range||names[f.key]||'Дополнительные поля';
+        if(!sections.has(name))sections.set(name,[]);
+        sections.get(name).push([f,c]);
+        if(range)c.node.querySelector('.label').textContent=f.key.endsWith('_from')?'От':'До';
+        if(f.type==='multi'&&!c.node.querySelector('.user-options'))c.node.classList.add('filter-choices');
+    }
+    return [...sections].map(([name,items],index)=>{
+        const period=Object.values(periods).includes(name);
+        const hint=h('span',{class:'filter-value'});
+        const body=div('filter-body',items.map(([,c])=>c.node));
+        if(period){
+            body.classList.add('filter-period');
+            const fields=[...body.querySelectorAll('input')];
+            body.append(b('Очистить период',()=>{
+                for(const input of fields)input.value='';
+                update();
+            },'quiet clear-period'));
+            if(feed&&name==='Создание задачи')body.append(p('Только события связанных задач, созданных в этот период. Оба периода действуют вместе.','help'));
+        }
+        const group=h('details',{class:'filter-group',open:index===0||feed&&period},h('summary',{},h('strong',{text:name}),hint),body);
+        function update(){
+            const labels=[];
+            for(const input of body.querySelectorAll('input:not([type=search]),select')){
+                if(input.type==='checkbox'){if(input.checked)labels.push(input.getAttribute('aria-label'));continue;}
+                if(input.value)labels.push(period?(input.getAttribute('aria-label').endsWith('от')?'с ':'по ')+dateText(apiDateTime(input.value)):input.selectedOptions?.[0]?.textContent||input.value);
+            }
+            hint.textContent=labels.length?(period?labels.join(' '):labels[0]+(labels.length>1?' +'+(labels.length-1):'')):period?'Любое время':'Все';
+            if(period)body.querySelector('.clear-period').hidden=!labels.length;
+        }
+        body.addEventListener('change',update);
+        body.addEventListener('input',e=>{if(e.target.type!=='search')update();});
+        body.addEventListener('click',e=>{if(e.target.closest('button'))update();});
+        group.addEventListener('toggle',update);
+        update();return group;
+    });
+}
+function filterForm(title,fields,submit,options){
+    return form(title,fields,values=>{
+        for(const key of ['created','closed','complete','task_created']){
+            const from=values[key+'_from'],to=values[key+'_to'];
+            if(from&&to&&from>to)throw Error(fields.find(f=>f.key===key+'_from').label.split(' —')[0]+': начало периода позже окончания.');
+        }
+        return submit(values);
+    },{...options,groupFilters:true});
+}
 function form(title,fields,onSubmit,opts={}){
     const controls=fields.map(f=>[f,control(f)]);
     const resp=controls.find(([f])=>f.key==='resp_id')?.[1],coworker=controls.find(([f])=>f.key==='coworkers')?.[1];
     if(resp&&coworker?.reorder)resp.node.addEventListener('change',()=>coworker.reorder(resp.read()||me?.user?.id));
     const err=div('error hidden');
-    const content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,controls.map(x=>x[1].node),opts.extra||null,err);
+    const content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,opts.groupFilters?filterGroups(controls):controls.map(x=>x[1].node),opts.extra||null,err);
+    if(opts.groupFilters)content.classList.add('filter-form');
     const submit=b(opts.submit||'Сохранить',async()=>{
         if(busy)return;
         busy=true;
@@ -2834,6 +2896,7 @@ function form(title,fields,onSubmit,opts={}){
             failed=true;
             err.textContent=errText(e);
             err.classList.remove('hidden');
+            if(opts.groupFilters)err.scrollIntoView({block:'nearest'});
             err.scrollIntoView({block:'nearest'});
         }finally{
             for(const [el,previous] of locked)el.readOnly=previous;
@@ -3155,7 +3218,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                 if(!stream.query||only&&stream.config.name!==only){loaded.push(stream);continue;}
                 const query=stream.query;
                 let result;
-                try{result=await call(stream.config.id,{...args,query});}
+                try{result=await call(stream.config.id,{...args,query});if(opts.prepare)await opts.prepare(result);}
                 catch(error){
                     if(!opts.oldestFirst||streams.length===1)throw error;
                     loaded.push(stream);sourceError??=error;continue;
@@ -3179,6 +3242,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                 for(let i=0;i<Math.max(1,stream.depth)&&query;i++){
                     const marker=JSON.stringify(query);if(seen.has(marker)){query=null;break;}seen.add(marker);
                     const result=await call(stream.config.id,{...args,query},true);
+                    if(opts.prepare)await opts.prepare(result);
                     if(!alive()||currentView!==owner||dataRevision!==revision||!force&&!canRefresh())return;
                     if(i===0&&typeof result.total==='number')total=result.total;
                     const page=pageEntry(stream.config,result,query);pages.push(page);query=page.next;
@@ -4164,7 +4228,7 @@ async function taskFilterForm() {
             selectField('sortDir', 'Направление', [['asc','По возрастанию'],['desc','По убыванию']], Object.values(filters.sort || {})[0] || 'desc'),
             ...customControls(customFields, filters.cfields || {}, 'filter')
         ];
-        form('Фильтры задач', fields, async values => {
+        filterForm('Фильтры задач', fields, async values => {
             const {sortKey, sortDir, ...rest} = values;
             const cfields = collectCustom(rest);
             if(rest.resp_group_ids?.length||rest.author_group_ids?.length)await loadTaskFilterDirectory();
@@ -4178,7 +4242,7 @@ async function taskFilterForm() {
             taskFilters.preset = 'custom';
             // Preserve the explicit personal/all scope instead of silently switching it.
             draw();
-        }, {submit:'Применить', intro:'Снимите отметку с себя, чтобы выбрать других ответственных или весь отдел. Условия применяются вместе. Для фильтров по отделам нужен доступ к справочнику сотрудников. Сортировка по своему полю ограничена первыми 1000 задачами.'});
+        }, {submit:'Применить', intro:h('details',{},h('summary',{text:'Как сочетаются условия'}),p('Условия действуют вместе. Снимите отметку с себя для выбора других ответственных. Для отделов нужен справочник сотрудников. Сортировка по своему полю ограничена первыми 1000 задачами.','help'))});
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }
 function dateFields(prefixes, values) {
@@ -5354,7 +5418,7 @@ function projectsScreen(host, alive) {
         {query:filters.query ? {query:filters.query, limit:20} : filters.filters}, 'projects', projectCard,
         {empty:'Проектов пока нет',listClass:'projects-list'});
 }
-async function projectFilterForm(){await directory({project:true,freshPeople:true});const f=projectFilters.filters;form('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить'});}
+async function projectFilterForm(){await directory({project:true,freshPeople:true});const f=projectFilters.filters;filterForm('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить'});}
 function createProject(){form('Новый проект',[textField('name','Название',undefined,{required:true,maxLength:200}),{key:'color',label:'Цвет проекта',type:'color',value:'#4c85f5'},{key:'favorite',label:'Добавить в избранное',type:'bool',value:false}],async body=>{const result=await call('createProject',{body});toast('Проект создан');if(can('projects:read')&&result.project?.id)go('board',{id:result.project.id});else draw();},{submit:'Создать'});}
 function saveBoardChoice(projectId, choice) {
     const key = String(projectId);
@@ -5502,7 +5566,7 @@ async function boardScreen(host, alive, currentRoute) {
     filterSummary(host,currentFilterSummary());
     if(!can('tasks:read')){add(host,info('Для просмотра задач проекта требуется tasks:read.'));return;}
     add(panel.querySelector('.filter-controls'), row(h('span',{class:'grow'}),
-        b('Статусы', () => form('Статусы проекта', [{key:'states', label:'Показывать', type:'multi', options:states, value:choice.states || []}],
+        b('Статусы', () => filterForm('Статусы проекта', [{key:'states', label:'Показывать', type:'multi', options:states, value:choice.states || []}],
             values => changeBoardChoice({states:values.states}), {submit:'Применить'}), 'quiet')));
     const query = {limit:mode === 'board' ? 50 : 30, ...(choice.states?.length ? {'state[]':choice.states} : {}),
         ...(mode === 'list' ? {'projects[]':[project.id]} : {})};
@@ -5603,13 +5667,56 @@ function resolveNotificationComment(event,preview){
         return null;
     }});runFullCommentQueue();});
 }
+// Task creation is not a /notifications query parameter. Keep its index local
+// to this view or analysis, and paginate using the original server response.
+function feedSelection(filter,live,analysis=false,backoff={until:0}){
+    const {task_created_from:from,task_created_to:to,...query}=filter;
+    const dates=new Map(),tasks=new Map(),unavailable=new Set();
+    if(!from&&!to)return {query,tasks};
+    const within=date=>date&&(!from||date>=from)&&(!to||date<=to);
+    const accept=e=>!!within(dates.get(Number(e.task_id)));
+    function rememberDate(task){
+        const value=activityDate(task);
+        if(task?.id&&task.created_at&&value){dates.set(Number(task.id),value.slice(0,16));unavailable.delete(Number(task.id));}
+    }
+    async function prepare(result){
+        if(!live())return;
+        if(!can('tasks:read'))throw Error('Для отбора по дате создания задачи нужен доступ tasks:read.');
+        for(const t of Object.values(result.linked?.tasks||{}))rememberDate(t);
+        const ids=[...new Set(result.events.map(e=>Number(e.task_id)))].filter(id=>Number.isSafeInteger(id)&&id>0);
+        const pending=ids.filter(id=>!dates.has(id)&&(!analysis||!unavailable.has(id)));
+        let next=0,failed;
+        const running=()=>!failed&&live();
+        async function worker(){
+            while(running()&&next<pending.length){
+                const id=pending[next++];
+                try{
+                    const path={task_id:id};
+                    const {task}=analysis?await readSelection('getTask',path,{},running,backoff):await call('getTask',{path});
+                    if(!running())return;
+                    rememberDate(task);
+                    if(!dates.has(id)){unavailable.add(id);continue;}
+                    if(analysis&&within(dates.get(id)))tasks.set(id,task);
+                }catch(error){
+                    if([403,404].includes(error.status)){unavailable.add(id);continue;}
+                    failed=error;throw error;
+                }
+            }
+        }
+        await Promise.all(Array.from({length:Math.min(4,pending.length)},worker));
+    }
+    return {query,prepare,accept,tasks,unavailable};
+}
 function notificationsScreen(host,alive){
     const f=notificationFilters;host.classList.toggle('feed-compact',preferences.feedDisplay!=='full');
     const mode=div('chips feed-display-switch');
     const setMode=value=>{preferences.feedDisplay=value;host.classList.toggle('feed-compact',value!=='full');for(const btn of mode.querySelectorAll('button')){const selected=btn.dataset.feedMode===value;btn.classList.toggle('selected',selected);btn.setAttribute('aria-pressed',String(selected));}if(currentView?.node===host)currentView.key=viewKey();persistPreferences(true);if(value==='full')for(const node of host.querySelectorAll('.notification-card'))node._loadFullComment?.();schedulePageLoad();};
     for(const [value,title] of [['compact','Компактно'],['full','Полный текст']])mode.append(b(title,()=>setMode(value),'filter-chip '+(preferences.feedDisplay===value?'selected':''),{'aria-label':title,'data-feed-mode':value,'aria-pressed':String(preferences.feedDisplay===value)}));
     add(host,quickAccess(newTaskAction()),mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary'),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('API Tasky не отмечает события ленты прочитанными.'));
-    listPage(host,alive,'listNotifications',{query:f},'events',e=>{
+    const selection=feedSelection(f,alive);
+    const skipped=p('','muted');
+    if(selection.prepare){skipped.hidden=true;host.append(skipped);}
+    listPage(host,alive,'listNotifications',{query:selection.query},'events',e=>{
         let text=notificationEventBody(e);const comment=isCommentEvent(e)&&!!e.task_id,context=()=>timerTasks.get(String(e.task_id))||null;
         const detail=text||comment?div('feed-event-body',eventBodyView(e,text,context())):null;
         const fullState=comment?div('feed-full-status muted'):null;let resolved=false,loading=false;
@@ -5630,7 +5737,11 @@ function notificationsScreen(host,alive){
             summary:[e.task_id?notificationTaskText(e.task_id):'',comment?text:detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
-    },{empty:'Уведомлений нет'});
+    },{empty:'Уведомлений нет',prepare:selection.prepare,accept:selection.accept,afterRender(){
+        const count=selection.unavailable?.size||0;
+        skipped.hidden=!count;
+        if(count)skipped.textContent='Не удалось проверить дату создания задач: '+count+'. Их события пропущены.';
+    }});
 }
 const noticeTypeNames={comments:'Комментарии',mentions:'Упоминания',tasks:'Действия с задачами',other:'Другие события'};
 function notificationScheduleEditor(raw={}){
@@ -5681,7 +5792,31 @@ async function receiveNotificationInbox(){
     if(!me||profileBusy||activeModal)return;const epoch=session;try{const result=await native('takeNotificationInbox');if(result?.show&&epoch===session&&me&&can('notifications:read')&&route.name!=='notifications')go('notifications');}catch{}
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
-async function notificationFilterForm(){await directory({freshPeople:true});const f=notificationFilters;form('Фильтры ленты',[selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),idsField('types[]','Типы событий',f['types[]'],[['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],['task_resp_changed','Назначение ответственного']],{number:false}),idsField('owner_id[]','Авторы',f['owner_id[]'],userOpts()),...dateFields(['created'],f)],v=>{for(const k of Object.keys(f))delete f[k];Object.assign(f,v,{limit:30});draw();},{submit:'Применить'});}
+async function notificationFilterForm(){
+    const epoch=session,view=screenEpoch;
+    await directory({freshPeople:true});
+    if(epoch!==session||view!==screenEpoch)return;
+    const f=notificationFilters;
+    filterForm('Фильтры ленты',[
+        selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),
+        selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),
+        ...['created','task_created'].flatMap(key=>['from','to'].map(bound=>{
+            const name=key+'_'+bound;
+            return dateTimeField(name,(key==='created'?'Дата события':'Создание задачи')+(bound==='from'?' — от':' — до'),f[name]);
+        })),
+        idsField('types[]','Типы событий',f['types[]'],[
+            ['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],
+            ['task_resp_changed','Назначение ответственного']
+        ],{number:false}),
+        idsField('owner_id[]','Авторы событий',f['owner_id[]'],userOpts())
+    ],v=>{
+        if((v.task_created_from||v.task_created_to)&&!can('tasks:read'))throw Error('Для отбора по задачам нужен доступ tasks:read.');
+        for(const key of ['types[]','owner_id[]'])if(!v[key]?.length)delete v[key];
+        for(const k of Object.keys(f))delete f[k];
+        Object.assign(f,v,{limit:30});
+        draw();
+    },{submit:'Применить'});
+}
 async function reloadSharedPreferences(){if(!sharedReload||!desktop||!me||profileBusy||activeModal||busy||timerBusy||route.name==='deviceFeed'||document.activeElement?.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')||currentView?.node.querySelector('[data-description-dirty=true]'))return;const epoch=session,id=activeProfileId;sharedReload=false;try{if(!await P.flush()){sharedReload=true;return;}if(epoch!==session)return;preferences=await P.activate(id);if(epoch===session){applyPreferences();history=[];for(const view of viewSnapshots.values())view.valid=false;viewSnapshots.clear();draw();}}catch(e){if(epoch===session){sharedReload=true;toast(errText(e));}}}
 async function profileConfigSettings(){try{const state=await native('profileConfig',{action:'read'});const content=div('stack');const paint=s=>replace(content,H('Внешний конфиг',3),p('Общие настройки текущего подключения: оформление, фильтры, отчёты, изображения, пресеты сотрудников и расписание уведомлений. При первом запуске после обновления уже сохранённое оформление дополняет старый конфиг, если его там ещё нет. Существующие настройки файла имеют приоритет. Для синхронизации обновите все ПК до новой версии. Токен, черновики, история таймера и полученные события остаются на устройстве.','muted'),s.enabled?info(s.folder+' · '+s.file):info('Внешняя папка не выбрана'),s.error?div('error',s.error):null,b(s.enabled?'Изменить папку':'Выбрать папку',async()=>{try{if(!await P.flush())throw Error('Сначала сохраните локальные настройки');const next=await native('profileConfig',{action:'choose'});paint(next);sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'),s.enabled?b('Синхронизировать сейчас',async()=>{try{paint(await native('profileConfig',{action:'sync'}));sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'):null,s.enabled?b('Отключить внешний конфиг',async()=>{try{paint(await native('profileConfig',{action:'disconnect'}));toast('Локальные настройки сохранены');}catch(e){toast(errText(e));}},'danger-outline full'):null,p('Если в папке уже есть конфиг этого профиля, его настройки будут загружены. При одновременных изменениях одной группы настроек действует последнее сохранение.','muted'));paint(state);modal('Настройки профиля',content);}catch(e){toast(errText(e));}}
 function updateSettingsFields(state){
@@ -5876,7 +6011,7 @@ async function reportFilter(r){
     const project=r.name==='reportProject', current=R.normalize(preferences.reports), planned=R.plan(current,me.user.group_id);
     const q=project?r.query||{}:current.preset==='custom'?current.query:planned[planned.length-1]||{};
     const fields=[...(!project?[{key:'state[]',label:'Статусы',type:'multi',options:states,value:current.preset==='current'?['open','done']:q['state[]']||[]},idsField('group_id[]','Отделы',q['group_id[]']||[],groupOpts())]:[]),...dateFields(project?['closed']:['created','closed'],q).map(field=>({...field,type:field.value&&String(field.value).includes(' ')?'datetime-local':'date'}))];
-    form('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
+    filterForm('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
 if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
@@ -6105,7 +6240,7 @@ async function readSelection(op,path,query,live,backoff={until:0}){
     }
     throw Error('Запрос отменён');
 }
-async function* aiRows(op,path,query,field,live,backoff){
+async function* aiRows(op,path,query,field,live,backoff,prepare){
     const seen=new Set();
     while(query){
         if(!live())throw Error('Запрос отменён');
@@ -6114,6 +6249,7 @@ async function* aiRows(op,path,query,field,live,backoff){
         seen.add(cursor);
         const result=await readSelection(op,path,query,live,backoff),rows=result[field];
         if(!Array.isArray(rows))throw Error('Не удалось прочитать '+field);
+        if(prepare)await prepare(result);
         for(const row of rows){if(!live())throw Error('Запрос отменён');yield row;}
         const next=A.nextPage(op,result,query,rows.length);
         if(!next&&query.offset!=null&&query.offset+rows.length<result.total)throw Error('API ограничил выдачу. Уточните фильтр.');
@@ -6122,11 +6258,15 @@ async function* aiRows(op,path,query,field,live,backoff){
 }
 async function aiCollect(scope,limit,live,status,related){
     const ids=new Set(related?.ids),alerts=[],created=new Map(),backoff={until:0};
+    let feed;
     const full=()=>limit>0&&(scope.page==='notifications'?alerts.length:ids.size)>=limit;
     if(!related&&scope.page==='task')ids.add(scope.id);
     else if(!related&&scope.page==='notifications'){
         const seen=new Set();
-        for await(const e of aiRows('listNotifications',{},scope.filter,'events',live)){
+        feed=feedSelection(scope.filter,live,true,backoff);
+        if(feed.prepare)status('Проверяю даты создания задач…');
+        for await(const e of aiRows('listNotifications',{},feed.query,'events',live,backoff,feed.prepare)){
+            if(feed.accept&&!feed.accept(e))continue;
             if(e.id!=null){
                 const key=String(e.id);
                 if(seen.has(key))continue;
@@ -6166,7 +6306,7 @@ async function aiCollect(scope,limit,live,status,related){
 
     async function readTask(id){
         const path={task_id:Number(id)};
-        const task=(await readSelection('getTask',path,{},collecting,backoff)).task;
+        const task=feed?.tasks.get(Number(id))??(await readSelection('getTask',path,{},collecting,backoff)).task;
         const people=[task?.resp_id,task?.created_by,...(task?.coworkers||[])].filter(x=>Number(x)>0);
         const members=Object.fromEntries([...new Set(people)].map(key=>[key,userName(key)]));
         const projectInfo=(task.projects||[]).map(link=>({
@@ -6307,7 +6447,7 @@ function aiScopeDescription(record){
     const query=scope.page==='tasks'?f.filters||{}:f;
     return [base,query['types[]']?.map(eventLabel).join(', '),
         query['owner_id[]']?.length?'Авторы: '+query['owner_id[]'].map(id=>userName(id)).join(', '):null,
-        ...[['created','Создание'],['closed','Закрытие'],['complete','Срок']].map(([key,title])=>{
+        ...[['created',scope.page==='notifications'?'Дата события':'Создание'],['task_created','Создание задачи'],['closed','Закрытие'],['complete','Срок']].map(([key,title])=>{
             const from=query[key+'_from'],to=query[key+'_to'];
             return from||to?[title,from?'с '+from:null,to?'по '+to:null].filter(Boolean).join(' '):null;
         }),

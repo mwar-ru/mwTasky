@@ -1907,3 +1907,40 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   .ai-chat-header[aria-expanded=false] .ai-compact-meter {font-size:10px}
   .ai-chat-header[aria-expanded=false] .ai-current-speed {font-size:11px}
 }
+
+/* Compact filter sheets share the same fixed actions and scrollable body. */
+.sheet.action-sheet:has(.filter-form) {padding-inline:10px;gap:4px}
+.sheet-scroll > .filter-form {gap:5px}
+.filter-form > details > summary {min-height:34px;padding:7px 8px}
+.filter-group {min-width:0;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--surface2) 45%,transparent)}
+.filter-group > summary {display:flex;align-items:center;gap:6px;list-style:none;color:var(--text)}
+.filter-group > summary::-webkit-details-marker {display:none}
+.filter-group > summary strong {flex:none;font-weight:600}
+.filter-value {margin-inline-start:auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
+.filter-group > summary::after {content:"";flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:0 4px 3px;color:var(--accent-ink)}
+.filter-group[open] > summary::after {transform:rotate(225deg);margin-block:3px 0}
+.filter-group[open] > summary {color:var(--accent-ink)}
+.filter-body {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:7px;padding:0 8px 8px}
+.filter-body > .field,.filter-body .multi {gap:4px}
+.filter-body .label,.filter-body .help {font-size:12px;line-height:1.3;margin:0}
+.filter-body :is(select,input:not([type=checkbox])) {max-width:100%;min-height:34px;padding:5px 6px;font-size:13px}
+.filter-body .choice-list {max-height:clamp(138px,26dvh,230px);padding:3px 6px;overscroll-behavior:contain}
+.filter-body .choice {min-height:34px;gap:6px;padding:4px 2px}
+.filter-choices .choice-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:0 6px}
+.filter-period {grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:4px 8px}
+.filter-period .field {flex-direction:row;align-items:center}
+.filter-period .label {flex:0 0 20px}
+.filter-period .help,.filter-period .clear-period {grid-column:1/-1}
+.filter-period .clear-period {justify-self:end;min-height:28px;padding:2px 6px;font-size:12px}
+.filter-form .error {font-size:13px}
+.filter-controls .notice {padding:5px 8px;font-size:12px}
+.filter-controls .card {gap:4px;padding:6px}
+.filter-controls > .chips {row-gap:3px}
+.ai-panel.stack {padding-block:0;row-gap:0}
+.ai-panel > .ai-scroll {margin-block:0;padding-block:0}
+.ai-scroll > .ai-stream:empty {display:none}
+#employee-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:5px;align-items:center}
+#employee-filters :is(input,select,button) {min-height:36px;font-size:13px;padding:5px 8px}
+.filter-body .coworker-presets {gap:4px;padding-block:4px}
+.filter-body .coworker-presets :is(p,h3) {font-size:12px;margin:0}
+.filter-body .preset-buttons button {font-size:12px;min-height:32px;padding:4px 7px}

@@ -241,7 +241,31 @@ with sync_playwright() as pw:
     feed_actions.get_by_role('button',name='Новая задача',exact=True).click()
     expect(page.locator('.overlay').get_by_role('heading',name='Новая задача',exact=True)).to_be_visible()
     button('Отмена').click()
-    check_header();open_filters();panel.get_by_role('button',name='Архив',exact=True).click()
+    check_header();open_filters()
+    page.evaluate("""window.__fixtureExtraNotifications=[
+        {id:'other',type:'resp_changed',task_id:5514,owner_id:17,date:'2026-12-04 10:00:00'},
+        {id:'no-task',type:'resp_changed',owner_id:17,date:'2026-12-04 10:01:00'}]""")
+    panel.get_by_role('button',name='Фильтры',exact=True).click()
+    def period(name):
+        return page.locator('.filter-form').get_by_label(name,exact=True)
+    period('Дата события — от').fill('2026-12-04T08:00')
+    period('Дата события — до').fill('2026-12-04T11:00')
+    period('Создание задачи — от').fill('2026-12-02T10:00')
+    period('Создание задачи — до').fill('2026-12-01T10:00')
+    button('Применить').click()
+    expect(page.locator('.filter-form .error')).to_contain_text('начало периода позже окончания')
+    period('Создание задачи — от').fill('2026-12-01T10:00')
+    button('Применить').click()
+    expect(page.locator('.overlay')).to_have_count(0)
+    expect(page.locator('.current-filter')).to_contain_text('Создание задач')
+    expect(page.locator('.content .notification-card')).to_have_count(1)
+    expect(page.locator('.content .notification-card')).to_contain_text('Вас упомянули')
+    query=requests('listNotifications')[-1]
+    assert query['created_from']==['2026-12-04 08:00'] and query['created_to']==['2026-12-04 11:00'],query
+    assert not any(key.startswith('task_created') for key in query)
+    page.wait_for_function("()=>window.__taskyFixture.preferences().notifications?.task_created_from==='2026-12-01 10:00'")
+    page.evaluate('window.__fixtureExtraNotifications=[]')
+    reset_panel();open_filters();panel.get_by_role('button',name='Архив',exact=True).click()
     expect(page.locator('.current-filter')).to_contain_text('Архив')
     panel.get_by_role('button',name='Непрочитанные',exact=True).click()
     reset_panel();expect(page.locator('.current-filter')).to_have_text('Активные · Все')

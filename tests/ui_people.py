@@ -62,6 +62,7 @@ with sync_playwright() as pw:
     if page.locator('.filter-toggle').get_attribute('aria-expanded')=='false':
         page.locator('.filter-toggle').click()
     button('Фильтры').click()
+    page.locator('.filter-group > summary').filter(has_text='Авторы и отделы').click()
     authors=page.locator('.overlay .field').filter(has=page.get_by_text('Авторы',exact=True))
     authors.get_by_role('checkbox',name='Елена Соколова').check()
     for name in ['Мой отдел','Команда выпуска','Добавить отдел Разработка','Мой отдел']:

@@ -183,7 +183,7 @@ final class UiStatePolicy {
         Map<String, Object> out = new LinkedHashMap<>();
         if (input.containsKey("category")) out.put("category", choice(input.get("category"), "active", "archive"));
         zeroOne(input, out, "readed"); idList(input, out, "owner_id[]");
-        for (String key : new String[]{"created_from", "created_to"}) string(input, out, key, 32);
+        for (String key : new String[]{"created_from", "created_to", "task_created_from", "task_created_to"}) string(input, out, key, 32);
         if (input.containsKey("types[]")) {
             List<Object> types = new ArrayList<>();
             for (Object item : list(input.get("types[]"), 30)) types.add(text(item, 80));
