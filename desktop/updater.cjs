@@ -3,8 +3,7 @@ const fs=require('node:fs');
 const fsp=require('node:fs/promises');
 const path=require('node:path');
 const crypto=require('node:crypto');
-const {Transform}=require('node:stream');
-const {pipeline}=require('node:stream/promises');
+const {setTimeout:delay}=require('node:timers/promises');
 const P=require('./policy.cjs');
 const N=require('./network.cjs');
 // Only the canonical public repository and current package names.
@@ -60,7 +59,7 @@ function cacheFile(asset,cache){
 }
 async function cachedFile(asset,cache){const file=cacheFile(asset,cache);try{await verify(file,asset);return file;}catch{return null;}}
 class TransferMeter {
-    constructor(total,now=performance.now()){this.total=total;this.samples=[[now,0]];this.last=now;}
+    constructor(total,now=performance.now(),offset=0){this.total=total;this.samples=[[now,offset]];this.last=now;}
     sample(bytes,now=performance.now(),wall=Date.now()){
         if(bytes<this.total&&now-this.last<500)return null;
         this.last=now;
@@ -71,25 +70,98 @@ class TransferMeter {
         return {receivedBytes:bytes,totalBytes:this.total,bytesPerSecond,lastDataAt:wall};
     }
 }
-async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress=()=>{},onVerify=()=>{}}={}){
-    const final=cacheFile(asset,cache);
+function partialFile(asset,cache){
+    cacheFile(asset,cache);
+    return path.join(cache,'download-'+asset.digest+'.part');
+}
+async function partialSize(asset,cache){
+    const tmp=partialFile(asset,cache);
+    try{
+        const st=await fsp.lstat(tmp);
+        if(st.isFile()&&st.nlink===1&&st.size<=asset.size)return st.size;
+        await fsp.unlink(tmp);
+    }catch(error){if(error.code!=='ENOENT')throw error;}
+    return 0;
+}
+async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress=()=>{},onVerify=()=>{},retries=2}={}){
+    const final=cacheFile(asset,cache),tmp=partialFile(asset,cache);
     await fsp.mkdir(cache,{recursive:true,mode:0o700});
     if(await cachedFile(asset,cache)){onProgress(100,{receivedBytes:asset.size,totalBytes:asset.size,bytesPerSecond:0,lastDataAt:Date.now()});onVerify();return final;}
-    const tmp=final+'.'+crypto.randomUUID()+'.part';let response=null;
-    try{
-        let u=releaseUrl(asset.url);for(let i=0;i<8;i++){
-            response=await request(u,{Accept:'application/octet-stream'},signal,{timeout:15*60*1000});
-            if(![301,302,303,307,308].includes(response.status))break;
-            const next=response.headers.get('location');await N.discard(response.body);response=null;if(!next)throw Error('Invalid release redirect');u=releaseUrl(new URL(next,u).href);
+    for(const entry of await fsp.readdir(cache)){
+        if(/^download-[a-f0-9]{64}\.part$/.test(entry)&&entry!==path.basename(tmp))
+            await fsp.unlink(path.join(cache,entry)).catch(()=>{});
+    }
+    let failures=0;
+    for(;;){
+        signal?.throwIfAborted();
+        let count=await partialSize(asset,cache);
+        if(count&&count<asset.size)onProgress(Math.floor(count*100/asset.size),{receivedBytes:count,totalBytes:asset.size,bytesPerSecond:0,lastDataAt:Date.now()});
+        if(count===asset.size){
+            onVerify();
+            try{await verify(tmp,asset);}catch(err){await fsp.unlink(tmp).catch(()=>{});throw err;}
+            await fsp.rename(tmp,final);
+            return final;
         }
-        if(response?.status!==200)throw Error('Update download HTTP '+(response?.status||0));
-        const length=Number(response.headers.get('content-length'));if(length&&length!==asset.size)throw Error('Invalid update size');
-        let count=0;const hash=crypto.createHash('sha256'),meter=new TransferMeter(asset.size);
-        const check=new Transform({transform(chunk,_,cb){count+=chunk.length;if(count>asset.size){cb(Error('Update exceeds declared size'));return;}hash.update(chunk);const detail=meter.sample(count);if(detail)onProgress(Math.floor(count*100/asset.size),detail);cb(null,chunk);}});
-        await pipeline(response.body,check,fs.createWriteStream(tmp,{flags:'wx',mode:0o600}),{signal});
-        onVerify();if(count!==asset.size||hash.digest('hex')!==asset.digest)throw Error('Invalid update SHA-256 or size');
-        await verify(tmp,asset);await fsp.rename(tmp,final);return final;
-    }finally{await N.discard(response?.body);await fsp.unlink(tmp).catch(()=>{});}
+        let response=null,retryable=false;
+        try{
+            let u=releaseUrl(asset.url);
+            const headers={Accept:'application/octet-stream'};
+            if(count)headers.Range='bytes='+count+'-';
+            for(let i=0;i<8;i++){
+                retryable=true;
+                response=await request(u,headers,signal,{timeout:15*60*1000});
+                retryable=false;
+                if(![301,302,303,307,308].includes(response.status))break;
+                const next=response.headers.get('location');await N.discard(response.body);response=null;
+                if(!next)throw Error('Invalid release redirect');u=releaseUrl(new URL(next,u).href);
+            }
+            const status=response?.status;
+            if(count&&(status===416||status===206&&response.headers.get('content-range')!=='bytes '+count+'-'+(asset.size-1)+'/'+asset.size)){
+                await fsp.unlink(tmp);continue;
+            }
+            if(status!==200&&!(status===206&&count)){
+                retryable=status===408||status>=500;
+                throw Error('Update download HTTP '+(status||0));
+            }
+            const offset=status===206?count:0;
+            const length=response.headers.get('content-length'),coding=response.headers.get('content-encoding');
+            if((length!=null&&Number(length)!==asset.size-offset)||(coding&&coding!=='identity'))throw Error('Invalid update size or encoding');
+            // A 200 response to Range is a full file. Never append it to the prefix.
+            if(!offset){
+                await fsp.rm(tmp,{force:true});
+                if(count)onProgress(0,{receivedBytes:0,totalBytes:asset.size,bytesPerSecond:0,lastDataAt:Date.now()});
+            }
+            const handle=await fsp.open(tmp,offset?'r+':'wx',0o600);
+            try{
+                const st=await handle.stat();
+                if(!st.isFile()||st.nlink!==1||st.size!==offset)throw Error('Partial update changed');
+                count=offset;
+                const meter=new TransferMeter(asset.size,performance.now(),offset);
+                retryable=true;
+                for await(const chunk of response.body){
+                    retryable=false;
+                    signal?.throwIfAborted();
+                    if(count+chunk.length>asset.size)throw Error('Update exceeds declared size');
+                    let pos=0;
+                    while(pos<chunk.length){
+                        const {bytesWritten}=await handle.write(chunk,pos,chunk.length-pos,count);
+                        if(!bytesWritten)throw Error('Cannot write update');
+                        count+=bytesWritten;pos+=bytesWritten;
+                    }
+                    const detail=meter.sample(count);
+                    if(detail)onProgress(Math.floor(count*100/asset.size),detail);
+                    retryable=true;
+                }
+                if(count!==asset.size)throw Error('Update download interrupted');
+                retryable=false;
+                await handle.sync();
+            }finally{await handle.close();}
+        }catch(error){
+            if(!retryable||signal?.aborted||failures>=retries)throw error;
+            await N.discard(response?.body);response=null;
+            await delay(1500*2**failures++,undefined,{signal});
+        }finally{await N.discard(response?.body);}
+    }
 }
 async function replaceAppImage(current,file,asset){
     if(!path.isAbsolute(current)||!current.toLowerCase().endsWith('.appimage'))throw Error('Invalid AppImage location');
@@ -113,4 +185,4 @@ function installOnDownload(manual,autoInstall){return manual===true||autoInstall
 function installOnStartup(firstLaunch,installerStarted){return firstLaunch===true&&installerStarted!==true;}
 function windowsUpdateArgs(){return ['--updated','/S','--force-run'];}
 async function launchWindowsUpdate(file,asset,{spawn=require('node:child_process').spawn}={}){await verify(file,asset);if(!file.toLowerCase().endsWith('.exe'))throw Error('Invalid update installer');const child=spawn(file,windowsUpdateArgs(),{detached:true,stdio:'ignore',windowsHide:true,shell:false});await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});child.unref();}
-module.exports={TransferMeter,assetNames,releasePage,releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate,installOnDownload,installOnStartup};
+module.exports={partialSize,TransferMeter,assetNames,releasePage,releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate,installOnDownload,installOnStartup};

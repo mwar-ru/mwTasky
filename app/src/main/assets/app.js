@@ -328,9 +328,9 @@ function paintUpdateControls(){
     const title=phase==='checking'?'Проверяем обновления…':phase==='downloading'?'Скачивание обновления · '+percent+'%':phase==='verifying'?'Проверяем файл обновления…':phase==='installing'?'Установка обновления…':'Проверить обновления';
     const version=state.version||appVersion;
     const result=phase==='current'?'Установлена последняя версия '+version:
-        phase==='available'?'Доступна версия '+version:
+        phase==='available'?'Доступна версия '+version+(state.resumable?' · загружено '+percent+'%':''):
         phase==='ready'?'Версия '+version+' скачана':
-        phase==='error'?(state.error||'Не удалось проверить обновления'):(state.version||'GitHub Releases');
+        phase==='error'?(state.error||'Не удалось проверить обновления')+(state.resumable?' · сохранено '+percent+'%':''):(state.version||'GitHub Releases');
     for(const node of document.querySelectorAll('.update-control')){
         const setText=(selector,value)=>{const target=node.querySelector(selector);if(target.textContent!==value)target.textContent=value;};
         node.dataset.phase=phase;
@@ -345,9 +345,9 @@ function paintUpdateControls(){
         }
         const check=node.querySelector('.update-check'),install=node.querySelector('.update-install');
         check.disabled=updateUiAction||['checking','downloading','verifying','installing'].includes(phase);
-        install.hidden=phase!=='available'&&phase!=='ready';
+        install.hidden=phase!=='available'&&phase!=='ready'&&!(phase==='error'&&state.resumable);
         install.disabled=updateUiAction;
-        const label=phase==='ready'?'Установить обновление':state.manualInstall?'Открыть страницу релиза':'Скачать и установить обновление';
+        const label=phase==='ready'?'Установить обновление':state.manualInstall?'Открыть страницу релиза':state.resumable?'Продолжить загрузку и установить обновление':'Скачать и установить обновление';
         install.title=label;install.setAttribute('aria-label',label);
     }
 }

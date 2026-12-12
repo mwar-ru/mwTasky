@@ -220,6 +220,7 @@ function run(options={}){
     async function checkUpdates({silent=false,action='check'}={}){
         if(updateBusy||quittingRequested||quitting)return {done:false,busy:true};
         updateBusy=true;
+        let downloading;
         try{
             if(updateReady){
                 if(action==='install'||action==='startup'&&U.installOnStartup(true,updateReady.installerStarted)){
@@ -250,7 +251,11 @@ function run(options={}){
             const existing=canInstall?await U.cachedFile(info.asset,updateCache):null;
             const prefs=appPrefs();
             if(canInstall&&(existing||action==='install'||silent&&prefs.autoDownloadUpdates)){
-                if(!existing)updateStatus('downloading',{version:info.tag,percent:0,receivedBytes:0,totalBytes:info.asset.size,bytesPerSecond:0,lastDataAt:Date.now()});
+                if(!existing){
+                    downloading=info.asset;
+                    const receivedBytes=await U.partialSize(info.asset,updateCache);
+                    updateStatus('downloading',{version:info.tag,percent:Math.floor(receivedBytes*100/info.asset.size),receivedBytes,totalBytes:info.asset.size,bytesPerSecond:0,lastDataAt:Date.now()});
+                }
                 const file=existing||await U.download(info.asset,updateCache,{
                     onProgress:(percent,detail)=>updateStatus('downloading',{version:info.tag,percent,...detail}),
                     onVerify:()=>updateStatus('verifying',{version:info.tag,percent:100})
@@ -261,14 +266,18 @@ function run(options={}){
                 }
                 if(silent)notifyUpdate(info,true);
             }else{
-                updateStatus('available',{version:info.tag,manualInstall:!canInstall});
+                const partial=canInstall?await U.partialSize(info.asset,updateCache):0;
+                updateStatus('available',{version:info.tag,manualInstall:!canInstall,percent:partial?Math.floor(partial*100/info.asset.size):0,resumable:partial>0});
                 if(action==='install'&&!canInstall)await shell.openExternal(info.page);
                 else if(silent)notifyUpdate(info,false);
             }
             return {done:true};
         }catch(e){
             if(updateReady){readyStatus();if(silent)notifyUpdate(updateReady.info,true);}
-            else updateStatus('error',{error:publicError(e)});
+            else{
+                const partial=downloading?await U.partialSize(downloading,updateCache).catch(()=>0):0;
+                updateStatus('error',{error:publicError(e),resumable:partial>0,percent:partial?Math.floor(partial*100/downloading.size):0});
+            }
             throw e;
         }finally{updateBusy=false;syncTray();}
     }

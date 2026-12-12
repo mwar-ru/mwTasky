@@ -285,3 +285,36 @@ test('llama.cpp probes only the selected model behind a proxy',async t=>{
     const data=await request({provider:'local',url:'http://localhost:8080/v1',action:'props',model:'fast/test +1'}, {},undefined);
     assert.equal(data.default_generation_settings.n_ctx,131072);
 });
+
+test('resume the verified release across restarts, redirects and ignored ranges',async()=>{
+    const U=require('../desktop/updater.cjs'),{Readable}=require('node:stream');
+    const data=Buffer.from('0123456789'),tag='v0.9.1',name='mwTasky-Windows-x64.exe';
+    const asset={name,tag,size:data.length,digest:crypto.createHash('sha256').update(data).digest('hex'),
+        url:'https://github.com/mwar-ru/mwTasky/releases/download/'+tag+'/'+name};
+    const reply=(status,bytes,headers={})=>({status,headers:{get:key=>headers[key]??null},body:Readable.from([bytes])});
+    for(const mode of ['resume','ignored','invalid','416','corrupt']){
+        const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-resume-'));
+        try{
+            await assert.rejects(U.download(asset,dir,{retries:0,request:async()=>reply(200,data.subarray(0,4))}),/interrupted/);
+            assert.equal(await U.partialSize(asset,dir),4);
+            assert.equal(await U.cachedFile(asset,dir),null);
+            const ranges=[],progress=[];
+            const request=async(u,headers)=>{
+                ranges.push(headers.Range);
+                if(ranges.length===1)return reply(302,Buffer.alloc(0),{location:'https://release-assets.githubusercontent.com/asset'});
+                if(!headers.Range||mode==='ignored')return reply(200,data);
+                if(mode==='416')return reply(416,Buffer.alloc(0));
+                if(mode==='invalid')return reply(206,data.subarray(3),{'content-range':'bytes 3-9/10'});
+                return reply(206,mode==='corrupt'?Buffer.alloc(6):data.subarray(4),{'content-range':'bytes 4-9/10','content-length':'6'});
+            };
+            const task=U.download(asset,dir,{request,onProgress:p=>progress.push(p)});
+            if(mode==='corrupt')await assert.rejects(task,/SHA-256/);
+            else assert.deepEqual(fs.readFileSync(await task),data);
+            assert.deepEqual(ranges.slice(0,2),['bytes=4-','bytes=4-']);
+            if(mode==='invalid'||mode==='416')assert.deepEqual(ranges.slice(2),[undefined]);
+            assert.equal(progress[0],40);
+            assert.equal(await U.partialSize(asset,dir),0);
+        }finally{fs.rmSync(dir,{recursive:true,force:true});}
+    }
+    assert.equal(new U.TransferMeter(10000,0,8000).sample(8500,1000).bytesPerSecond,500);
+});

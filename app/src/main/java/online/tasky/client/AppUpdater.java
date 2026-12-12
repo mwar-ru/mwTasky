@@ -25,6 +25,7 @@ import java.util.concurrent.*;
 
 /** Public GitHub Releases only. Never receives, reads or transmits a Tasky key. */
 final class AppUpdater {
+    private static final Object DOWNLOAD_LOCK=new Object();
     private static final String APK="mwTaskyAndroid.apk", META="update.json", REPO=BuildConfig.UPDATE_REPOSITORY;
     private static final String CHANNEL="app_updates";
     private static final int NOTICE=9412;
@@ -142,7 +143,7 @@ final class AppUpdater {
     String historyFrom(){return prefs.getString("historyFrom","");}
     boolean openHistoryAfterUpdate(){return prefs.getLong("pendingHistoryVersion",0)==BuildConfig.VERSION_CODE;}
     void markHistorySeen(){prefs.edit().remove("pendingHistoryVersion").remove("historyFrom").apply();}
-    JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);if("downloading".equals(phase))result.put("receivedBytes",receivedBytes).put("totalBytes",totalBytes).put("bytesPerSecond",bytesPerSecond).put("lastDataAt",lastDataAt);}catch(JSONException ignored){}return result;}
+    JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);if(available!=null&&("available".equals(phase)||"error".equals(phase)))result.put("resumable",receivedBytes>0);if("downloading".equals(phase))result.put("receivedBytes",receivedBytes).put("totalBytes",totalBytes).put("bytesPerSecond",bytesPerSecond).put("lastDataAt",lastDataAt);}catch(JSONException ignored){}return result;}
     private void state(String value,String version,int progress,String error){phase=value;statusVersion=version==null?"":version;percent=progress;statusError=error==null?"":error;}
     JSONObject settings(){JSONObject result=new JSONObject();try{result.put("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true)).put("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false)).put("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));}catch(JSONException ignored){}return result;}
     JSONObject configure(JSONObject values){boolean check=values.optBoolean("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true));boolean download=check&&values.optBoolean("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false));boolean install=download&&values.optBoolean("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));prefs.edit().putBoolean("autoCheckUpdates",check).putBoolean("autoDownloadUpdates",download).putBoolean("autoInstallUpdates",install).apply();return settings();}
@@ -218,8 +219,9 @@ final class AppUpdater {
                 if(!UpdatePolicy.newer(versionCode(installed),next.code)){
                     ui(()->{busy=false;state("current",installed.versionName,0,null);});return;
                 }
+                long partial=partialSize(next);
                 ui(()->{
-                    busy=false;available=next;state("available",next.version,0,null);
+                    busy=false;available=next;receivedBytes=partial;state("available",next.version,(int)(100*partial/next.size),null);
                     if(!manual){
                         if(autoDownload())download(next,false);
                         else notifyUpdate(next,false);
@@ -262,28 +264,91 @@ final class AppUpdater {
             ui(()->{ready=c;busy=false;idle();CHECK_SCHEDULE.handled();if(UpdatePolicy.installOnStartup(firstLaunch,installerStarted(c)))installOrDefer();});
         }catch(Exception e){dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();ui(()->{ready=null;busy=false;idle();cancelNotice();automaticCheck();});}});
     }
-    private void download(Candidate next,boolean manual){
-        if(busy||closed)return;busy=true;receivedBytes=0;totalBytes=next.size;bytesPerSecond=0;lastDataAt=System.currentTimeMillis();state("downloading",next.version,0,null);
-        worker.execute(()->{
-            File tmp=new File(folder,"pending.part"),dest=new File(folder,APK);
-            try {
-                validateCandidate(next,installedInfo());
-                if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Не удалось создать временную папку.");
-                tmp.delete();dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();
-                MessageDigest hash=MessageDigest.getInstance("SHA-256");long count=0;
-                try(Response r=get(next.url,"application/octet-stream");InputStream in=r.body().byteStream();FileOutputStream out=new FileOutputStream(tmp)){
-                    byte[] buf=new byte[65536];int n;
-                    UpdatePolicy.TransferMeter meter=new UpdatePolicy.TransferMeter(next.size,android.os.SystemClock.elapsedRealtime());
-                    while((n=in.read(buf))!=-1){count+=n;if(count>next.size||count>UpdatePolicy.MAX_APK)throw new IOException("Неверный размер APK.");out.write(buf,0,n);hash.update(buf,0,n);Long rate=meter.sample(count,android.os.SystemClock.elapsedRealtime());if(rate!=null){final long loaded=count,speed=rate,stamp=System.currentTimeMillis();final int p=(int)(count*100/next.size);ui(()->{receivedBytes=loaded;bytesPerSecond=speed;lastDataAt=stamp;state("downloading",next.version,p,null);});}}out.getFD().sync();
+    private File partialFile(Candidate next){
+        return new File(folder,"download-"+next.sha.toLowerCase(java.util.Locale.ROOT)+".part");
+    }
+    private long partialSize(Candidate next){
+        long length=partialFile(next).length();
+        return length<=next.size?length:0;
+    }
+    private void progress(Candidate next,long loaded,long speed){
+        final long stamp=System.currentTimeMillis();
+        ui(()->{
+            receivedBytes=loaded;bytesPerSecond=speed;lastDataAt=stamp;
+            state("downloading",next.version,(int)(loaded*100/next.size),null);
+        });
+    }
+    private static class InterruptedTransfer extends IOException {
+        InterruptedTransfer(String reason){super(reason);}
+    }
+    private void transfer(Candidate next,File tmp)throws Exception{
+        int failures=0;
+        while(!closed){
+            long offset=tmp.length();
+            if(offset==next.size)return;
+            if(offset>next.size){if(!tmp.delete())throw new IOException("Не удалось очистить загрузку.");continue;}
+            progress(next,offset,0);
+            try(Response r=get(next.url,"application/octet-stream",offset)){
+                if(offset>0&&(r.code()==416||r.code()==206&&!UpdatePolicy.validRange(offset,next.size,r.header("Content-Range")))){
+                    if(!tmp.delete())throw new IOException("Не удалось сбросить неверный диапазон.");
+                    continue;
                 }
-                ui(()->state("verifying",next.version,100,null));
-                if(count!=next.size||!UpdatePolicy.sameDigest(UpdatePolicy.hex(hash.digest()),next.sha))throw new IOException("SHA-256 или размер APK не совпадает.");
-                if(!tmp.renameTo(dest))throw new IOException("Не удалось сохранить APK.");
-                validateFile(dest,next);
-                JSONObject record=new JSONObject().put("meta",next.meta).put("notes",next.notes==null?"":next.notes.substring(0,Math.min(next.notes.length(),32000)));
-                if(!prefs.edit().putString("ready",record.toString()).remove("installerStarted").commit())throw new IOException("Не удалось сохранить состояние обновления.");
-                ui(()->{ready=next;busy=false;idle();if(UpdatePolicy.installOnDownload(manual,autoInstall())){if(!visible())notifyUpdate(next,true);installOrDefer();}else notifyUpdate(next,true);});
-            }catch(Exception e){tmp.delete();dest.delete();prefs.edit().remove("ready").apply();String msg=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Не удалось проверить скачанный APK.";ui(()->{ready=null;busy=false;state("error",next.version,0,msg);message(msg);});}
+                if(r.code()!=200&&!(offset>0&&r.code()==206))throw new IOException("Неожиданный ответ GitHub.");
+                long start=r.code()==206?offset:0;
+                long length=r.body().contentLength();
+                if((length>=0&&length!=next.size-start)||!"identity".equalsIgnoreCase(r.header("Content-Encoding","identity")))
+                    throw new IOException("Неверный размер ответа GitHub.");
+                if(closed)return;
+                if(start!=offset)progress(next,0,0);
+                try(InputStream in=r.body().byteStream();FileOutputStream out=new FileOutputStream(tmp,start>0)){
+                    byte[] buf=new byte[65536];
+                    long count=start;
+                    UpdatePolicy.TransferMeter meter=new UpdatePolicy.TransferMeter(next.size,android.os.SystemClock.elapsedRealtime(),start);
+                    while(!closed&&count<next.size){
+                        int n;
+                        try{n=in.read(buf);}catch(IOException e){throw new InterruptedTransfer("Загрузка APK прервана.");}
+                        if(n<0)throw new InterruptedTransfer("GitHub передал не весь APK.");
+                        if(count+n>next.size)throw new IOException("Неверный размер APK.");
+                        out.write(buf,0,n);count+=n;
+                        Long rate=meter.sample(count,android.os.SystemClock.elapsedRealtime());
+                        if(rate!=null)progress(next,count,rate);
+                    }
+                    out.getFD().sync();
+                }
+            }catch(InterruptedTransfer e){
+                if(closed||failures>=2)throw e;
+                Thread.sleep(1500L<<failures++);
+            }
+        }
+    }
+    private void download(Candidate next,boolean manual){
+        if(busy||closed)return;
+        busy=true;totalBytes=next.size;progress(next,partialSize(next),0);
+        worker.execute(()->{
+            synchronized(DOWNLOAD_LOCK){
+                if(closed)return;
+                File tmp=partialFile(next),dest=new File(folder,APK);
+                try {
+                    validateCandidate(next,installedInfo());
+                    if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException("Не удалось создать временную папку.");
+                    File[] stale=folder.listFiles((dir,name)->name.matches("download-[a-f0-9]{64}[.]part")||name.equals("pending.part"));
+                    if(stale!=null)for(File file:stale)if(!file.equals(tmp))file.delete();
+                    dest.delete();prefs.edit().remove("ready").remove("installerStarted").apply();
+                    transfer(next,tmp);
+                    if(closed)return;
+                    ui(()->state("verifying",next.version,100,null));
+                    if(!tmp.renameTo(dest))throw new IOException("Не удалось сохранить APK.");
+                    validateFile(dest,next);
+                    JSONObject record=new JSONObject().put("meta",next.meta).put("notes",next.notes==null?"":next.notes.substring(0,Math.min(next.notes.length(),32000)));
+                    if(!prefs.edit().putString("ready",record.toString()).remove("installerStarted").commit())throw new IOException("Не удалось сохранить состояние обновления.");
+                    ui(()->{ready=next;busy=false;idle();if(UpdatePolicy.installOnDownload(manual,autoInstall())){if(!visible())notifyUpdate(next,true);installOrDefer();}else notifyUpdate(next,true);});
+                }catch(Exception e){
+                    dest.delete();prefs.edit().remove("ready").apply();
+                    long saved=partialSize(next);
+                    String msg=e instanceof IOException&&e.getMessage()!=null?e.getMessage():"Не удалось проверить скачанный APK.";
+                    ui(()->{ready=null;busy=false;receivedBytes=saved;state("error",next.version,(int)(saved*100/next.size),msg);message(msg);});
+                }
+            }
         });
     }
     void installReady(){
@@ -321,14 +386,20 @@ final class AppUpdater {
             byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("Слишком большой ответ GitHub.");out.write(buf,0,n);}return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
         }
     }
-    private Response get(String raw,String accept)throws IOException{
+    private Response get(String raw,String accept)throws IOException{return get(raw,accept,-1);}
+    private Response get(String raw,String accept,long offset)throws IOException{
         HttpUrl url=HttpUrl.parse(raw);
         for(int hops=0;hops<6;hops++){
             if(url==null||url.fragment()!=null||!UpdatePolicy.trustedUrl(url.scheme(),url.host(),url.port(),url.username(),url.password()))throw new IOException("Недопустимый адрес загрузки обновления.");
-            Request req=new Request.Builder().url(url).header("Accept",accept).header("User-Agent","mwTaskyAndroid-updater").get().build();
+            Request.Builder builder=new Request.Builder().url(url).header("Accept",accept).header("User-Agent","mwTaskyAndroid-updater");
+            if(offset>=0)builder.header("Accept-Encoding","identity");
+            if(offset>0)builder.header("Range","bytes="+offset+"-");
+            Request req=builder.get().build();
             Response r;
-            try{r=github.newCall(req).execute();}catch(IOException e){throw new IOException("Не удалось соединиться с GitHub.");}
+            try{r=github.newCall(req).execute();}catch(IOException e){throw new InterruptedTransfer("Не удалось соединиться с GitHub.");}
             if(r.isRedirect()){String location=r.header("Location");r.close();url=location==null?null:url.resolve(location);continue;}
+            if(offset>0&&r.code()==416)return r;
+            if(offset>=0&&(r.code()==408||r.code()>=500)){r.close();throw new InterruptedTransfer("GitHub вернул HTTP "+r.code());}
             if(!r.isSuccessful()||r.body()==null){int status=r.code();r.close();throw new IOException(status==404?"Нет доступного публичного релиза. Если репозиторий приватный, нужен публичный канал APK.":"GitHub вернул HTTP "+status+".");}
             return r;
         }

@@ -18,6 +18,13 @@ public class UpdatePolicyTest {
         assertEquals("<b>text</b>",UpdatePolicy.releaseNotes("<b>text</b>"));
     }
     @Test public void metadata(){assertTrue(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,CERT,CERT));assertFalse(UpdatePolicy.validMetadata(1,"other",ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,CERT,CERT));assertFalse(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",500,HASH,HASH,CERT));assertFalse(UpdatePolicy.validMetadata(1,ID,ID,2,"v0.2.0","0.2.0","mwTaskyAndroid.apk",UpdatePolicy.MAX_APK+1,HASH,CERT,CERT));}
+    @Test public void resumeOffsetAndSpeed(){
+        assertTrue(UpdatePolicy.validRange(8000,10000,"bytes 8000-9999/10000"));
+        assertFalse(UpdatePolicy.validRange(8000,10000,"bytes 7999-9999/10000"));
+        assertFalse(UpdatePolicy.validRange(8000,10000,"bytes 8000-9999/11000"));
+        assertFalse(UpdatePolicy.validRange(8000,10000,null));
+        assertEquals(Long.valueOf(500),new UpdatePolicy.TransferMeter(10000,0,8000).sample(8500,1000));
+    }
     @Test public void transferWindow(){
         UpdatePolicy.TransferMeter meter=new UpdatePolicy.TransferMeter(10000,0);
         assertNull(meter.sample(100,100));
