@@ -1846,3 +1846,64 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .ai-chat-usage {font-size:11px;font-variant-numeric:tabular-nums}
 #app.in-ai .topbar > .ai-toggle {flex:0 0 40px}
 .ai-scroll > * {flex-shrink:0}
+
+/* Resolve the angle on the control where the task or section is known. */
+[data-gradients="true"] :is([data-timer-control="pause"],.nav-btn.active,.ai-send,.comment-send) {
+  --primary-fill:linear-gradient(var(--accent-angle,110deg),var(--action-start),var(--action-end));
+}
+[data-gradients="true"] :is([data-timer-control="start"],.ai-glyph) {
+  --symbol-fill:linear-gradient(var(--accent-angle,110deg),var(--symbol-stops));
+}
+@supports (background:linear-gradient(110deg in srgb,red,blue)) {
+  [data-gradients="true"] :is([data-timer-control="pause"],.nav-btn.active,.ai-send,.comment-send) {
+    --primary-fill:linear-gradient(var(--accent-angle,110deg) in srgb,var(--action-start),var(--action-end));
+  }
+  [data-gradients="true"] :is([data-timer-control="start"],.ai-glyph) {
+    --symbol-fill:linear-gradient(var(--accent-angle,110deg) in srgb,var(--symbol-stops));
+  }
+}
+
+#app.in-ai .topbar > .ai-chat-header {
+  container:ai-stats / inline-size;
+  grid-template-columns:minmax(0,1fr);
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+}
+.ai-chat-header .ai-scope {font-size:12px}
+.ai-model-line,.ai-compact-status {display:flex;align-items:baseline;gap:6px}
+.ai-model-name,.ai-provider-name,.ai-phase {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ai-model-name {font-weight:600}
+.ai-provider-name,.ai-compact-meter {color:var(--muted)}
+.ai-current-speed,.ai-compact-meter {margin-inline-start:auto;flex:none}
+.ai-current-speed {color:var(--accent-ink)}
+.ai-chat-header[aria-expanded=false] .ai-chat-usage {display:none}
+.ai-chat-header[aria-expanded=false] .ai-compact-status {display:none}
+@container ai-stats (max-width:950px) {
+  .ai-chat-header[aria-expanded=false] .ai-status,
+  .ai-chat-header[aria-expanded=false] .ai-provider-name {display:none}
+  .ai-chat-header[aria-expanded=false] .ai-compact-status {display:flex}
+}
+#app.page-shell.in-ai > .topbar:has(> .ai-chat-header[aria-expanded=true]) {
+  height:auto;
+  min-height:calc(58px + env(safe-area-inset-top));
+}
+#app.in-ai .topbar > .ai-chat-header[aria-expanded=true] {
+  align-content:start;
+  grid-auto-rows:max-content;
+  max-height:45dvh;
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding-block:4px;
+  gap:4px;
+}
+.ai-chat-header[aria-expanded=true] .ai-compact-status {display:none}
+.ai-chat-header[aria-expanded=true] > *,
+.ai-chat-header[aria-expanded=true] .ai-model-line > * {
+  white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.35;
+}
+.ai-chat-header[aria-expanded=true] .ai-model-line {flex-wrap:wrap}
+
+@container ai-stats (max-width:225px) {
+  .ai-chat-header[aria-expanded=false] .ai-compact-meter {font-size:10px}
+  .ai-chat-header[aria-expanded=false] .ai-current-speed {font-size:11px}
+}

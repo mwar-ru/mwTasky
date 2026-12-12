@@ -148,6 +148,13 @@ function themeMenuPalette(value,mode){
 }
 let lastDesktopMenuPalette='';
 // Two palette endpoints are shared by both modes; contrast corrections vary.
+// Keep angles stable across re-renders without retaining a map of task IDs.
+const gradientSeed=Math.floor(Math.random()*0x100000000);
+function accentAngle(key){
+    let hash=gradientSeed;
+    for(const ch of key)hash=Math.imul(hash^ch.charCodeAt(0),16777619);
+    return (85+(hash>>>0)%51)+'deg';
+}
 function themePalette(value,mode){
     const a=P.normalizeAppearance(value), dark=mode==='dark';
     const raw=[a.first,themeMix(a.first,a.second,.5),a.second], strength=a.intensity/100;
@@ -206,7 +213,7 @@ function themePalette(value,mode){
     // Include intermediate gradient colours as well as both endpoints.
     const symbolBack=secondary;
     const source=dark?[raw[0],raw[2]]:stops;
-    let symbolFill=target;
+    let symbolFill=target,symbolStops=target+', '+target;
     for(let i=0;i<=100;i++){
         const left=themeMix(source[0],target,i/100);
         const right=themeMix(source[1],target,i/100);
@@ -221,7 +228,8 @@ function themePalette(value,mode){
             }
             if(!readable)continue;
             const interpolation=window.CSS?.supports('background',srgb)?' in srgb':'';
-            symbolFill='linear-gradient('+direction+interpolation+', '+left+', '+right+')';
+            symbolStops=left+', '+right;
+            symbolFill='linear-gradient('+direction+interpolation+', '+symbolStops+')';
         }
         break;
     }
@@ -235,9 +243,10 @@ function themePalette(value,mode){
         '--accent':accents[0],'--accent2':fill,'--accent-alt':accents[2],'--accent-mid':accents[1],
         '--accent-ink':inks[0],'--accent-mid-ink':inks[1],'--accent-alt-ink':inks[2],
         '--action-text':foreground,'--tint':tints[0],'--tint-mid':tints[1],'--tint-alt':tints[2],
-        '--action-start':stops[0],'--action-end':stops[1],'--primary-fill':primary,'--symbol-back':symbolBack,'--symbol-fill':symbolFill};
+        '--action-start':stops[0],'--action-end':stops[1],'--primary-fill':primary,'--symbol-back':symbolBack,'--symbol-fill':symbolFill,'--symbol-stops':symbolStops};
 }
 function paintPalette(node,value,mode){
+    node.dataset.gradients=String(value.gradient===true);
     for(const [key,color] of Object.entries(themePalette(value,mode)))node.style.setProperty(key,color);
 }
 function applyAppearance(value=appearancePreview||preferences.appearance){
@@ -1038,7 +1047,7 @@ function nav(){
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
         },'desktop-brand sidebar-toggle'),
-        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t})),
+        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,style:'--accent-angle:'+accentAngle('nav:'+k)})),
             can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null),
         div('sidebar-bottom',div('sidebar-timer-slot'),b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Рабочие пространства',title:me.user.name+' · '+me.account.name})));
 }
@@ -3467,6 +3476,7 @@ function timerControl(model, place) {
             title,
             'aria-label':accessibleName,
             'data-timer-control':action,
+            style:'--accent-angle:'+accentAngle(place+':'+model.id),
             'data-task-id':String(model.id),
             disabled:controlBusy,
             'aria-busy':String(controlBusy)
@@ -5097,6 +5107,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
         const editor=content.querySelector('.markdown-editor');
         editor.classList.add('comment-editor');
         editor.querySelector('.rich-editor').dataset.placeholder='Написать комментарий…';
+        send.style.setProperty('--accent-angle',accentAngle('comment-send'));
         send.className='primary comment-send';send.setAttribute('aria-label','Отправить');
         send.title='Отправить (Ctrl+Enter)';replace(send,ico('send'));
         send.addEventListener('pointerdown',event=>{
@@ -5872,7 +5883,7 @@ if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='aiChunk')aiRec
 let aiPanel=null, aiView=null, aiOpening=0, aiDatabase=null, aiRestoredProfile=null;
 const aiJobs=new Map(), aiRunning=new Map();
 const aiUnread=new Map();
-const aiGlyph=()=>h('span',{class:'ai-glyph','aria-hidden':'true',text:'AI'});
+const aiGlyph=()=>h('span',{class:'ai-glyph',style:'--accent-angle:'+accentAngle('ai'),'aria-hidden':'true',text:'AI'});
 const aiPages={tasks:'Список задач',notifications:'Лента событий',task:'Карточка задачи'};
 const ticketPrompt='Проверь завершённые задачи из выборки. Найди в описаниях и комментариях номера обращений клиентов: T12345, Т12345 или номер без префикса, если из контекста ясно, что это тикет. Для каждого тикета дай краткое резюме решения и обсуждения, приложи ссылки на задачи. Отдельно укажи, если результата решения в данных нет.';
 const aiBuiltin=page=>({id:'tickets',name:'Решенные задачи по тикетам',body:ticketPrompt,page});
@@ -6521,6 +6532,11 @@ function aiContextLimit(value){
     const text=String(value||'');
     return /context[_ -](?:length[_ -]exceeded|window[_ -]exceeded|size[_ -]exceeded|overflow)|exceed.{0,80}(?:context|maximum input token)|(?:context|input token).{0,80}(?:too long|exceed|limit reached)|too many (?:input|prompt) tokens|prompt (?:is )?too long/i.test(text);
 }
+function aiSpeedLabel(rate){
+    if(!rate||rate.ms<=0||rate.tokens<=0)return 'Скорость недоступна';
+    const value=(rate.tokens*1000/rate.ms).toLocaleString('ru-RU',{maximumFractionDigits:1});
+    return (rate.estimated?'≈ ':'')+value+' ток/с';
+}
 function aiCombinedSpeed(first,next){
     if(!first||!next)return null;
     return {tokens:first.tokens+next.tokens,ms:first.ms+next.ms,estimated:first.estimated||next.estimated};
@@ -6585,7 +6601,9 @@ async function aiStream(provider,model,thought,context,messages,onUpdate,request
         }
         if(output.content.length+output.thinking.length>previousLength){
             lastTokenAt=performance.now();
+            output.firstFragmentMs??=Date.now()-start;
             firstTokenAt??=lastTokenAt;
+            output.generationMs=lastTokenAt-firstTokenAt;
         }
         const now=Date.now();
         if(output.thinking&&!output.thinkingAt)output.thinkingAt=now;
@@ -6923,7 +6941,7 @@ function aiMessage(msg,tasks){
     if(msg.final)body.dataset.final='true';
     if(msg.providerName){
         const rate=msg.speed;
-        const speed=rate?(rate.estimated?'≈ ':'')+(rate.tokens*1000/rate.ms).toLocaleString('ru-RU',{maximumFractionDigits:1})+' ток/с':'Скорость недоступна';
+        const speed=aiSpeedLabel(rate);
         body.firstChild.after(p(msg.providerName+' · '+msg.modelName+' · '+speed,'ai-answer-stats muted'));
     }
     if(msg.inputDataEstimate!=null)body.append(p('Промпт и данные выборки: ≈ '+msg.inputDataEstimate.toLocaleString('ru-RU')+' токенов','muted'));
@@ -7512,35 +7530,64 @@ function aiRender(){
         return (t.partial?'С обновления':'За чат')+' · '+(estimated||t.estimated?'≈ ':'')+
             n(t.input+input)+' входных / '+n(t.output+output)+' выходных токенов';
     }
-    function showStatus(text,total){
+    const lastAnswer=r.messages.findLast(m=>m.role==='assistant'&&m.providerName);
+    const modelName=h('span',{class:'ai-model-name',text:model||'Выберите модель'});
+    const speedLabel=h('span',{class:'ai-current-speed'});
+    const compactPhase=h('span',{class:'ai-phase'});
+    const compactMeter=h('span',{class:'ai-compact-meter'});
+    const compactLine=div('ai-compact-status',compactPhase,compactMeter);
+    const previousWindow=r.windowUsage;
+    function showStatus(text,total,phase=text,seconds=null,windowUsage=previousWindow,rate=null){
         status.textContent=text;
-        usage.textContent=total;
-        view.header.title=[scopeLabel,text,total].filter(Boolean).join(' · ');
+        const extra=[total];
+        if(windowUsage?.limit)extra.push('Свободно '+(windowUsage.estimated?'≈ ':'')+
+            Math.max(0,windowUsage.limit-windowUsage.used).toLocaleString('ru-RU')+' токенов');
+        const fragment=(run?run.current:lastAnswer)?.firstFragmentMs;
+        if(fragment!=null)extra.push('До первого фрагмента '+aiDuration(fragment));
+        if(run)extra.push('С начала анализа '+Math.floor((Date.now()-run.start)/1000)+' с');
+        usage.textContent=extra.join(' · ');
+        compactPhase.textContent=phase;
+        compactMeter.textContent=[seconds==null?'':seconds+' с',windowUsage?.limit?
+            'Контекст '+Math.round(100*windowUsage.used/windowUsage.limit)+'%':''].filter(Boolean).join(' · ');
+        const previous=!run&&lastAnswer&&lastAnswer.modelName===model&&lastAnswer.providerName===provider?.name;
+        speedLabel.textContent=rate?aiSpeedLabel(rate):previous&&lastAnswer.speed?aiSpeedLabel(lastAnswer.speed):'';
     }
     view.progress=()=>{
         const number=n=>n.toLocaleString('ru-RU');
         const meter=(used,limit,estimated)=>
             'Контекст '+(estimated?'≈ ':'')+number(used)+' / '+number(limit)+' токенов ('+Math.round(100*used/limit)+'%)';
         if(!run){
-            showStatus([r.stopped?'Генерация остановлена':'',r.contextNotice,r.windowUsage?meter(r.windowUsage.used,r.windowUsage.limit,r.windowUsage.estimated):''].filter(Boolean).join(' · ')||(r.error?'Ошибка анализа':started?'Анализ завершён':'Подготовка запроса'),totals());
+            const state=r.stopped?'Генерация остановлена':r.error?'Ошибка анализа':r.contextNotice|| (started?'Анализ завершён':'Подготовка запроса');
+            const detail=[state,previousWindow?meter(previousWindow.used,previousWindow.limit,previousWindow.estimated):''].filter(Boolean);
+            if(lastAnswer){
+                const input=lastAnswer.input,output=lastAnswer.output??lastAnswer.tokens;
+                detail.push('Последний ответ · '+lastAnswer.providerName+' · '+lastAnswer.modelName,
+                    input!=null?'Вход: '+number(input):'',output!=null?'Выход: '+(lastAnswer.estimated?'≈ ':'')+number(output):'',
+                    lastAnswer.ms!=null?aiDuration(lastAnswer.ms):'',aiSpeedLabel(lastAnswer.speed));
+            }
+            showStatus(detail.filter(Boolean).join(' · '),totals(),state);
             return;
         }
         if(run.abort.signal.aborted){showStatus('Останавливаю генерацию…',totals());return;}
         const lines=[run.status];
         if(r.autoEnrich&&!run.isEnrichment&&!run.enrichmentAttempted)lines.push('Автонасыщение: проверю упомянутые задачи после ответа');
-        let total=totals();
+        let total=totals(),shortPhase=run.status,rate=null,windowUsage=previousWindow;
+        const seconds=Math.floor((Date.now()-(run.requestStarted||run.start))/1000);
         if(run.requestStarted){
             const current=run.current;
-            const elapsed=Math.floor((Date.now()-run.requestStarted)/1000);
+
             const phase=current?.content?'Получаем ответ':current?.thinking?'Модель рассуждает':'Ожидаем первый фрагмент от провайдера';
-            lines.push(phase+' · '+elapsed+' с');
+            shortPhase=current?.content?run.status:current?.thinking?phase:'Ожидание ответа';
+            lines.push(phase+' · '+seconds+' с');
             const input=current?.input??run.inputEstimate;
             const output=current?.output??aiEstimate((current?.content||'')+(current?.thinking||''));
             lines.push('Вход: '+(current?.input==null?'≈ ':'')+number(input)+' · Выход: '+(current?.output==null?'≈ ':'')+number(output));
+            windowUsage={used:input+output,limit:r.context,estimated:current?.input==null||current?.output==null};
+            rate=current?.speed||(current?.generationMs>=250?{tokens:output,ms:current.generationMs,estimated:true}:null);
             total=totals(input,output,current?.input==null||current?.output==null);
             lines.push(meter(input+output,r.context,current?.input==null||current?.output==null));
         }else lines.push(Math.floor((Date.now()-run.start)/1000)+' с');
-        showStatus(lines.join(' · '),total);
+        showStatus(lines.join(' · '),total,shortPhase,seconds,windowUsage,rate);
         const text=run.compacting||run.silentPart?'':run.current?.content||'';
         const thinking=run.current?.thinking||'';
         if(text!==shown||thinking!==shownThinking){
@@ -7601,7 +7648,7 @@ function aiRender(){
         const prompt=composer.value.trim();
         void aiAnalyze(r,provider,model,r.thought,Number(context.value)||P.defaultAIContext,prompt,Number(inputLimit.value)||0);
 
-    },'primary ai-send',{'aria-label':sendLabel,title:locked?'Остановить генерацию':sendLabel,disabled:run?run.abort.signal.aborted:!model});
+    },'primary ai-send',{style:'--accent-angle:'+accentAngle('ai-send'),'aria-label':sendLabel,title:locked?'Остановить генерацию':sendLabel,disabled:run?run.abort.signal.aborted:!model});
     composer.disabled=locked;composer.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();send.click();}};
     const oldScroll=panel.querySelector('.ai-scroll');
     const previousTop=oldScroll?.scrollTop||0;
@@ -7649,7 +7696,14 @@ function aiRender(){
     const usage=p('','ai-chat-usage muted'),workspace=me?.account?.name||'Tasky';
     view.header?.remove();
     const scopeLine=div('ai-scope',h('strong',{text:workspace}),' · ',scopeLabel);
-    view.header=b([scopeLine,status,usage],()=>modal('Состояние анализа',stack(p(workspace+' · '+scopeLabel),p(status.textContent),p(usage.textContent))),'ai-chat-header',{'aria-label':'Состояние анализа'});
+    const providerName=h('span',{class:'ai-provider-name',text:provider?.name||''});
+    const modelLine=div('ai-model-line',providerName,modelName,speedLabel);
+    view.header=b([scopeLine,modelLine,compactLine,status,usage],()=>{
+        view.statsExpanded=!view.statsExpanded;
+        view.header.setAttribute('aria-expanded',String(view.statsExpanded));
+        view.header.scrollTop=0;
+        view.autoTop=scroll.scrollTop;
+    },'ai-chat-header',{'aria-label':'Состояние анализа','aria-expanded':String(!!view.statsExpanded)});
     const head=app.querySelector('.topbar');
     head.insertBefore(view.header,view.menu||head.querySelector('.ai-toggle'));
     replace(panel,view.menu?null:controls,view.menu?null:enrichment,
