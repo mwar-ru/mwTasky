@@ -7067,13 +7067,11 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         }
         async function generate(messages,label){
             return timed(label,async step=>{
-                checkRunning();run.requestStarted=Date.now();run.thinkingExpanded=false;
+                checkRunning();run.thinkingExpanded=false;
                 const now=new Date(),zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
                 const clock=now.toLocaleString('ru-RU',{timeZoneName:'shortOffset'});
                 const system={...aiSystem,content:aiSystem.content+'\n\nТекущие дата и время на устройстве пользователя: '+clock+' ('+zone+').'};
-                status(label);
                 const background=run.compacting||run.silentPart;
-                step.details.push('Оценка входа: ≈ '+number(run.inputEstimate)+' токенов. Окно: '+number(context)+'.');
                 function saveThinking(output){
                     if(!background||!live()||!output?.thinking)return;
                     output.thinkingLogged=true;
@@ -7096,7 +7094,10 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
                     checkRunning();
                     try{
                         run.requestStarted=Date.now();
+                        run.current=null;
                         run.inputEstimate=aiEstimate(JSON.stringify(attemptMessages));
+                        step.details.push('Оценка входа: ≈ '+number(run.inputEstimate)+' токенов. Окно: '+number(context)+'.');
+                        status(label);
                         output=await aiStream(provider,model,thought,context,attemptMessages,receive,user?(user.wire||=[]):[],label,abort.signal,step.exchanges);
                         countUsage(output);
                         if(prefix)output={...output,content:prefix+output.content,speed:aiCombinedSpeed(prefixSpeed,output.speed)};
