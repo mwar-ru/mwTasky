@@ -16,7 +16,7 @@ const {iconPng}=require('./icon.cjs');
 const A=N.API, HOME='tasky://app/index.html';
 const ASSETS=path.join(__dirname,'../app/src/main/assets');
 const FILES=new Set(['index.html','style.css','desktop.css','spec.js','project-icons.js','api.js','avatars.js','reports.js','ui-state.js','app.js','desktop-menu.js']);
-const SCOPED=new Set(['send','avatar','timerHistory','uiState','pick','importFile','clipboardFiles','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig','aiProvider','aiStop']);
+const SCOPED=new Set(['send','avatar','timerHistory','uiState','pick','importFile','clipboardFiles','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig','aiProvider','aiStop','connectionNotice']);
 const PROTOCOL='mwtaskyandroid';
 function parseIncoming(args){for(const arg of args||[]){try{if(arg.startsWith(PROTOCOL+':')){const u=new URL(arg);if(u.host==='task'&&u.searchParams.get('url')){const link=P.taskLink(u.searchParams.get('url'));if(link)return link;}}const link=P.taskLink(arg);if(link)return link;}catch{}}return null;}
 function validateIcons(catalogue){if(!catalogue||typeof catalogue!=='object'||Array.isArray(catalogue)||Object.keys(catalogue).length>2000||Buffer.byteLength(JSON.stringify(catalogue))>2*1024*1024)throw Error('Invalid project icon catalogue');const out={};for(const [key,item] of Object.entries(catalogue)){if(!/^[1-9]\d{0,3}$/.test(key)||+key>2000||!item)throw Error('Invalid icon');if(item.png){if(!/^icofont-[a-z0-9-]{1,100}$/.test(item.name)||item.png.length>16000||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.png))throw Error('Invalid icon');const bytes=Buffer.from(item.png.slice(22),'base64');if(bytes.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Invalid PNG');const {w,h}=N.boundedImage(bytes);if(w>96||h>96)throw Error('Icon too large');out[key]={png:item.png,name:item.name};}else{if(!Array.isArray(item.viewBox)||item.viewBox.length!==4||!item.viewBox.every((v,i)=>Number.isFinite(v)&&(i<2||v>0))||!Array.isArray(item.paths)||!item.paths.length||item.paths.length>64)throw Error('Invalid vector');out[key]={viewBox:item.viewBox,paths:item.paths.map(v=>{if(typeof v.d!=='string'||v.d.length>65536||!/^\s*[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\s-]*$/.test(v.d))throw Error('Invalid vector path');if(v.stroke&&(!Number.isFinite(v.width)||v.width<=0||v.width>1000))throw Error('Invalid stroke');return v.stroke?{d:v.d,stroke:true,width:v.width}:{d:v.d};})};}}return out;}
@@ -324,6 +324,27 @@ function run(options={}){
                 default:throw Error('Invalid desktop menu action');
             }return {done:true};}
         case 'boot':return {...snapshot(),appVersion:app.getVersion(),openUpdateHistory:shouldOpenUpdateHistory(),historyFrom:vault.state.updateHistoryVersion||''};
+        case 'connectionNotice':{
+            const saved=vault.state.noticeUrl||'';
+            if(p.action==='device')return {os:os.type(),version:os.release(),architecture:process.arch,
+                suffix:saved.slice(-5),persistent:vault.persistent};
+            if(p.action==='clear')return vault.transaction(()=>{delete vault.state.noticeUrl;return {cleared:true};});
+            const url=p.url||saved,body=p.body;
+            if(p.confirmed!==true||typeof url!=='string'||typeof body!=='string'||Buffer.byteLength(body)>32768||
+                !/^https:\/\/hooks\.tglk\.ru\/in\/[A-Za-z0-9_-]{1,220}$/.test(url)||
+                vault.state.profiles.some(x=>x.token&&body.includes(x.token)))return {status:0};
+            const report=JSON.parse(body);
+            if(report.app_name!=='mwTasky'||report.workspace_id!==profile.accountId||report.user_id!==profile.userId)return {status:0};
+            checkScope(id,epoch);
+            if(url!==saved)vault.transaction(()=>{vault.state.noticeUrl=url;});
+            // Isolated from Tasky authentication, the Chromium cookie store and redirects.
+            try{
+                const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json; charset=utf-8'},
+                    redirect:'manual',credentials:'omit',signal:AbortSignal.timeout(12000),body});
+                void res.body?.cancel().catch(()=>{});
+                return {status:res.status};
+            }catch{throw Error('Webhook delivery failed');}
+        }
         case 'login':return authenticate(String(p.token||'').trim(),null);
         case 'profiles':{
             if(p.action==='list')return snapshot();

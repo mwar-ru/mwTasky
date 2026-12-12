@@ -174,6 +174,25 @@ final class TokenVault {
             NativeDataPolicy.positiveId(me.getJSONObject("user").opt("id")));
     }
 
+    synchronized String noticeUrl(String value) throws Exception {
+        if(value==null)return load().optString("noticeUrl","");
+        JSONObject next=copy();
+        if(value.isEmpty())next.remove("noticeUrl");else next.put("noticeUrl",value);
+        commit(next,false);
+        return value;
+    }
+    synchronized boolean matchesNotice(String id,JSONObject report,String body) throws Exception {
+        JSONArray list=load().getJSONArray("profiles");
+        boolean matched=false;
+        for(int i=0;i<list.length();i++){
+            JSONObject item=list.getJSONObject(i);
+            String profile=item.getString("id"),secret=item.getString("token");
+            if(secret!=null&&!secret.isEmpty()&&body.contains(secret))return false;
+            if(id.equals(profile)&&item.getLong("accountId")==report.getLong("workspace_id")
+                &&item.getLong("userId")==report.getLong("user_id"))matched=true;
+        }
+        return matched;
+    }
     synchronized JSONObject snapshot() throws Exception {
         List<JSONObject> ordered = new ArrayList<>();
         JSONArray list = load().getJSONArray("profiles");

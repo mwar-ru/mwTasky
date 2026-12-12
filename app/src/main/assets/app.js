@@ -153,7 +153,10 @@ const gradientSeed=Math.floor(Math.random()*0x100000000);
 function accentAngle(key){
     let hash=gradientSeed;
     for(const ch of key)hash=Math.imul(hash^ch.charCodeAt(0),16777619);
-    return (85+(hash>>>0)%51)+'deg';
+    // Mix neighbouring task IDs before mapping to the full colour direction.
+    hash=Math.imul(hash^(hash>>>16),0x7feb352d);
+    hash=Math.imul(hash^(hash>>>15),0x846ca68b);
+    return ((hash^(hash>>>16))>>>0)%360+'deg';
 }
 function themePalette(value,mode){
     const a=P.normalizeAppearance(value), dark=mode==='dark';
@@ -291,7 +294,7 @@ let projectDirectoryPending = null, projectDirectoryIds = null;
 let projectDirectoryLoadedAt = 0, projectDirectoryRevision = -1;
 let historyFrom='',appVersion='',reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
 function native(command, parameters = {}) {
-    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig', 'aiProvider', 'aiStop'];
+    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig', 'aiProvider', 'aiStop', 'connectionNotice'];
     const payload = scoped.includes(command) && activeProfileId ? {...parameters, expectedProfileId:activeProfileId} : parameters;
     if(desktopBridge)return desktopBridge.request(command,payload).then(result=>{if(!result?.ok)throw Error(result?.error||'Ошибка системного интерфейса');return result.value;});
     return new Promise((resolve, reject) => {
@@ -383,7 +386,7 @@ function errText(e){return e?.message||String(e);}
 class ApiError extends Error{constructor(r){let data;try{data=JSON.parse(r.text);}catch{}const e=data?.error||{};const details=Object.entries(e.fields||{}).map(([k,v])=>k+': '+(Array.isArray(v)?v.join(', '):v)).join('\n');super([e.message||({401:'Ключ недействителен или отозван',403:'Недостаточно прав или ограничение тарифа',404:'Объект не найден',409:'Конфликт трекера',413:'Файл слишком большой',429:'Слишком много запросов',500:'Ошибка сервера'}[r.status])||('HTTP '+r.status),e.required?'Требуется: '+e.required:'',details,e.task_id?'Задача с таймером: #'+e.task_id:'',e.max_size?'Лимит: '+Math.round(e.max_size/1048576*10)/10+' МБ':'',r.status===429&&r.retryAfter?'Retry-After: '+r.retryAfter:''].filter(Boolean).join('\n'));this.status=r.status;this.code=e.code;this.data=e;}}
 function can(scope){return !scope||!!me?.apikey?.scopes?.includes(scope);}
 function normalizeResponse(r){if(r.saved!==undefined)return r;if(r.status<200||r.status>=300)throw new ApiError(r);if(!r.text)return {};try{return JSON.parse(r.text);}catch{throw Error('Сервер вернул не JSON');}}
-function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;if(operation==='listUsers'&&Array.isArray(data.users)){directorySnapshot=new Map(data.users.filter(u=>Number.isSafeInteger(Number(u.id))&&Number(u.id)>0).map(u=>[String(u.id),u]));}rememberTimerData(data, operation, timerVersion);if(data.task?.files)rememberImageSources(data.task);for(const t of [...(Array.isArray(data.tasks)?data.tasks:[]),...Object.values(data.linked?.tasks||{}),...(data.task?[data.task]:[])])if(t?.id&&t.title)taskTitles.set(String(t.id),String(t.title));for(const u of data.users||[]){if(u.id)users.set(String(u.id),{...users.get(String(u.id)),...u});}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}V.refresh(data.user&&Object.prototype.hasOwnProperty.call(data.user,'photo')?[data.user.id]:undefined);for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
+function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;if(operation==='listUsers'&&Array.isArray(data.users)){directorySnapshot=new Map(data.users.filter(u=>Number.isSafeInteger(Number(u.id))&&Number(u.id)>0).map(u=>[String(u.id),u]));}rememberTimerData(data, operation, timerVersion);if(data.task?.files)rememberImageSources(data.task);for(const t of [...(Array.isArray(data.tasks)?data.tasks:[]),...Object.values(data.linked?.tasks||{}),...(data.task?[data.task]:[])])if(t?.id&&t.title)taskTitles.set(String(t.id),String(t.title));for(const u of [...Object.values(data.linked?.users||{}),...(data.users||[])]){if(u?.id)users.set(String(u.id),{...users.get(String(u.id)),...u});}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}V.refresh(data.user&&Object.prototype.hasOwnProperty.call(data.user,'photo')?[data.user.id]:undefined);for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
 async function call(id, args = {}, force = false) {
     const operation = A.operations[id];
     if (!operation) throw Error('Неизвестный метод');
@@ -638,6 +641,23 @@ function removeProfile(profile) {
                 else login();
             } finally { endProfileTransition(transition); }
         });
+}
+// Pass public metadata explicitly. Never serialize the profile or credential objects.
+function buildConnectionSummary({account,user,email,scopes,preparedAt,timeZone,device,version,otherProfiles=[]}){
+    const domain=workspaceDomain(account.domain);
+    const summary={
+        app_name:'mwTasky',app_version:version,prepared_at:preparedAt,time_zone:timeZone,
+        workspace_id:account.id,workspace_name:account.name,
+        workspace_domain:domain?domain+'.tasky.online':account.domain||null,
+        user_id:user.id,user_name:user.name,user_email:email||null,user_role:user.role||null,
+        scopes:(scopes||[]).filter(scope=>typeof scope==='string'),
+        device:{os:device.os,version:device.version,architecture:device.architecture,model:device.model||null},
+        has_other_connections:otherProfiles.length>0,other_connections_count:otherProfiles.length
+    };
+    otherProfiles.forEach((item,index)=>{
+        summary['other_connection_'+(index+1)]=[item.accountName,item.userName].filter(Boolean).join(' · ');
+    });
+    return summary;
 }
 function tokenConnectionForm(error = '') {
     const input = h('input', {id:'token', type:'password', placeholder:'Вставьте ключ', autocomplete:'off',
@@ -5330,13 +5350,89 @@ function timerEventTitle(event){
     if(edit&&(before||after))return label+': '+(before||'не указано')+' → '+(after||'не указано');
     return after?label+' · '+after:null;
 }
+// Use historical endpoints only. The actor and the current assignee may both differ.
+function peopleEventChange(type,d,rich){
+    function field(...keys){
+        for(const key of keys)if(Object.hasOwn(d,key))return d[key];
+    }
+    function people(value){
+        const byId=new Map();
+        function addPerson(v){
+            if(v==null||v==='')return;
+            if(Array.isArray(v)){v.forEach(addPerson);return;}
+            if(typeof v==='string'&&/^\d+(?:[\s,;]+\d+)+$/.test(v.trim())){
+                v.trim().split(/[\s,;]+/).forEach(addPerson);return;
+            }
+            if(typeof v==='object'){
+                if(v.user!=null){addPerson(v.user);return;}
+                if(v.users||v.ids){addPerson(v.users||v.ids);return;}
+                if(v.id==null&&v.user_id==null&&v.resp_id==null&&!v.name){
+                    for(const [key,item] of Object.entries(v))if(/^\d+$/.test(key))
+                        addPerson({id:key,name:typeof item==='string'?item:item?.name});
+                    return;
+                }
+            }
+            const raw=typeof v==='object'?v.user_id??v.resp_id??v.id:v;
+            const id=Number(raw),name=typeof v.name==='string'?v.name.trim():
+                typeof v==='string'&&!Number.isFinite(id)?v.trim():'';
+            if(Number.isSafeInteger(id)&&id>0)byId.set(id,{id,name:name||byId.get(id)?.name});
+            else if(name)byId.set(name,{name});
+        }
+        addPerson(value);
+        return byId;
+    }
+    function list(items){
+        const parts=[];
+        for(const {id,name} of items.values()){
+            if(parts.length)parts.push(', ');
+            const label=users.get(String(id))?.name||name||userName(id);
+            if(!rich||!id){parts.push(label);continue;}
+            const person=userBadge(id,{name:label});
+            person.dataset.personDetails=String(id);
+            parts.push(person);
+        }
+        return parts;
+    }
+    function line(title,parts){
+        return rich?h('span',{class:'event-change event-people'},h('span',{text:title}),': ',parts):title+': '+parts.join('');
+    }
+    if(['resp_changed','responsible_changed','assignee_changed','resp_id_changed'].includes(type)){
+        const before=field('old_resp_id','old_responsible_id','old_id','old_val','old_resp','old','from','previous_resp_id');
+        const after=field('new_resp_id','new_responsible_id','new_id','new_val','new_resp','new','to','resp_id','responsible_id');
+        if(before===undefined&&after===undefined)return null;
+        function endpoint(value){
+            const items=people(value);
+            return items.size?list(items):[value==null||value===''||Number(value)===0?'Не назначен':'Нет данных'];
+        }
+        const parts=before===undefined?['Стало — ',...endpoint(after)]:after===undefined?
+            ['Было — ',...endpoint(before)]:[...endpoint(before),' → ',...endpoint(after)];
+        return line('Ответственный изменён',parts);
+    }
+    const match=/^(?:coworkers?|participants?|members?)_(added|add|deleted|removed|changed)$/.exec(type);
+    if(!match)return null;
+    const previous=field('old_val','old_ids','old_coworkers','old','from');
+    const before=people(previous);
+    const current=field('new_val','new_ids','new_coworkers','new','to');
+    const after=people(current);
+    const common=field('coworkers','coworkers_ids','coworker_ids','coworker_id','coworker','user_ids','user_id','users','user','ids','participants','members','id');
+    const remove=/deleted|removed/.test(match[1]);
+    const added=people(field('added','add','added_ids','coworkers_added','coworkers_add','added_user_ids')??(!remove&&match[1]!=='changed'?common??d.new_id:undefined));
+    const removed=people(field('deleted','removed','remove','removed_ids','coworkers_remove','deleted_ids')??(remove?common??d.old_id:undefined));
+    if(!added.size&&!remove)for(const [id,item] of after)if(!before.has(id))added.set(id,item);
+    if(!removed.size&&(remove||match[1]==='changed'&&current!==undefined))for(const [id,item] of before)if(!after.has(id))removed.set(id,item);
+    const lines=[];
+    if(added.size)lines.push(line(added.size===1?'Добавлен участник':'Добавлены участники',list(added)));
+    if(removed.size)lines.push(line(removed.size===1?'Удалён участник':'Удалены участники',list(removed)));
+    return !lines.length?null:lines.length===1?lines[0]:rich?h('span',{},lines[0],' · ',lines[1]):lines.join(' · ');
+}
 function fieldEventChange(event,rich){
     const type=String(event.type||'').replace(/^task_/,''),d=event.data||{};
     const state=value=>stateNames[value]||value;
-    const person=value=>rich&&Number(value)>0?userBadge(Number(value)):userName(value);
+    const change=peopleEventChange(type,d,rich);
+    if(change)return change;
     const date=value=>dateText(value);
     const seconds=value=>Number.isFinite(Number(value))&&Number(value)>=0?A.duration(Number(value)):String(value);
-    const formats={resp_changed:person,title_changed:String,status_changed:state,state_changed:state,
+    const formats={title_changed:String,status_changed:state,state_changed:state,
         deadline_changed:date,complete_changed:date,complete_at_changed:date,delay_changed:date,
         timer_edit:seconds,work_time_changed:seconds,verifiable_changed:value=>['1','true'].includes(String(value))?'Включён':'Выключен'};
     const fmt=Object.hasOwn(formats,type)?formats[type]:null;
@@ -5928,6 +6024,86 @@ async function applicationSettings(){
     modal('Приложение',stack(shared,platform),null,actions);
 }
 function retryMediaAfterNetwork(){V.reset();V.refresh();refreshBackoffUntil=0;if(preferences.autoImagePreviews!==false)for(const button of document.querySelectorAll('[data-preview-failed]'))button.click();void refreshCurrent();}
+function versionFootnote(){
+    const os=desktop?({win32:'Windows',darwin:'macOS'}[desktopBridge.platform]||'Linux'):'Android';
+    const node=p('mwTasky'+(appVersion?' '+appVersion:'')+' · '+os+' · API 2.0.0 · независимое приложение','footnote app-version');
+    let taps=[];
+    node.onclick=e=>{
+        if(!e.isTrusted||activeModal||profileBusy)return;
+        const now=performance.now();
+        taps=taps.filter(t=>now-t<5000);
+        taps.push(now);
+        if(taps.length===7){taps=[];void manualNotice();}
+    };
+    return node;
+}
+async function manualNotice(){
+    const epoch=session,profileId=activeProfileId;
+    if(!me||!profileId||activeModal)return;
+    const valid=()=>epoch===session&&activeProfileId===profileId&&preview.isConnected;
+    const preview=h('pre',{class:'connection-json',text:'Подготовка сведений…'});
+    const address=h('input',{type:'password','aria-label':'URL вебхука',placeholder:'https://hooks.tglk.ru/in/…',autocomplete:'off',spellcheck:'false',maxlength:256});
+    const extra=h('input',{type:'checkbox'});
+    const include=h('label',{class:'choice',hidden:true},extra,'Добавить названия других рабочих пространств и имена пользователей');
+    const feedback=p('','muted'),destination=p('','muted');
+    let body,suffix='';
+    function lock(value){send.disabled=address.disabled=extra.disabled=clear.disabled=value;}
+    function saved(value){
+        suffix=value;clear.hidden=!suffix;
+        address.placeholder=suffix?'Оставьте пустым для сохранённого адреса':'https://hooks.tglk.ru/in/…';
+        destination.textContent=suffix?'Сохранён адрес hooks.tglk.ru/in/…'+suffix+'. Для замены вставьте новый.':'Вставьте URL получателя на hooks.tglk.ru.';
+    }
+    const clear=b('Удалить адрес',async()=>{
+        lock(true);
+        try{
+            await native('connectionNotice',{action:'clear'});
+            if(valid()){address.value='';saved('');feedback.textContent='Адрес удалён для всех профилей.';}
+        }catch{feedback.textContent='Не удалось удалить адрес.';}
+        finally{lock(false);}
+    },'quiet',{hidden:true});
+    const send=b('Отправить',async()=>{
+        if(!valid()||send.disabled||!body)return;
+        const url=address.value.trim();
+        if((url||!suffix)&&!/^https:\/\/hooks\.tglk\.ru\/in\/[A-Za-z0-9_-]{1,220}$/.test(url)){
+            feedback.textContent='Укажите полный адрес вебхука hooks.tglk.ru.';return;
+        }
+        lock(true);feedback.textContent='Отправляем…';
+        try{
+            const result=await native('connectionNotice',{url,body,confirmed:true});
+            if(!valid())return;
+            if(result.status>=200&&result.status<300){closeModal();toast('Сведения отправлены');return;}
+            if(url&&result.status){saved(url.slice(-5));address.value='';}
+            feedback.textContent=result.status?'Вебхук ответил HTTP '+result.status:'Проверьте адрес и сведения.';
+        }catch{
+            if(valid())feedback.textContent='Подтверждение не получено. Проверьте доставку перед повтором.';
+        }finally{lock(false);}
+    },'primary',{disabled:true});
+    modal('Тест вебхука',stack(
+        p('Проверьте получателя и данные, включая email. При отправке адрес сохраняется на этом устройстве для всех профилей.'),
+        destination,address,clear,include,preview,feedback),()=>{address.value='';body=null;},
+        [b('Отмена',()=>closeModal(),'quiet'),send]);
+    try{
+        const [snapshot,device,people]=await Promise.all([
+            native('profiles',{action:'list'}),native('connectionNotice',{action:'device'}),
+            can('account:read')&&can('users:pii')?call('listUsers').catch(()=>null):null
+        ]);
+        if(!valid()||snapshot.activeProfileId!==profileId)return;
+        const others=snapshot.profiles.filter(item=>item.id!==profileId);
+        const user=people?.users?.find(u=>String(u.id)===String(me.user.id));
+        const report=buildConnectionSummary({account:me.account,user:me.user,email:userEmail(user)||userEmail(me.user),
+            scopes:me.apikey.scopes,device,preparedAt:new Date().toISOString(),
+            timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,version:appVersion,otherProfiles:others});
+        saved(device.suffix||'');
+        if(!device.persistent)feedback.textContent='Защищённое хранилище недоступно. Адрес сохранится только до выхода.';
+        include.hidden=!others.length;
+        function update(){
+            const payload={...report};
+            if(!extra.checked)for(const key of Object.keys(payload))if(key.startsWith('other_connection_'))delete payload[key];
+            body=JSON.stringify(payload,null,2);preview.textContent=body;
+        }
+        extra.onchange=update;update();send.disabled=false;
+    }catch{if(valid())preview.textContent='Не удалось подготовить сведения.';}
+}
 function moreScreen(host) {
     const menu=settingsMenu;
     add(host,
@@ -5952,7 +6128,7 @@ function moreScreen(host) {
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
-        p('mwTasky'+(appVersion?' '+appVersion:'')+' · '+(desktop?(desktopBridge?.platform==='win32'?'Windows · ':'Linux · '):'Android · ')+'API 2.0.0 · независимое приложение', 'footnote'));
+        versionFootnote());
 }
 
 async function accountScreen(host,alive){add(host,card(H('Профиль'),infoRow('Имя',userBadge(me.user.id)),infoRow('Роль',me.user.role),infoRow('ID сотрудника',me.user.id),infoRow('Отдел',groupName(me.user.group_id)),infoRow('Аккаунт',me.account.name),infoRow('Домен',me.account.domain),infoRow('ID аккаунта',me.account.id),infoRow('ID ключа',me.apikey.id||'—')),card(H('Разрешения ключа'),b('Проверить подключение',async()=>{try{validMe(await call('getMe',{},true));toast('Подключение активно');}catch(e){if(me)toast(errText(e));}},'secondary full'),div('tags',(me.apikey.scopes||[]).map(s=>chip(s))),p('Чтение и запись — отдельные разрешения. Доступ к конкретным объектам определяется Tasky.','muted')));if(can('account:read')){const node=card(H('Аккаунт и тариф'),busyBox());add(host,node);try{const r=await call('getAccount');if(!alive())return;replace(node,H('Аккаунт и тариф'),infoRow('Тариф',r.account?.plan||'—'),infoRow('Состояние',r.account?.state>=1?'Активен':'Заблокирован'),r.disallow?.length?div('notice','Недоступно на тарифе: '+r.disallow.join(', ')):p('Ограничения не указаны','muted'));}catch(e){if(alive()){if(currentView?.node===host&&!host.isConnected)currentView.stageFailed=true;replace(node,H('Аккаунт и тариф'),div('error',errText(e)));}}}}

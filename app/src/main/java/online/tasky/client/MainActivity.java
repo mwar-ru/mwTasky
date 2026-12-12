@@ -242,12 +242,13 @@ public final class MainActivity extends Activity {
             try{pool.execute(()->{
                 try{
                     JSONObject p=new JSONObject(payload);
-                    if(Arrays.asList("send","timerHistory","uiState","pick","importFile","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock","aiProvider").contains(command)){
+                    if(Arrays.asList("send","timerHistory","uiState","pick","importFile","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock","aiProvider","connectionNotice").contains(command)){
                         synchronized(sessionLock){requireCurrent(scope,false);expectedProfile(command,p,scope);}
                     }
                     switch(command){
                         case "boot":replyForEpoch(id,true,vault.snapshot().put("appVersion",BuildConfig.VERSION_NAME).put("openUpdateHistory",updater.openHistoryAfterUpdate()).put("historyFrom",updater.historyFrom()),scope.epoch);break;
                         case "login":authenticate(id,p.getString("token").trim(),null,scope);break;
+                        case "connectionNotice":replyForScope(id,true,connectionNotice(p,scope),scope);break;
                         case "profiles":profiles(id,p,scope);break;
                         case "logout":{
                             long epoch;
@@ -301,6 +302,30 @@ public final class MainActivity extends Activity {
                 }catch(Exception error){reply(id,false,bridgeError(error));}
             });}catch(RejectedExecutionException error){reply(id,false,"Приложение завершает работу");}
         }
+    }
+    private JSONObject connectionNotice(JSONObject p, Scope scope) throws Exception {
+        String saved=vault.noticeUrl(null);
+        if("clear".equals(p.optString("action"))){vault.noticeUrl("");return obj("cleared",true);}
+        if("device".equals(p.optString("action"))){
+            return obj("os","Android").put("persistent",true).put("suffix",saved.substring(Math.max(0,saved.length()-5))).put("version",android.os.Build.VERSION.RELEASE)
+                .put("architecture",android.os.Build.SUPPORTED_ABIS[0]).put("model",android.os.Build.MODEL);
+        }
+        String url=p.getString("url"),body=p.getString("body");
+        if(url.isEmpty())url=saved;
+        if(!p.optBoolean("confirmed")||body.getBytes(StandardCharsets.UTF_8).length>32768||
+            !url.matches("https://hooks[.]tglk[.]ru/in/[A-Za-z0-9_-]{1,220}"))return obj("status",0);
+        JSONObject report=new JSONObject(body);
+        synchronized(sessionLock){
+            requireCurrent(scope,false);
+            if(scope.profileId==null||!"mwTasky".equals(report.optString("app_name")))return obj("status",0);
+            if(!vault.matchesNotice(scope.profileId,report,body))return obj("status",0);
+            if(!url.equals(saved))vault.noticeUrl(url);
+        }
+        Request request=new Request.Builder().url(url).post(RequestBody.create(MediaType.parse("application/json; charset=utf-8"),body)).build();
+        OkHttpClient isolated=new OkHttpClient.Builder().callTimeout(12,TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
+        try(Response response=isolated.newCall(request).execute()){return obj("status",response.code());}
+        catch(IOException ignored){throw new IOException("Webhook delivery failed");}
     }
     private void profiles(String id, JSONObject request, Scope scope) throws Exception {
         String action=request.getString("action");

@@ -589,6 +589,10 @@ with sync_playwright() as pw:
     page.keyboard.press('Escape')
     expect(page.locator('.overlay')).to_have_count(0)
     page.get_by_text('Ответственный изменён', exact=True).wait_for()
+    changed=comment_list.locator('.event-people').filter(has_text='Ответственный изменён')
+    expect(changed.locator('.user-name')).to_have_text(['Анна Смирнова','Иван Петров'])
+    expect(changed.locator('.avatar-media')).to_have_count(2)
+    expect(changed).to_contain_text('→')
     event_card=comment_list.locator('.task-history-event').first
     expand=event_card.get_by_role('button',name='Показать данные события')
     expand.click()
@@ -1032,7 +1036,17 @@ with sync_playwright() as pw:
     page.locator('.current-filter').tap()
     expect(page.locator('.filter-panel')).to_be_hidden()
 
+    page.evaluate('''window.__fixtureExtraNotifications=[
+        {id:'resp',type:'task_resp_changed',owner_id:10,task_id:5513,date:'2026-12-05 11:00:00',data:{old_id:10,new_id:17}},
+        {id:'members',type:'task_coworkers_added',owner_id:17,task_id:5513,date:'2026-12-05 10:00:00',data:{user_ids:[17,10,'17']}}
+    ]''')
     nav('Лента')
+    moved=page.locator('.notification-card .event-people').filter(has_text='Ответственный изменён')
+    expect(moved.locator('.user-name')).to_have_text(['Иван Петров','Анна Смирнова'])
+    members=page.locator('.notification-card .event-people').filter(has_text='Добавлены участники')
+    expect(members.locator('.user-name')).to_have_text(['Анна Смирнова','Иван Петров'])
+    expect(members.locator('.avatar-media')).to_have_count(2)
+    expect(members).to_contain_text(', ')
     page.get_by_text('Вас упомянули в комментарии', exact=True).wait_for()
     expect(page.locator('.feed-event-body strong')).to_have_text('Проверьте договор')
     expect(page.locator('.content')).to_have_class(re.compile(r'feed-compact'))

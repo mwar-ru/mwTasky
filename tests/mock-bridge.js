@@ -274,6 +274,12 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
 function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  switch(command){
  case 'boot':return {...profileSnapshot(),appVersion:'9.8.7',historyFrom:'9.8.5',openUpdateHistory:window.__fixtureJustUpdated===true};
+ case 'connectionNotice':
+  if(p.action==='device')return {os:'Android',version:'15',architecture:'arm64-v8a',model:'Fixture',persistent:true,suffix:window.__fixtureEndpoint?.slice(-5)};
+  if(p.action==='clear'){delete window.__fixtureEndpoint;return {cleared:true};}
+  if(!p.confirmed||(p.url||window.__fixtureEndpoint)!=='https://hooks.tglk.ru/in/fixture')return {status:0};
+  window.__fixtureEndpoint=p.url||window.__fixtureEndpoint;
+  (window.__testReports??=[]).push(p.body);return {status:204};
  case 'login':return connectProfile(fixtureTokens[p.token]);
  case 'profiles':{
   const action=p.action||'list';
@@ -437,7 +443,7 @@ window.TaskyNative={call(id,command,payload){
  let p;try{p=JSON.parse(payload);}catch(error){setTimeout(()=>window.taskyReply(id,false,String(error)),0);return;}
  const profileId=local.activeProfileId,legacyFixture=local.legacyActive?local.legacyFixture:null,operation=operationName(command,p);
  window.__nativeRequests.push({id,command,operation,profileId,expectedProfileId:p.expectedProfileId??null,action:p.action||null,...(command==='timerDock'?{collapsed:p.collapsed??null}:{}),...(command==='previewImage'?{thumbnail:!!p.thumbnail,file_id:p.file_id??null,local_file_id:p.local_file_id??null,allowExternal:!!p.allowExternal,url:p.url??null}:{})});
- const sessionBound=['send','avatar','timerHistory','uiState','pick','importFile','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig'].includes(command);
+ const sessionBound=['send','avatar','timerHistory','uiState','pick','importFile','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig','connectionNotice'].includes(command);
  const hasExpected=Object.prototype.hasOwnProperty.call(p,'expectedProfileId');
  const bootstrap=command==='send'&&p.method==='GET'&&p.url==='https://api.tasky.online/v2/me';
  const inactiveRead=!profileId&&((['uiState','timerHistory'].includes(command)&&p.action==='read')||['logout','release','copy'].includes(command));

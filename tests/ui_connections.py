@@ -329,6 +329,31 @@ with sync_playwright() as pw:
 
     # Session exit retains all profiles. Removing one is a separate confirmation.
     nav(page, 'Настройки')
+    version=page.locator('.app-version')
+    assert not page.evaluate("window.__nativeRequests.some(x=>x.command==='connectionNotice')")
+    version.click(click_count=6)
+    expect(page.locator('.connection-json')).to_have_count(0)
+    version.click()
+    preview=page.locator('.connection-json')
+    expect(preview).to_contain_text('mwTasky')
+    original=json.loads(preview.text_content())
+    assert original['app_name']=='mwTasky' and original['app_version']=='9.8.7'
+    assert original['workspace_id']==4317 and original['user_id']==71
+    assert original['other_connections_count']==2 and 'other_connection_1' not in original
+    assert not page.evaluate('window.__testReports?.length')
+    page.get_by_role('checkbox',name=re.compile('Добавить названия других')).check()
+    reviewed=preview.text_content()
+    assert 'other_connection_2' in json.loads(reviewed)
+    assert 'fixture-token' not in reviewed and primary['keyId'] not in reviewed
+    page.get_by_label('URL вебхука').fill('https://hooks.tglk.ru/in/fixture')
+    page.locator('.overlay').get_by_role('button',name='Отправить',exact=True).click()
+    expect(preview).to_have_count(0)
+    assert page.evaluate('window.__testReports')==[reviewed]
+    version.click(click_count=7)
+    page.locator('.overlay').get_by_role('button',name='Удалить адрес').click()
+    expect(page.locator('.overlay')).to_contain_text('Адрес удалён')
+    page.locator('.overlay').get_by_role('button',name='Отмена',exact=True).click()
+    assert page.evaluate('window.__testReports')==[reviewed]
     btn(page, 'Выйти из подключения').click()
     btn(page, 'Подтвердить').click()
     page.get_by_label('API-ключ', exact=True).wait_for()
