@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
     private final Map<String,SelectedFile> files = new ConcurrentHashMap<>();
     private final Map<String,ImportFile> imports = new HashMap<>();
     private final Set<String> profilePhotoJobs = new HashSet<>();
+    private volatile boolean soundPicker;
     private volatile String pickerId, exportId;
     private volatile long pickerEpoch, exportEpoch;
     private volatile File exportFile;
@@ -95,7 +96,7 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         FrameLayout root=new FrameLayout(this);root.setBackgroundColor(bg);web=new WebView(this);web.setBackgroundColor(bg);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
         if(android.os.Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(i.left,i.top,i.right,i.bottom);return WindowInsets.CONSUMED;});
-        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);WebView.setWebContentsDebuggingEnabled(false);
+        WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setMediaPlaybackRequiresUserGesture(false);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);WebView.setWebContentsDebuggingEnabled(false);
         WebViewAssetLoader loader=new WebViewAssetLoader.Builder().addPathHandler("/assets/",new WebViewAssetLoader.AssetsPathHandler(this)).build();
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !HOME.equals(r.getUrl().toString());}
@@ -242,7 +243,7 @@ public final class MainActivity extends Activity {
             try{pool.execute(()->{
                 try{
                     JSONObject p=new JSONObject(payload);
-                    if(Arrays.asList("send","timerHistory","uiState","pick","importFile","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock","aiProvider","connectionNotice").contains(command)){
+                    if(Arrays.asList("send","timerHistory","uiState","pick","importFile","release","logout","copy","previewImage","deviceNotifications","projectIconImport","timerDock","aiProvider","soundFile","connectionNotice").contains(command)){
                         synchronized(sessionLock){requireCurrent(scope,false);expectedProfile(command,p,scope);}
                     }
                     switch(command){
@@ -281,6 +282,10 @@ public final class MainActivity extends Activity {
                             if(response!=null)replyForEpoch(id,true,response,scope.epoch);
                             break;
                         }
+                        case "soundFile":
+                            if(p.optBoolean("pick"))pick(id,obj("sound",true),scope.epoch);
+                            else replyForEpoch(id,true,readSound(p.getString("path")),scope.epoch);
+                            break;
                         case "pick":pick(id,p,scope.epoch);break;
                         case "importFile":replyForEpoch(id,true,importFile(p,scope),scope.epoch);break;
                         case "release":{
@@ -591,13 +596,32 @@ public final class MainActivity extends Activity {
     }
     private static HttpUrl trusted(String raw){HttpUrl url=HttpUrl.get(raw);String path=url.encodedPath().toLowerCase(Locale.ROOT);if(!"https".equals(url.scheme())||!HOST.equals(url.host())||url.port()!=443||!url.username().isEmpty()||!url.password().isEmpty()||url.fragment()!=null||!path.startsWith("/v2/")||path.contains("%2f")||path.contains("%5c")||path.contains("%25")||path.contains("\\"))throw new IllegalArgumentException();return url;}
     private int nextRequestCode(){requestSequence++;if(requestSequence>60000)requestSequence=1000;return requestSequence;}
+    private JSONObject readSound(String path)throws Exception{
+        Uri uri=Uri.parse(path);
+        if(!"content".equals(uri.getScheme()))throw new IOException();
+        boolean granted=false;
+        for(UriPermission permission:getContentResolver().getPersistedUriPermissions())
+            if(permission.isReadPermission()&&uri.equals(permission.getUri())){granted=true;break;}
+        if(!granted||!String.valueOf(getContentResolver().getType(uri)).startsWith("audio/"))throw new IOException();
+        try(InputStream input=getContentResolver().openInputStream(uri);
+            ByteArrayOutputStream data=new ByteArrayOutputStream()){
+            if(input==null)throw new IOException();
+            byte[] buf=new byte[16384];
+            for(int n;(n=input.read(buf))!=-1;){
+                if(data.size()+n>5242880)throw new IOException();
+                data.write(buf,0,n);
+            }
+            return obj("audio",android.util.Base64.encodeToString(data.toByteArray(),android.util.Base64.NO_WRAP));
+        }
+    }
     private void pick(String id,JSONObject p,long epoch){
         final boolean multi=p.optBoolean("multiple"),photo=p.optBoolean("photo");
         runOnUiThread(()->{synchronized(sessionLock){
             if(pickerId!=null||epoch!=session||destroyed){reply(id,false,"Выбор файлов недоступен");return;}
-            pickerId=id;pickerEpoch=epoch;pickerRequest=nextRequestCode();
+            soundPicker=p.optBoolean("sound");pickerId=id;pickerEpoch=epoch;pickerRequest=nextRequestCode();
             Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(photo?"image/*":"*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                .setType(soundPicker?"audio/*":photo?"image/*":"*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,multi).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if(soundPicker)intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
             if(photo)intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/jpeg","image/png"});
             try{startActivityForResult(intent,pickerRequest);}catch(Exception error){pickerId=null;reply(id,false,"Не удалось открыть файлы");}
         }});
@@ -605,6 +629,17 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);
         if(request==TOKEN_AUTH_REQUEST){TokenReveal reveal=pendingReveal;pendingReveal=null;if(reveal!=null){if(result==RESULT_OK)new android.os.Handler(android.os.Looper.getMainLooper()).post(()->showToken(reveal));else reply(reveal.requestId,true,obj("revealed",false));}return;}
         synchronized(sessionLock){
+        if(request==pickerRequest&&pickerId!=null&&soundPicker){
+            String id=pickerId;pickerId=null;soundPicker=false;
+            Uri uri=data==null?null:data.getData();
+            if(result!=RESULT_OK||uri==null||pickerEpoch!=session){reply(id,true,new JSONObject());return;}
+            try{
+                if(!"content".equals(uri.getScheme()))throw new IOException();
+                getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                replyForEpoch(id,true,obj("path",uri.toString()),pickerEpoch);
+            }catch(Exception e){reply(id,false,"Нет доступа к аудиофайлу");}
+            return;
+        }
         if(request==pickerRequest&&pickerId!=null){String id=pickerId;long epoch=pickerEpoch;pickerId=null;if(result!=RESULT_OK||data==null){reply(id,true,new JSONArray());return;}List<Uri> uris=new ArrayList<>();if(data.getClipData()!=null){for(int i=0;i<data.getClipData().getItemCount();i++)uris.add(data.getClipData().getItemAt(i).getUri());}else if(data.getData()!=null)uris.add(data.getData());pool.execute(()->{List<String> added=new ArrayList<>();try{if(uris.size()>10||epoch!=session||files.size()+uris.size()>50)throw new IOException();JSONArray out=new JSONArray();for(Uri u:uris){if(!"content".equals(u.getScheme()))throw new IOException();String name="file",mime=getContentResolver().getType(u);long size=-1;try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){if(c!=null&&c.moveToFirst()){if(!c.isNull(0))name=c.getString(0);if(!c.isNull(1))size=c.getLong(1);}}if(mime==null)mime="application/octet-stream";name=safeName(name);if(size>limit(mime))throw new IOException();String handle=UUID.randomUUID().toString();synchronized(sessionLock){if(epoch!=session||files.size()+imports.size()>=50)throw new IOException();files.put(handle,new SelectedFile(u,name,mime,size));}added.add(handle);out.put(obj("id",handle).put("name",name).put("mime",mime).put("size",size));}replyForEpoch(id,true,out,epoch);}catch(Exception e){for(String handle:added)files.remove(handle);reply(id,false,"Не удалось выбрать файлы: максимум 10; изображения до 15 МБ, остальные до 100 МБ");}});}
 
     }}

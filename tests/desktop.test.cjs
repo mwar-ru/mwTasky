@@ -318,3 +318,22 @@ test('resume the verified release across restarts, redirects and ignored ranges'
     }
     assert.equal(new U.TransferMeter(10000,0,8000).sample(8500,1000).bytesPerSecond,500);
 });
+
+test('sound preferences carry a local path and fallback tone without file contents',()=>{
+ const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-sounds-'));
+ try{
+    const a={accountId:7,userId:18,keyId:'sound-demo',token:'tasky_sound_fixture_long_token',uiState:{},sharedConfig:{folder:dir}};
+    C.sync(a);
+    const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));
+    delete legacy.settings.ui.sounds;
+    fs.writeFileSync(file,JSON.stringify(legacy));
+    a.uiState.sounds={enabled:true,volume:47,events:{mention:{tone:6,file:'/sounds/ping.wav',audio:'not-shared'}}};
+    C.sync(a);
+    const b={...structuredClone(a),uiState:{},sharedConfig:{folder:dir}};
+    C.sync(b);
+    assert.deepEqual(b.uiState.sounds.events.mention,{tone:6,file:'/sounds/ping.wav'});
+    assert.equal(b.uiState.sounds.volume,47);
+    assert.equal(b.uiState.sounds.enabled,true);
+    assert.equal(fs.readFileSync(file,'utf8').includes('not-shared'),false);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

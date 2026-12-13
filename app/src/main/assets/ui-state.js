@@ -62,6 +62,32 @@
             autoSplit:source.autoSplit!==false,
             compactionThreshold:Number.isInteger(threshold)&&threshold>=10&&threshold<=99?threshold:85};
     }
+    function feedTone(event){
+        const type=String(event.type||'').replace(/^task_/,'');
+        if(/mention/.test(type))return 'mention';
+        if(/resp|assign/.test(type))return 'responsible';
+        if(/comment/.test(type))return 'comment';
+        if(/coworker|member|participant/.test(type))return 'member';
+        if(/^(closed|done|completed|complete)$/.test(type)||['done','closed'].includes(event.data?.new_state))return 'done';
+        return 'other';
+    }
+    function prioritySound(events,cfg,userId){
+        if(!cfg.enabled)return;
+        const found=new Set(events.filter(e=>Number(e.owner_id)!==Number(userId)&&
+            (!cfg.unreadOnly||Number(e.readed)===0)).map(feedTone));
+        return ['mention','responsible','comment','member','done','other'].find(k=>{
+            const item=cfg.events[k];
+            return found.has(k)&&(item.file||item.tone);
+        });
+    }
+    function normalizeSounds(value){
+        const cfg=object(value),events={},raw=object(cfg.events);
+        for(const [key,fallback] of Object.entries({mention:3,responsible:4,comment:1,member:5,done:7,other:6,answer:2,error:8})){
+            const item=object(raw[key]);
+            events[key]={tone:Number.isInteger(item.tone)&&item.tone>=0&&item.tone<=8?item.tone:fallback,file:text(item.file,2048)};
+        }
+        return {enabled:cfg.enabled===true,unreadOnly:cfg.unreadOnly===true,volume:Number.isInteger(cfg.volume)?Math.max(0,Math.min(100,cfg.volume)):65,events};
+    }
     function defaults() {
         return {
             version:1, recentDoneHours:24, autoImagePreviews:true, appearance:defaultAppearance(),
@@ -69,7 +95,7 @@
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
-            boards:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', userPresets:[], ai:normalizeAI({})
+            boards:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
         };
     }
     function sort(value, project) {
@@ -122,6 +148,7 @@
         const source = object(value), result = defaults();
         if (own(source, 'version') && source.version !== 1) throw Error('Эта версия настроек пока не поддерживается');
         result.ai=normalizeAI(source.ai);
+        result.sounds=normalizeSounds(source.sounds);
         result.appearance=normalizeAppearance(source.appearance);
         if(typeof source.autoImagePreviews==='boolean')result.autoImagePreviews=source.autoImagePreviews;
         if(Number.isInteger(source.recentDoneHours)&&source.recentDoneHours>=0&&source.recentDoneHours<=168)result.recentDoneHours=source.recentDoneHours;
@@ -258,7 +285,7 @@
     window.TaskyPreferences = {
         defaultAIContext,
         configure(options) { bridge = options.native; onError = options.onError || onError; onStatus = options.onStatus || onStatus; },
-        defaults, normalize, normalizeAppearance, activate, save, flush, reset,
+        defaults, normalize, normalizeAppearance, prioritySound, activate, save, flush, reset,
         status:() => ({ready, profileId, error:failure, pending:!!pending})
     };
 })();

@@ -294,7 +294,7 @@ let projectDirectoryPending = null, projectDirectoryIds = null;
 let projectDirectoryLoadedAt = 0, projectDirectoryRevision = -1;
 let historyFrom='',appVersion='',reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
 function native(command, parameters = {}) {
-    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig', 'aiProvider', 'aiStop', 'connectionNotice'];
+    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig', 'aiProvider', 'aiStop', 'soundFile', 'trayTask', 'connectionNotice'];
     const payload = scoped.includes(command) && activeProfileId ? {...parameters, expectedProfileId:activeProfileId} : parameters;
     if(desktopBridge)return desktopBridge.request(command,payload).then(result=>{if(!result?.ok)throw Error(result?.error||'Ошибка системного интерфейса');return result.value;});
     return new Promise((resolve, reject) => {
@@ -387,7 +387,7 @@ class ApiError extends Error{constructor(r){let data;try{data=JSON.parse(r.text)
 function can(scope){return !scope||!!me?.apikey?.scopes?.includes(scope);}
 function normalizeResponse(r){if(r.saved!==undefined)return r;if(r.status<200||r.status>=300)throw new ApiError(r);if(!r.text)return {};try{return JSON.parse(r.text);}catch{throw Error('Сервер вернул не JSON');}}
 function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;if(operation==='listUsers'&&Array.isArray(data.users)){directorySnapshot=new Map(data.users.filter(u=>Number.isSafeInteger(Number(u.id))&&Number(u.id)>0).map(u=>[String(u.id),u]));}rememberTimerData(data, operation, timerVersion);if(data.task?.files)rememberImageSources(data.task);for(const t of [...(Array.isArray(data.tasks)?data.tasks:[]),...Object.values(data.linked?.tasks||{}),...(data.task?[data.task]:[])])if(t?.id&&t.title)taskTitles.set(String(t.id),String(t.title));for(const u of [...Object.values(data.linked?.users||{}),...(data.users||[])]){if(u?.id)users.set(String(u.id),{...users.get(String(u.id)),...u});}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}V.refresh(data.user&&Object.prototype.hasOwnProperty.call(data.user,'photo')?[data.user.id]:undefined);for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
-async function call(id, args = {}, force = false) {
+async function call(id, args = {}, force = false,monitor=false) {
     const operation = A.operations[id];
     if (!operation) throw Error('Неизвестный метод');
     if (profileBusy && operation.method !== 'GET') throw Error('Дождитесь завершения переключения подключения.');
@@ -402,6 +402,7 @@ async function call(id, args = {}, force = false) {
     const work = (async () => {
         const result = normalizeResponse(await native('send', request));
         if (epoch !== session) throw Error('Сессия изменена');
+        if(id==='listNotifications'&&args.query?.category==='active'&&!args.query.before_id&&!monitor&&result.events)hearFeed(result.events);
         if (get) {
             if (revision === dataRevision) {
                 remember(result, id, timerVersion);
@@ -431,6 +432,7 @@ async function call(id, args = {}, force = false) {
 }
 
 function clearSession() {
+    feedWatch=null;dockTraySignature='';playSerial++;soundSource?.stop();
     closeImageScreen();
     aiClose();historyScanRetry=0;
     aiRestoredProfile=null;aiUnread.clear();
@@ -749,7 +751,11 @@ async function startSession(data, profileId) {
         toast(preferenceLoadError);
     }
     route = {name:can('tasks:read') ? 'tasks' : can('projects:read') ? 'projects' : can('notifications:read') ? 'notifications' : 'more'};
+    feedWatch={ready:false,since:'',seen:new Set(),count:0,next:0};
     draw();
+    if(can('notifications:read')&&!window.__fixtureDisableAutoRefresh){
+        void scanNotifications();
+    }
     loadTimer();
     refreshProfiles().catch(() => {});
     presentTaskLink();
@@ -1067,7 +1073,7 @@ function nav(){
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
         },'desktop-brand sidebar-toggle'),
-        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t})],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,style:'--accent-angle:'+accentAngle('nav:'+k)})),
+        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,style:'--accent-angle:'+accentAngle('nav:'+k)})),
             can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null),
         div('sidebar-bottom',div('sidebar-timer-slot'),b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Рабочие пространства',title:me.user.name+' · '+me.account.name})));
 }
@@ -1077,7 +1083,7 @@ function feedCompanion(){
     const list=div('desktop-companion-list');
     const panel=h('aside',{class:'desktop-companion feed-companion','aria-label':recent?'Недавние задачи':'Лента'},
         div('desktop-companion-head',H(recent?'Недавние задачи':'Лента'),recent?null:b('К ленте',back,'quiet')),list);
-    const open=(id,replace)=>go('task',{id,fromFeed:true},replace);
+    const open=(id,replace,feedId)=>go('task',{id,fromFeed:true,feedId},replace);
     if(recent){
         const ids=[...preferences.recentTaskIds],epoch=session;
         const show=tasks=>replace(list,...(tasks.length?tasks.map(task=>b([h('strong',{text:task.title}),status(task.state)],
@@ -1095,10 +1101,28 @@ function feedCompanion(){
             observer.observe(panel);
         }
     }else{
-        const events=history.at(-1)?.feedEvents||[];
-        for(const e of events)add(list,b([h('strong',{text:e.title}),p(e.summary,'feed-rail-summary'),p(e.date,'muted')],
-            ()=>e.id?open(e.id,true):modal('Уведомление',p(e.summary||e.title)),
-            'desktop-task-link'+(e.id&&Number(e.id)===Number(route.id)?' active':'')));
+        const source=history.at(-1),events=source?.feedEvents||[];
+        let current;
+        for(const e of events){
+            const selected=route.feedId?route.feedId===e.feedId:e.id&&Number(e.id)===Number(route.id);
+            const item=b([
+                div('rail-byline',e.owner?userAvatar(e.owner,{size:'small'}):null,e.owner?userLabel(e.owner):'Tasky',
+                    h('time',{text:e.date}),e.unread?div('notification-dot unread'):null),
+                h('strong',{text:e.id?notificationTaskText(e.id):e.title}),
+                p(e.summary||e.title,'feed-rail-summary')
+            ],()=>{
+                source.railTop=list.scrollTop;
+                if(e.id)open(e.id,true,e.feedId);
+                else modal('Уведомление',p(e.summary||e.title));
+            },'desktop-task-link rail-notice'+(selected?' active':''),{'aria-current':selected?'page':undefined});
+            if(selected)current=item;
+            list.append(item);
+        }
+        requestAnimationFrame(()=>{
+            if(!list.isConnected)return;
+            if(source?.railTop!=null)list.scrollTop=source.railTop;
+            else current?.scrollIntoView({block:'nearest'});
+        });
     }
     return panel;
 }
@@ -1115,7 +1139,7 @@ function desktopCompanion(){
     const signature=JSON.stringify(selected.map(id=>[id,timerTasks.get(String(id))?.title,timerTasks.get(String(id))?.state,taskTimerModel(id).known,taskTimerModel(id).running,taskTimerModel(id).work_time,route.id]));
     panel.dataset.signature=signature;
     for(const [index,id] of selected.entries()){const task=timerTasks.get(String(id)),model=taskTimerModel(id),active=Number(route.id)===id;
-        add(list,b([h('span',{class:'desktop-task-name',text:task.title||'Задача #'+id}),row(status(task.state),timerCounter(model,'desktop-task-time timer-digits')),activityLine(id)],()=>{if(!active)go('task',{id},true);},'desktop-task-link '+(active?'active':''),{'aria-current':active?'page':undefined,'data-desktop-task-id':String(id),'data-card-tone':String(index%2)}));}
+        add(list,b([h('span',{class:'desktop-task-name',text:task.title||'Задача #'+id}),row(task.resp_id?userAvatar(task.resp_id,{size:'small'}):null,status(task.state),timerCounter(model,'desktop-task-time timer-digits')),activityLine(id)],()=>{if(!active)go('task',{id},true);},'desktop-task-link '+(active?'active':''),{'aria-current':active?'page':undefined,'data-desktop-task-id':String(id),'data-card-tone':String(index%2)}));}
     if(!selected.length)add(list,empty('Откройте список задач, чтобы переключаться между ними здесь.'));
     return panel;
 }
@@ -3656,9 +3680,28 @@ new MutationObserver(records=>{
         node.nodeType===1&&(node.matches('.comment-composer,.timer-dock,.task-topbar')||
         node.querySelector('.comment-composer,.timer-dock,.task-topbar')))))queueDockLayout();
 }).observe(app,{childList:true,subtree:true});
+let dockTraySignature='';
+async function startDockTask({id,profile}){
+    if(profile!==activeProfileId||displayedTimer()?.id!==id||timerBusy)return;
+    try{
+        const {timer}=await call('getActiveTimer',{},true);
+        if(timer){void loadTimer(true);return;}
+        const {task}=await call('getTask',{path:{task_id:id}},true);
+        if(profile===activeProfileId&&displayedTimer()?.id===id&&task?.state==='open'&&isMyTimerTask(task)&&!activeTimer)
+            await timerAction(id,'start');
+    }catch{void loadTimer(true);}
+}
 function refreshTimerDock() {
     const previous=app.querySelector('.timer-dock'),slot=app.querySelector('.sidebar-timer-slot'),side=sideLayout(),compact=compactSidebar();
     const model=me?displayedTimer():null;
+    if(desktopBridge&&activeProfileId){
+        const task=model&&!model.running?{id:model.id,title:model.title,total:model.total,canStart:model.canStart}:null;
+        const signature=JSON.stringify([activeProfileId,task]);
+        if(signature!==dockTraySignature){
+            dockTraySignature=signature;
+            native('trayTask',{task}).catch(()=>{dockTraySignature='';});
+        }
+    }
     const routeHidden=!model||(!side&&(route.name==='more'||(route.name==='task'&&String(route.id)===String(model.id))));
     const signature=model?timerSignature(model):null;
     const matches=!!dockCollapsed&&!!signature&&!!model;
@@ -3921,7 +3964,7 @@ window.addEventListener('focus', resumeTimerSync);
 document.addEventListener('visibilitychange', resumeTimerSync);
 setInterval(tickTimerCounters, 1000);setInterval(tickDeadlines,1000);setInterval(hydrateLoadedActivity,900);setInterval(reloadSharedPreferences,2000);
 window.taskyRefreshNow=refreshCurrent;
-if(!window.__fixtureDisableAutoRefresh)setInterval(refreshCurrent,15000);
+if(!window.__fixtureDisableAutoRefresh){setInterval(refreshCurrent,15000);setInterval(scanNotifications,5000);}
 function stateSwitch(current,setter,labels=states){return div('chips',labels.map(([value,title])=>b(title,()=>setter(value),'filter-chip '+(current===value?'selected':''))));}
 function applyTaskPreset(preset) {
     if (!taskPresets.some(([key]) => key === preset)) return;
@@ -5408,6 +5451,21 @@ function peopleEventChange(type,d,rich){
             ['Было — ',...endpoint(before)]:[...endpoint(before),' → ',...endpoint(after)];
         return line('Ответственный изменён',parts);
     }
+    if(/^coworkers?_(?:attach|detach)$/.test(type)){
+        const items=people(d.users);
+        if(!items.size)for(const [id,item] of people(d.coworker_id??d.user_id))items.set(id,item);
+        if(!items.size)return null;
+        const title=type.endsWith('detach')?(items.size===1?'Участник удалён':'Участники удалены'):
+            (items.size===1?'Участник добавлен':'Участники добавлены');
+        if(!rich)return title+': '+list(items).join('');
+        const faces=[...items.values()].map(({id,name})=>{
+            if(!id)return name;
+            const face=userAvatar(id,{size:'small',name:name||userName(id)});
+            face.title=name||userName(id);
+            return face;
+        });
+        return h('span',{class:'event-members'},h('span',{text:title}),h('span',{class:'coworker-avatars'},faces));
+    }
     const match=/^(?:coworkers?|participants?|members?)_(added|add|deleted|removed|changed)$/.exec(type);
     if(!match)return null;
     const previous=field('old_val','old_ids','old_coworkers','old','from');
@@ -5822,15 +5880,16 @@ function notificationsScreen(host,alive){
             void resolveNotificationComment(e,text).then(full=>{
                 if(!alive())return;
                 if(full!==null){resolved=true;text=full;replace(detail,markdown(full,true,context()));replace(fullState);V.refresh();}
-                else{resolved=true;replace(fullState,p('Полный комментарий не найден. Показан текст уведомления.','muted'),can('tasks:read')?b('Открыть комментарии',()=>go('task',{id:e.task_id,fromFeed:true,panel:'comments'}),'quiet'):null);}
+                else{resolved=true;replace(fullState,p('Полный комментарий не найден. Показан текст уведомления.','muted'),can('tasks:read')?b('Открыть комментарии',()=>go('task',{id:e.task_id,feedId:e.id,fromFeed:true,panel:'comments'}),'quiet'):null);}
             }).catch(error=>{if(alive())replace(fullState,p('Не удалось загрузить полный комментарий: '+errText(error),'muted'),b('Повторить',loadFull,'quiet'));}).finally(()=>{loading=false;});
         }
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
-        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,fromFeed:true});else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
+        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,feedId:e.id,fromFeed:true});else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},div('notification-dot '+(e.readed===0?'unread':'')),div('grow',row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type))),e.readed===0?chip('Новое','state-open'):null),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
-        node.feedEntry={id:e.task_id,title:eventChangeTitle(e)||node.querySelector('strong').textContent,
-            summary:[e.task_id?notificationTaskText(e.task_id):'',comment?text:detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
+        const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
+        node.feedEntry={id:e.task_id,feedId:e.id,owner:e.owner_id,unread:Number(e.readed)===0,title,
+            summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
     },{empty:'Уведомлений нет',prepare:selection.prepare,accept:selection.accept,afterRender(){
@@ -5839,6 +5898,137 @@ function notificationsScreen(host,alive){
         if(count)skipped.textContent='Не удалось проверить дату создания задач: '+count+'. Их события пропущены.';
     }});
 }
+const toneNames=['Без звука','Капля','Искра','Колокол','Ступени','Созвучие','Отголосок','Готово','Спад'];
+const toneNotes=[[],[740,980],[1150,1440],[660,990,1320],[500,630,750],[523,784],[587,440],[784,988,1175],[494,370,294]];
+let soundContext,soundSource,playSerial=0;
+async function playTone(key,preview=false,cfg=preferences.sounds){
+    if(!cfg||(!preview&&!cfg.enabled)||!cfg.volume)return;
+    const {tone,file}=cfg.events[key];
+    if(!tone&&!file)return;
+    const serial=++playSerial,epoch=session;
+    try{
+        const ctx=soundContext??=new AudioContext();
+        if(ctx.state==='suspended')await ctx.resume();
+        if(serial!==playSerial||epoch!==session)return;
+        let buffer;
+        if(file)try{
+            const {audio}=await native('soundFile',{path:file});
+            const data=Uint8Array.from(atob(audio),c=>c.charCodeAt(0));
+            buffer=await ctx.decodeAudioData(data.buffer);
+        }catch{if(preview)toast('Файл недоступен. Используется резервный звук.');}
+        if(serial!==playSerial||epoch!==session)return;
+        soundSource?.stop();
+        const out=ctx.createGain();out.gain.value=cfg.volume/100;out.connect(ctx.destination);
+        const start=ctx.currentTime;
+        soundSource={stop:()=>out.disconnect()};
+        if(buffer){
+            const source=ctx.createBufferSource();source.buffer=buffer;source.connect(out);
+            source.start(start,0,Math.min(buffer.duration,10));
+        }else toneNotes[tone].forEach((frequency,i)=>{
+            const osc=ctx.createOscillator(),gain=ctx.createGain(),at=start+i*.105;
+            osc.frequency.value=frequency;
+            gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.32,at+.009);
+            gain.gain.exponentialRampToValueAtTime(.0001,at+.37);
+            osc.connect(gain);gain.connect(out);osc.start(at);osc.stop(at+.38);
+        });
+    }catch{if(preview)toast('Звук недоступен на устройстве.');}
+}
+function soundSettings(cfg){
+    const box=card(H('Звуки приложения')),enabled=h('input',{type:'checkbox',checked:cfg.enabled});
+    enabled.onchange=()=>cfg.enabled=enabled.checked;
+    const volume=h('input',{type:'range',min:0,max:100,value:cfg.volume,'aria-label':'Громкость'});
+    const level=h('output',{text:cfg.volume+'%'});
+    volume.oninput=()=>{cfg.volume=Number(volume.value);level.textContent=cfg.volume+'%';};
+    const options=stack();
+    const unread=h('input',{type:'checkbox',checked:cfg.unreadOnly});
+    unread.onchange=()=>cfg.unreadOnly=unread.checked;
+    function paint(){
+        replace(options,...Object.entries({mention:'Упоминание',responsible:'Назначение ответственным',comment:'Комментарий',member:'Участники',done:'Завершение задачи',other:'Другие уведомления',answer:'Ответ ИИ',error:'Ошибка ИИ'}).map(([key,title])=>{
+            const item=cfg.events[key];
+            const select=h('select',{'aria-label':'Звук · '+title},toneNames.map((name,i)=>h('option',{value:String(i)},name)));
+            select.value=String(item.tone);select.onchange=()=>item.tone=Number(select.value);
+            const pick=b('Файл…',async()=>{
+                try{
+                    const result=await native('soundFile',{pick:true});
+                    if(!result?.path||!pick.isConnected)return;
+                    item.file=result.path;if(!item.tone)item.tone=P.defaults().sounds.events[key].tone;
+                    paint();void playTone(key,true,cfg);
+                }catch{toast('Выберите аудиофайл до 5 МБ');}
+            },'quiet',{'aria-label':'Выбрать файл · '+title});
+            return div('sound-setting',h('strong',{text:title}),row(select,b(ico('play'),()=>playTone(key,true,cfg),'icon-btn',{'aria-label':'Послушать · '+title}),pick),
+                item.file?row(p('Файл · '+item.file.split(/[\\/]/).pop()+' · В списке выбран запасной звук','muted'),b('×',()=>{item.file='';paint();},'quiet',{'aria-label':'Убрать файл · '+title})):null);
+        }));
+    }
+    paint();
+    box.append(h('label',{class:'choice'},enabled,'Включить звуки приложения'),p('Независимо от уведомлений ОС. Для группы новых событий прозвучит первый подходящий сигнал сверху.','muted'),
+        h('label',{class:'choice'},unread,'Озвучивать только непрочитанные события ленты'),row('Громкость',volume,level),p('MP3, WAV, OGG, M4A, AAC, FLAC, Opus и WebM до 5 МБ, до 10 секунд. Поддержка зависит от устройства. В конфиге сохраняется путь к файлу.','muted'),
+        h('details',{},h('summary',{},'Сигналы по событиям'),options,b('Стандартные звуки',()=>{cfg.events=P.defaults().sounds.events;paint();},'quiet')));
+    return box;
+}
+let feedWatch=null;
+function unreadBadge(){
+    const n=feedWatch?.count||0;
+    return h('span',{class:'feed-count','aria-hidden':'true',hidden:!n,text:n>99?'99+':String(n)});
+}
+function hearFeed(events){
+    const w=feedWatch;
+    if(!w?.ready||!preferences.sounds.enabled||!Array.isArray(events))return;
+    const fresh=events.filter(e=>{
+        const date=activityDate(e);
+        if(!e.id||!date||date<w.since||w.seen.has(e.id))return false;
+        w.seen.add(e.id);
+        return true;
+    });
+    const key=P.prioritySound(fresh,preferences.sounds,me.user.id);
+    if(key)void playTone(key);
+}
+async function scanNotifications(){
+    const w=feedWatch;
+    if(!w||w.busy||!can('notifications:read')||profileBusy||!desktop&&!foreground||Date.now()<w.next)return;
+    w.busy=true;
+    const read=query=>call('listNotifications',{query:{category:'active',limit:20,...query}},true,true);
+    try{
+        const cursors=new Set();
+        let cursor;
+        if(preferences.sounds.enabled){
+            const batch=[];
+            do{
+                const page=await read(cursor?{before_id:cursor}:{});
+                if(w!==feedWatch)return;
+                batch.push(...page.events);
+                cursor=page.next_before_id;
+                if(!cursor||cursors.has(cursor)||!page.events.length||
+                    page.events.some(e=>activityDate(e)<(w.since||activityDate(batch[0]))))break;
+                cursors.add(cursor);
+            }while(cursors.size<30);
+            if(w.ready)hearFeed(batch);
+            const head=batch.reduce((latest,e)=>activityDate(e)>latest?activityDate(e):latest,'');
+            if(head&&head>=w.since){
+                if(head>w.since)w.seen.clear();
+                w.since=head;
+                for(const e of batch)if(activityDate(e)===head)w.seen.add(e.id);
+            }
+            w.ready=true;
+        }else w.ready=false;
+        if(Date.now()<w.countAt){w.next=Date.now()+28000;return;}
+        const unread=new Set();
+        cursors.clear();cursor=null;
+        do{
+            const page=await read({readed:0,...(cursor?{before_id:cursor}:{})});
+            if(w!==feedWatch)return;
+            hearFeed(page.events);
+            for(const e of page.events)if(Number(e.readed)===0)unread.add(e.id);
+            cursor=page.next_before_id;
+            if(!cursor||cursors.has(cursor))break;
+            cursors.add(cursor);
+        }while(unread.size<100&&cursors.size<6);
+        w.count=unread.size;w.countAt=Date.now()+55000;
+        for(const node of app.querySelectorAll('.feed-count'))node.replaceWith(unreadBadge());
+        w.next=Date.now()+(preferences.sounds.enabled?28000:58000);
+    }catch{w.next=Date.now()+60000;}
+    finally{w.busy=false;}
+}
+
 const noticeTypeNames={comments:'Комментарии',mentions:'Упоминания',tasks:'Действия с задачами',other:'Другие события'};
 function notificationScheduleEditor(raw={}){
     const cfg=raw||{},mode=h('select',{'aria-label':'График уведомлений'},[['always','Всегда'],['week','Рабочие дни недели'],['cycle','Циклический график']].map(([value,text])=>h('option',{value,text})));mode.value=cfg.mode||'always';
@@ -5856,14 +6046,29 @@ function notificationScheduleEditor(raw={}){
     return {node:div('schedule-editor',H('Расписание уведомлений',3),mode,times,week,cycle,p('Время устройства. Вне графика события сохраняются, системное уведомление приходит при следующей рабочей проверке.','muted')),value};
 }
 async function deviceFeedScreen(host,alive){
+    const sounds=structuredClone(preferences.sounds);
+    if(!can('notifications:read')){
+        add(host,soundSettings(sounds));
+        host._pageAction=b('Сохранить настройки',()=>{preferences.sounds=sounds;persistPreferences(true);draw();},'primary page-save');
+        mountPageAction(host);return;
+    }
     add(host,busyBox());const state=await native('deviceNotifications',{action:'read'});if(!alive())return;
     const cfg=state.settings||{},enabled=h('input',{type:'checkbox',checked:!!cfg.enabled}),fast=h('input',{type:'checkbox',checked:!!cfg.fast});
     const unreadOnly=h('input',{type:'checkbox',checked:!!cfg.unreadOnly});
     const interval=h('select',{'aria-label':'Интервал проверки'},[30,60,120,300,900,1800,3600].map(seconds=>h('option',{value:String(seconds)},seconds<60?seconds+' сек.':seconds/60+' мин.')));interval.value=String(cfg.seconds||900);if(!interval.value)interval.value='900';
     const checks=Object.entries(noticeTypeNames).map(([id,title])=>({id,check:h('input',{type:'checkbox',checked:(cfg.types||Object.keys(noticeTypeNames)).includes(id)}),title}));
     const schedule=notificationScheduleEditor(cfg.schedule);
-    host._pageAction=b('Сохранить настройки',async event=>{const save=event.currentTarget;if(save.disabled||!alive())return;save.disabled=true;try{await native('deviceNotifications',{action:'write',settings:{enabled:enabled.checked,unreadOnly:unreadOnly.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()}});if(alive())draw();}catch(e){toast(errText(e));}finally{save.disabled=false;}},'primary page-save');mountPageAction(host);
-    const result=div('stack');replace(host,card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),h('label',{class:'choice'},unreadOnly,'Только непрочитанные'),desktop?null:h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
+    const osSettings=()=>({enabled:enabled.checked,unreadOnly:unreadOnly.checked,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()});
+    const originalSettings=JSON.stringify(osSettings());
+    host._pageAction=b('Сохранить настройки',async event=>{const save=event.currentTarget;if(save.disabled||!alive())return;save.disabled=true;try{
+        const settings=osSettings();
+        if(JSON.stringify(settings)!==originalSettings)await native('deviceNotifications',{action:'write',settings});
+        if(alive()){
+        preferences.sounds=sounds;persistPreferences(true);
+        if(feedWatch){feedWatch.next=0;void scanNotifications();}
+        draw();
+    }}catch(e){toast(errText(e));}finally{save.disabled=false;}},'primary page-save');mountPageAction(host);
+    const result=div('stack');replace(host,soundSettings(sounds),card(H('На этом устройстве'),h('label',{class:'choice'},enabled,'Получать уведомления'),h('label',{class:'choice'},unreadOnly,'Только непрочитанные'),desktop?null:h('label',{class:'choice'},fast,'Быстрый режим (видимая фоновая служба)'),label('Период проверки'),interval,
         info(desktop?'Проверка от 30 секунд, пока приложение работает, в том числе в системном трее. После полного выхода и во время сна компьютера проверки не выполняются.':'В быстром режиме — от 30 секунд. В обычном режиме Android запускает фоновую проверку не чаще 15 минут; после остановки быстрой службы используется обычный режим.'),
         checks.map(x=>h('label',{class:'choice'},x.check,x.title)),schedule.node,
         p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),info('Уведомление активного таймера отдельное: не зависит от этой настройки и расписания. После паузы его можно закрыть или возобновить таймер. '+(desktop?'Кнопки также доступны в трее.':'Фоновое обновление зависит от Android и разрешений уведомлений.')),state.permission===false?info(desktop?'Системные уведомления недоступны. Проверьте настройки ОС.':'Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
@@ -6122,7 +6327,7 @@ function moreScreen(host) {
         menu('Приложение','Ссылки Tasky, изображения и иконки проектов',applicationSettings),
         div('settings-update-row',menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),updateControl(true)),
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
-        can('notifications:read')?menu('Уведомления устройства','Локальные настройки, частота и полученные события',()=>go('deviceFeed'),'notifications'):null,
+        menu('Уведомления устройства','Звуки приложения и системные уведомления',()=>go('deviceFeed'),'notifications'),
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
             'Подключение останется сохранённым на этом устройстве. Вернуться можно из списка подключений.', logout), 'danger-outline full'),
@@ -6188,7 +6393,7 @@ async function reportFilter(r){
     filterForm('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
-if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
+if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='feedTick')void scanNotifications();else if(kind==='feedArrived'){if(value.profile===activeProfileId)hearFeed(value.events);}else if(kind==='startDockTask')void startDockTask(value);else if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
 let aiPanel=null, aiView=null, aiOpening=0, aiDatabase=null, aiRestoredProfile=null;
 const aiJobs=new Map(), aiRunning=new Map();
 const aiUnread=new Map();
@@ -7778,6 +7983,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             &&!abort.signal.aborted&&run.receivedAnswer&&r.pendingPart==null
             &&aiRelatedCandidates(r,aiChatRecords(r)).length>0;
         if(!enrichAfter&&live()&&(run.answerReady||run.failed)){
+            if(!manualCompact&&!abort.signal.aborted&&!r.stopped)void playTone(run.failed?'error':'answer');
             r.readyAt=Date.now();
             r.readyStatus=run.failed?'error':'ready';
             r.readyRequestId=run.requestId;

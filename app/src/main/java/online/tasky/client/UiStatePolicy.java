@@ -86,6 +86,7 @@ final class UiStatePolicy {
         if (source.containsKey("boards")) out.put("boards", boards(object(source.get("boards"))));
         if (source.containsKey("recentTaskIds")) out.put("recentTaskIds", ids(source.get("recentTaskIds"), 12));
         if (source.containsKey("drafts")) out.put("drafts", drafts(object(source.get("drafts"))));
+        if (source.get("sounds") instanceof Map) out.put("sounds", source.get("sounds"));
         if (source.get("ai") instanceof Map) out.put("ai", source.get("ai"));
         if (source.containsKey("userPresets")) out.put("userPresets", userPresets(source.get("userPresets")));
         if (source.containsKey("feedDisplay")) out.put("feedDisplay", choice(source.get("feedDisplay"), "compact", "full"));

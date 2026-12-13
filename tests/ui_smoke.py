@@ -1038,11 +1038,15 @@ with sync_playwright() as pw:
 
     page.evaluate('''window.__fixtureExtraNotifications=[
         {id:'resp',type:'task_resp_changed',owner_id:10,task_id:5513,date:'2026-12-05 11:00:00',data:{old_id:10,new_id:17}},
+        {id:'attach',type:'task_coworker_attach',owner_id:17,task_id:5513,date:'2026-12-05 10:01:00',data:{users:[4647,179,161,6102,10981,62,4854,4647],coworker_id:4647}},
         {id:'members',type:'task_coworkers_added',owner_id:17,task_id:5513,date:'2026-12-05 10:00:00',data:{user_ids:[17,10,'17']}}
     ]''')
     nav('Лента')
     moved=page.locator('.notification-card .event-people').filter(has_text='Ответственный изменён')
     expect(moved.locator('.user-name')).to_have_text(['Иван Петров','Анна Смирнова'])
+    attached=page.locator('.notification-card .event-members')
+    expect(attached).to_contain_text('Участники добавлены')
+    expect(attached.locator('.avatar-media')).to_have_count(7)
     members=page.locator('.notification-card .event-people').filter(has_text='Добавлены участники')
     expect(members.locator('.user-name')).to_have_text(['Анна Смирнова','Иван Петров'])
     expect(members.locator('.avatar-media')).to_have_count(2)
@@ -1076,6 +1080,20 @@ with sync_playwright() as pw:
     page.get_by_text('Вас упомянули в комментарии', exact=True).wait_for()
     nav('Настройки')
     page.locator('.content .menu-item').filter(has_text='Уведомления устройства').click()
+    sounds=page.get_by_label('Включить звуки приложения', exact=True)
+    expect(sounds).not_to_be_checked()
+    sounds.check()
+    assert page.evaluate('''() => {
+        const p=window.TaskyPreferences, cfg=p.defaults().sounds;
+        cfg.enabled=true;
+        const batch=[{type:'task_comment_created',owner_id:17,readed:0},
+            {type:'task_comment_mention',owner_id:17,readed:1}];
+        const high=p.prioritySound(batch,cfg,10);
+        cfg.unreadOnly=true;
+        return [high,p.prioritySound(batch,cfg,10),p.prioritySound(batch,cfg,17)??null];
+    }''')==['mention','comment',None]
+    page.get_by_text('Сигналы по событиям',exact=True).click()
+    page.get_by_label('Звук · Ответ ИИ',exact=True).select_option('5')
     page.get_by_label('График уведомлений', exact=True).select_option('week')
     unread_only = page.get_by_label('Только непрочитанные', exact=True)
     expect(unread_only).not_to_be_checked()
@@ -1090,6 +1108,9 @@ with sync_playwright() as pw:
     expect(page.locator('.schedule-editor[data-old-editor]')).to_have_count(0)
     expect(page.get_by_label('График уведомлений', exact=True)).to_have_value('week')
     expect(unread_only).to_be_checked()
+    expect(sounds).to_be_checked()
+    page.get_by_text('Сигналы по событиям',exact=True).click()
+    expect(page.get_by_label('Звук · Ответ ИИ',exact=True)).to_have_value('5')
     expect(page.get_by_label('Сб', exact=True)).to_be_checked()
     page.get_by_label('График уведомлений', exact=True).select_option('cycle')
     page.get_by_label('Рабочих дней подряд', exact=True).fill('2')

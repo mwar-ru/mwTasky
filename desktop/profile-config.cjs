@@ -3,7 +3,7 @@
 // files named by the renderer; only a known per-profile JSON file is accessed.
 const fs=require('node:fs');const path=require('node:path');const crypto=require('node:crypto');const vm=require('node:vm');const P=require('./policy.cjs');
 const OLD_KEYS=['autoImagePreviews','recentDoneHours','tasks','projects','notifications','reports','boards','appearance','feedDisplay','userPresets'];
-const KEYS=[...OLD_KEYS,'ai'];
+const KEYS=[...OLD_KEYS,'ai','sounds'];
 const SCHEMA3_KEYS=OLD_KEYS.filter(k=>k!=='userPresets');
 const SCHEMA2_KEYS=SCHEMA3_KEYS.filter(k=>k!=='feedDisplay');
 const LEGACY_KEYS=SCHEMA2_KEYS.filter(k=>k!=='appearance');
@@ -17,7 +17,7 @@ function identity(p){return {accountId:p.accountId,userId:p.userId,keyFingerprin
 function fileName(p){return 'mwTaskyAndroid-'+p.accountId+'-'+p.userId+'-'+identity(p).keyFingerprint+'.json';}
 function collect(p){const state=cleanUI(p.uiState);return {ui:Object.fromEntries(KEYS.map(k=>[k,state[k]])),notifications:P.settings(p.feed?.settings)};}
 function normalize(raw,schema=SCHEMA){
- const required=schema===1?LEGACY_KEYS:schema===2?SCHEMA2_KEYS:schema===3?SCHEMA3_KEYS:schema<6?OLD_KEYS:KEYS;
+ const required=schema===1?LEGACY_KEYS:schema===2?SCHEMA2_KEYS:schema===3?SCHEMA3_KEYS:schema<6?OLD_KEYS:KEYS.filter(k=>k!=='sounds');
  if(!raw||typeof raw!=='object'||Array.isArray(raw)||!raw.ui||typeof raw.ui!=='object'||Array.isArray(raw.ui)||!required.every(k=>Object.hasOwn(raw.ui,k))||!raw.notifications||typeof raw.notifications!=='object'||Array.isArray(raw.notifications)||typeof raw.notifications.enabled!=='boolean'||!Array.isArray(raw.notifications.types)||!raw.notifications.schedule)throw Error('Invalid profile config');
  const hasAppearance=Object.hasOwn(raw.ui,'appearance');
  if(hasAppearance&&(!raw.ui.appearance||typeof raw.ui.appearance!=='object'||Array.isArray(raw.ui.appearance)))throw Error('Invalid appearance settings');
@@ -39,10 +39,10 @@ function sync(p){const cfg=p.sharedConfig;if(!cfg?.folder)return {changed:false,
    // section. Only a section missing from the file is initialized from local
    // data. A second previously linked device must never publish its stale
    // local theme just because its legacy merge base had no appearance.
-   const firstSync=remote.schema!==SCHEMA||!cfg.base||!KEYS.every(k=>Object.hasOwn(cfg.base.ui||{},k));
+   const firstSync=remote.schema!==SCHEMA||!cfg.base||!KEYS.filter(k=>k!=='sounds').every(k=>Object.hasOwn(cfg.base.ui||{},k));
    for(const k of KEYS){
      if(!Object.hasOwn(remote.value.ui,k)){next.ui[k]=local.ui[k];continue;}
-     if(!firstSync&&!same(local.ui[k],k==='appearance'?cleanUI({appearance:cfg.base.ui[k]}).appearance:cfg.base.ui[k]))next.ui[k]=local.ui[k];
+     if(!firstSync&&Object.hasOwn(cfg.base.ui,k)&&!same(local.ui[k],k==='appearance'?cleanUI({appearance:cfg.base.ui[k]}).appearance:cfg.base.ui[k]))next.ui[k]=local.ui[k];
    }
    if(!firstSync&&!same(local.notifications,cfg.base.notifications))next.notifications=local.notifications;
  }
