@@ -796,7 +796,7 @@ html { overscroll-behavior-y: contain; }
 #app.side-layout .content { padding-bottom:24px; }
 #app.side-layout .topbar { padding-inline:16px; }
 #app.side-layout .bottom-nav { top:0;bottom:0;left:0;right:auto;width:var(--side-nav);height:auto;padding:8px 7px;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px;background:var(--surface2);border:0;border-right:1px solid var(--line);overflow:visible; }
-#app.side-layout .nav-sections { flex-direction:column;justify-content:flex-start;overflow-y:auto;gap:4px; }
+#app.side-layout .nav-sections { flex-direction:column;justify-content:flex-start;overflow-y:auto;gap:4px;margin-block:-8px;padding-block:8px; }
 #app.side-layout .nav-btn { flex:none;max-width:none;min-height:44px; flex-direction:row;justify-content:flex-start;padding:8px 10px;gap:8px;text-align:left;font-size:13px; }
 #app.side-layout .desktop-brand { display:flex;align-items:center;gap:7px;min-width:0;flex:none;padding:2px 0 7px;border-bottom:1px solid var(--line);margin:0; }
 #app.side-layout .desktop-brand .brand-mark { width:32px;height:32px;margin:0; }
@@ -904,9 +904,9 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 
 /* Action forms: only the content scrolls. Keep real buttons visible with the
    keyboard, on narrow screens and at either end of long forms. */
-.sheet.action-sheet { overflow:hidden; min-height:0; gap:8px; padding-bottom:0; }
+.sheet.action-sheet { --sheet-gap:8px; overflow:hidden; min-height:0; gap:var(--sheet-gap); padding-bottom:0; }
 .sheet.action-sheet > .sheet-handle, .sheet.action-sheet > .row { flex-shrink:0; }
-.sheet-scroll { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:3px 1px 10px; scrollbar-width:thin; }
+.sheet-scroll { margin-block:calc(-1 * var(--sheet-gap,0px)); flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:calc(3px + var(--sheet-gap,0px)) 1px calc(10px + var(--sheet-gap,0px)); scrollbar-width:thin; }
 .sheet-scroll > .stack { gap:14px; }
 .sheet-actions { flex:0 0 auto; display:flex; align-items:center; justify-content:flex-end; gap:8px; padding:10px 0 max(12px,env(safe-area-inset-bottom)); border-top:1px solid var(--element-line,var(--line)); background:var(--surface); }
 .sheet-actions > button { flex:0 1 auto; min-width:0; width:auto; overflow-wrap:anywhere; }
@@ -1006,7 +1006,12 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 /* v0.6.23: compact header actions, shared primary timer controls and a readable
    task workspace. The wallpaper is still drawn only by the page. */
 .content .header-actions { display:flex; flex-wrap:nowrap; gap:5px; align-items:stretch; min-width:0; }
-.content .header-actions > button { flex:1 1 0; width:auto; min-width:0; min-height:36px; height:36px; padding:4px 6px; line-height:1.15; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.header-create {white-space:nowrap}
+.content .header-actions.measuring > button {flex-shrink:0}
+.header-create[data-caption=short] .create-prefix,.header-create[data-caption=icon] .create-caption {display:none}
+.header-create[data-caption=short] .create-caption {text-transform:capitalize}
+.header-create .icon-svg {flex:none}
+.content .header-actions > button { flex:1 1 auto; width:auto; min-width:0; min-height:36px; height:36px; padding:4px 6px; line-height:1.15; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .content .header-actions > .filter-reset {flex:0 0 36px;color:var(--accent-ink)}
 .content .header-actions > .header-create { flex:1.3 0 auto; color:var(--action-text); background:var(--primary-fill,var(--accent2)); border-color:transparent; }
 .content .header-actions > .header-create .icon-svg { width:16px; height:16px; }
@@ -1323,8 +1328,11 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .task-thread-scroll .task-history-event {padding-block:5px}
 .task-history-event pre {margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @container task-page (min-width:800px) {
-  #app.page-shell .page-scroll > .task-detail:has(.task-workspace) {height:100%;padding-block:8px}
-  #app.page-shell.has-timer-dock .page-scroll > .task-detail:has(.task-workspace) {padding-bottom:calc(var(--timer-dock-height) + 10px)}
+  #app.page-shell .page-scroll > .task-detail:has(.task-workspace) {height:100%;padding-block:0}
+  #app.page-shell.has-timer-dock .page-scroll > .task-detail:has(.task-workspace) {padding-bottom:0;--pane-bottom:calc(var(--timer-dock-height) + 10px)}
+  .task-details-pane {padding-block:8px var(--pane-bottom,8px)}
+  .task-thread-scroll {padding-top:8px}
+  .task-thread-pane > .comment-composer {margin-bottom:var(--pane-bottom,8px)}
   .task-detail .task-panel-switch {display:none}
   .task-workspace {display:grid;grid-template-columns:minmax(0,1.58fr) minmax(0,1fr);gap:10px;flex:1}
   .task-workspace[data-panel] > .task-details-pane {display:block;overflow:auto;overscroll-behavior:contain}
@@ -1388,9 +1396,10 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 
 #app.page-shell:has(.comment-composer.expanded) .page-scroll > .task-detail {padding-bottom:0}
 @container task-page (max-width:799.99px) {
-  #app.page-shell .page-scroll > .task-detail:has(.task-workspace[data-panel=comments]) {height:100%;min-height:0;padding-bottom:0}
+  #app.page-shell .page-scroll > .task-detail:has(.task-workspace[data-panel=comments]) {height:100%;min-height:0;padding-bottom:0;gap:0}
   .task-workspace[data-panel=comments],.task-workspace[data-panel=comments] .task-thread-pane {display:flex;flex-direction:column;flex:1;min-height:0}
-  .task-thread-pane .task-thread-scroll {flex:1;overflow:auto;overscroll-behavior:contain}
+  .task-detail:has(.task-workspace[data-panel=comments]) > .task-panel-switch {margin-bottom:0}
+  .task-thread-pane .task-thread-scroll {padding-top:5px;flex:1;overflow:auto;overscroll-behavior:contain}
   .task-thread-pane > .comment-composer {position:relative;flex:none}
 }
 
@@ -1489,10 +1498,10 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 :root[data-board-minimap=false] .kanban-minimap {display:none}
 
 #app.page-shell .page-scroll:has(> .content > .kanban-viewport) {scrollbar-gutter:auto;overflow-y:auto}
-#app.page-shell .page-scroll > .content:has(> .kanban-viewport) {width:100%;max-width:none;height:100%;margin:0;padding:0;gap:6px}
+#app.page-shell .page-scroll > .content:has(> .kanban-viewport) {width:100%;max-width:none;height:100%;margin:0;padding:0;gap:0}
 .content:has(> .kanban-viewport) > :not(.kanban-viewport,.kanban-controls) {margin-inline:8px;flex-shrink:0}
 .kanban-viewport {position:relative;flex:1 0 120px;min-height:0;min-width:0}
-.kanban-viewport > .kanban-board {position:absolute;inset:0;height:100%;padding-bottom:0;overflow:auto}
+.kanban-viewport > .kanban-board {position:absolute;inset:0;height:100%;padding-block:6px 0;overflow:auto}
 .kanban-viewport > .kanban-minimap {position:absolute;right:8px;bottom:16px;margin:0}
 .has-timer-dock .kanban-viewport > .kanban-minimap {bottom:calc(var(--timer-dock-height) + 18px)}
 .kanban-column h2 {display:flex;align-items:center;justify-content:space-between;gap:4px}
@@ -1668,7 +1677,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app.side-layout .board-head .wide-page-actions {right:90px}
 #app.side-layout .wide-page-actions button {height:32px;min-height:32px;padding:3px 7px;display:inline-flex;align-items:center;gap:3px;font-size:12px}
 #app.side-layout .wide-page-actions svg {width:16px;height:16px}
-#app.side-layout .topbar:has(.wide-page-actions) :is(.top-account,h1) {margin-inline-end:195px}
+#app.side-layout .topbar:has(.wide-page-actions) :is(.top-account,h1) {margin-inline-end:calc(64px + var(--create-actions-width,140px))}
 #app.side-layout .board-head .board-identity {margin-inline-end:225px}
 #app.side-layout .board-heading h1 {margin-inline-end:0}
 .project-event-title .project-icon-small,.project-event-title .color-dot {display:inline-flex;vertical-align:middle}
@@ -1700,7 +1709,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
    retain the button widths while the title and link share the remaining room. */
 #app.page-shell:not(.in-ai) > .topbar:has(> .header-task-link) {
   display:grid;position:relative;
-  grid-template-columns:auto minmax(0,1fr) minmax(0,min(34%,210px)) auto auto auto auto;
+  grid-template-columns:auto minmax(0,1fr) minmax(0,clamp(180px,34%,210px)) auto auto auto auto;
   grid-template-rows:12px minmax(18px,1fr) 14px;gap:0;align-items:center;
 }
 #app:not(.in-ai) .topbar:has(.header-task-link) .topbar-main {display:contents}
@@ -1909,7 +1918,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 }
 
 /* Compact filter sheets share the same fixed actions and scrollable body. */
-.sheet.action-sheet:has(.filter-form) {padding-inline:10px;gap:4px}
+.sheet.action-sheet:has(.filter-form) {padding-inline:10px;--sheet-gap:4px}
 .sheet-scroll > .filter-form {gap:5px}
 .filter-form > details > summary {min-height:34px;padding:7px 8px}
 .filter-group {min-width:0;border:1px solid var(--line);border-radius:10px;background:color-mix(in srgb,var(--surface2) 45%,transparent)}

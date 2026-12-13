@@ -133,12 +133,12 @@ const deadline=Date.now()+60000;
  // editable description must be hidden. Read-only UI is covered separately.
  const assertHeaderActions=async (label,createLabel)=>{
     if(await js('document.querySelector("#app").classList.contains("side-layout")')){
-        const actions=await js(`(()=>{const header=document.querySelector('.topbar'),create=header.querySelector('.header-create'),refresh=header.querySelector('.page-refresh'),ai=header.querySelector('.ai-toggle');return {name:create?.textContent.trim(),recent:document.querySelector('.sidebar-recent').offsetWidth,quick:document.querySelector('.quick-access').offsetHeight,ordered:create.offsetWidth&&refresh.offsetWidth&&create.getBoundingClientRect().right<=refresh.getBoundingClientRect().left+1&&(!ai.offsetWidth||refresh.getBoundingClientRect().right<=ai.getBoundingClientRect().left+1)};})()`);
-        assert.ok(actions.name===createLabel&&actions.recent>0&&!actions.quick&&actions.ordered,label+': '+JSON.stringify(actions));return;
+        const actions=await js(`(()=>{const header=document.querySelector('.topbar'),create=header.querySelector('.header-create'),refresh=header.querySelector('.page-refresh'),ai=header.querySelector('.ai-toggle');return {name:create?.getAttribute('aria-label'),caption:create?.dataset.caption,wide:innerWidth>=1300,recent:document.querySelector('.sidebar-recent').offsetWidth,quick:document.querySelector('.quick-access').offsetHeight,ordered:create.offsetWidth&&refresh.offsetWidth&&create.getBoundingClientRect().right<=refresh.getBoundingClientRect().left+1&&(!ai.offsetWidth||refresh.getBoundingClientRect().right<=ai.getBoundingClientRect().left+1)};})()`);
+        assert.ok(actions.name===createLabel&&['full','short','icon'].includes(actions.caption)&&(!actions.wide||actions.caption==='full')&&actions.recent>0&&!actions.quick&&actions.ordered,label+': '+JSON.stringify(actions));return;
     }
     const geometry=await js(`(()=>{const bar=document.querySelector('.content > .header-actions'),buttons=bar?[...bar.querySelectorAll(':scope > button')]:[];return {bar:bar?.getBoundingClientRect().toJSON(),buttons:buttons.map(b=>({text:b.textContent.trim(),label:b.getAttribute('aria-label'),create:b.classList.contains('header-create'),rect:b.getBoundingClientRect().toJSON(),height:b.offsetHeight,minHeight:getComputedStyle(b).minHeight})),viewport:innerWidth};})()`);
     const b=geometry.buttons;
-    const expected=b.length===4&&b[0].label==='Недавние задачи'&&b[1].label==='Избранные проекты'&&b[2].label==='Сбросить фильтры'&&b[3].create&&b[3].text===createLabel;
+    const expected=b.length===4&&b[0].label==='Недавние задачи'&&b[1].label==='Избранные проекты'&&b[2].label==='Сбросить фильтры'&&b[3].create&&b[3].label===createLabel&&b[3].text===createLabel;
     const aligned=expected&&b.every(x=>x.height>=32&&x.height<=40&&x.rect.width>0&&Math.abs(x.rect.top-b[0].rect.top)<=1&&x.rect.left>=geometry.bar.left-1&&x.rect.right<=geometry.bar.right+1)&&Math.max(...b.map(x=>x.height))-Math.min(...b.map(x=>x.height))<=1;
     assert.ok(aligned,label+': '+JSON.stringify(geometry));
  };
@@ -260,11 +260,13 @@ const deadline=Date.now()+60000;
     const rect=selector=>document.querySelector(selector).getBoundingClientRect();
     const details=rect('.task-details-pane'),thread=rect('.task-thread-pane');
     const header=rect('.task-header'),ai=rect('.task-topbar .ai-toggle');
-    return {columns:details.width>thread.width&&thread.width>0&&details.right<=thread.left,
+    const page=rect('.page-scroll'),messages=rect('.task-thread-scroll');
+    const flush=Math.abs(details.top-page.top)<2&&Math.abs(messages.top-page.top)<2&&Math.abs(details.bottom-page.bottom)<2;
+    return {flush,columns:details.width>thread.width&&thread.width>0&&details.right<=thread.left,
         controls:document.querySelector('.task-topbar .task-header')!==null&&header.right<=ai.left,
         tabsHidden:getComputedStyle(document.querySelector('.task-panel-switch')).display==='none'};
  })()`);
- assert.deepEqual(layout,{columns:true,controls:true,tabsHidden:true});
+ assert.deepEqual(layout,{flush:true,columns:true,controls:true,tabsHidden:true});
  await wait('!!document.querySelector(".sidebar-projects .sidebar-project")');
  await js('document.querySelector(".sidebar-toggle").click()');
  assert.equal(await js('document.querySelector("#app").classList.contains("side-compact")'),true);

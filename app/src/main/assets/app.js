@@ -1306,7 +1306,7 @@ function header(){
         setFilters(!filtersOpen());
     });
     if(['tasks','projects','notifications','board'].includes(route.name)){
-        const create=route.name==='projects'?(can('projects:write')?b([ico('plus'),'Новый проект'],createProject,'primary header-create'):null):newTaskAction(route.name==='board'?route.id:undefined);
+        const create=route.name==='projects'?(can('projects:write')?creationButton('Новый проект',createProject):null):newTaskAction(route.name==='board'?route.id:undefined);
         const actions=div('wide-page-actions',create,b(ico('refresh'),refreshPage,'quiet page-refresh',{'aria-label':'Обновить',title:'Обновить'}));
         if(route.name!=='projects'){
             const label='Укажите ссылку на задачу';
@@ -1318,6 +1318,7 @@ function header(){
             head.append(div('header-task-link',input,b(ico('link'),open,'quiet',{'aria-label':'Открыть задачу по ссылке',title:'Открыть задачу по ссылке'})));
         }
         head.append(actions);
+        if(create)watchCreationWidth(head,create);
     }
     head.append(b(aiGlyph(),()=>aiToggle().catch(e=>toast(errText(e))),'ai-toggle',{'aria-label':'AI-анализ'}));
     aiMarkRunning(head);
@@ -4178,14 +4179,54 @@ function rememberRecentTask(id) {
     preferences.recentTaskIds = next;
     persistPreferences();
 }
+function creationButton(name,action){
+    const [prefix,noun]=name.split(' ');
+    const caption=h('span',{class:'create-caption'},h('span',{class:'create-prefix',text:prefix+' '}),noun);
+    return b([ico('plus'),caption],action,'primary header-create',{'aria-label':name,title:name});
+}
+function watchCreationWidth(bar,button){
+    const quick=bar.classList.contains('quick-access');
+    const clipped=node=>node.clientWidth>0&&node.scrollWidth>node.clientWidth+1;
+    function fit(){
+        if(!button.offsetWidth)return;
+        // Measure the actual row, including the sidebar, project badges and timer.
+        // Always start at full size so growing the window restores the label.
+        if(quick)bar.classList.add('measuring');
+        for(const size of ['full','short','icon']){
+            button.dataset.caption=size;
+            if(quick){
+                if(!clipped(bar))break;
+                continue;
+            }
+            const link=bar.querySelector('.header-task-link');
+            if(!link)bar.style.setProperty('--create-actions-width',button.parentElement.offsetWidth+'px');
+            const title=bar.querySelector('h1');
+            const badges=bar.querySelector('.board-badges');
+            if(title&&(!title.clientWidth||clipped(title)))continue;
+            if(badges&&(!badges.offsetWidth||clipped(badges)))continue;
+            break;
+        }
+        if(quick)bar.classList.remove('measuring');
+    }
+    const resize=new ResizeObserver(fit);
+    resize.observe(bar);
+    if(!quick){
+        // The board identity and timer can arrive without a window resize.
+        const changes=new MutationObserver(fit);
+        changes.observe(bar,{childList:true});
+        resize.observe(bar.querySelector('.page-refresh'));
+    }
+}
 function quickAccess(create){
-    return div('quick-access header-actions',
+    const bar=div('quick-access header-actions',
         can('tasks:read') ? b('Недавние', recentTasks, 'secondary',{'aria-label':'Недавние задачи',title:'Недавние задачи'}) : null,
         can('projects:read') ? b('Избранные', favoriteProjects, 'secondary',{'aria-label':'Избранные проекты',title:'Избранные проекты'}) : null,
         resetFilterButton(true),create);
+    if(create)watchCreationWidth(bar,create);
+    return bar;
 }
 function newTaskAction(projectId){
-    return can('tasks:write')?b([ico('plus'),'Новая задача'],()=>taskForm(null,null,projectId),'primary header-create'):null;
+    return can('tasks:write')?creationButton('Новая задача',()=>taskForm(null,null,projectId)):null;
 }
 async function loadRecentTasks(ids, alive) {
     const available = new Map(), cursors = new Set(), requested = new Set(ids);
@@ -5556,7 +5597,7 @@ function taskEventCard(event,task){
 function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card');}
 function projectsScreen(host, alive) {
     const filters = projectFilters;
-    add(host,quickAccess(can('projects:write')?b([ico('plus'),'Новый проект'],createProject,'primary header-create'):null));
+    add(host,quickAccess(can('projects:write')?creationButton('Новый проект',createProject):null));
     mountFilters(host,queryBar(filters.query, query => {
             if (query && query.length < 2) { toast('Минимум 2 символа'); return; }
             filters.query = query;
