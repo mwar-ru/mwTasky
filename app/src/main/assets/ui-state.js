@@ -41,13 +41,14 @@
         if(['none','dots','grid','diagonal','waves','diamonds','illustrations'].includes(source.pattern))result.pattern=source.pattern;
         return result;
     }
-    const defaultAIContext=32768;
+    const defaultAIContext=131072,minAIContext=1024,maxAIContext=1048576;
     function normalizeAI(raw){
         const source=object(raw);
         const initial=[{id:'ollama',name:'Ollama',url:'http://localhost:11434/v1',kind:'ollama'},{id:'llamacpp',name:'llama.cpp',url:'http://localhost:8080',kind:'llamacpp'}];
         const providers=(Array.isArray(source.providers)?source.providers:initial).filter(x=>x&&/^[a-zA-Z0-9_-]+$/.test(x.id)&&/^https?:\/\/[^?#@\s]+$/.test(x.url)).map(x=>({
             id:text(x.id,80),name:text(x.name,100),url:text(x.url,2048),kind:['ollama','llamacpp','openai','gemini','f5','f5conversation'].includes(x.kind)?x.kind:'compatible',
-            context:Math.max(1024,Math.min(131072,Number(x.context)||defaultAIContext)),model:text(x.model,256),
+            autoContext:x.autoContext!==false,
+            context:Math.max(minAIContext,Math.min(maxAIContext,Math.trunc(Number(x.context))||defaultAIContext)),model:text(x.model,256),
             models:(Array.isArray(x.models)?x.models:[]).filter(s=>typeof s==='string').map(s=>text(s,256)),
             favorites:(Array.isArray(x.favorites)?x.favorites:[]).filter(s=>typeof s==='string').map(s=>text(s,256))
         }));
@@ -283,7 +284,7 @@
         return pending || tail !== work ? flush() : !failure;
     }
     window.TaskyPreferences = {
-        defaultAIContext,
+        defaultAIContext,minAIContext,maxAIContext,
         configure(options) { bridge = options.native; onError = options.onError || onError; onStatus = options.onStatus || onStatus; },
         defaults, normalize, normalizeAppearance, prioritySound, activate, save, flush, reset,
         status:() => ({ready, profileId, error:failure, pending:!!pending})

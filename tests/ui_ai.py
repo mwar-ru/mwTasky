@@ -37,11 +37,18 @@ with sync_playwright() as pw:
             if(cmd!=='aiProvider')return originalCall(id,cmd,json);
             const p=JSON.parse(json);
             setTimeout(async()=>{
+                if(p.url==='http://127.0.0.1:8080'){
+                    if(p.action==='models')return window.taskyReply(id,true,{data:[
+                        {id:'qwen4'},{id:'gemma4',context_length:98304},{id:'unknown'}
+                    ]});
+                    if(p.action==='props')return window.taskyReply(id,true,
+                        p.model==='qwen4'?{default_generation_settings:{n_ctx:262144}}:{});
+                }
                 if(p.action==='cloud'){
                     window.__cloudCalls??=[];window.__cloudCalls.push(p);
                     const reply=data=>window.taskyReply(id,true,{status:200,raw:JSON.stringify(data)});
                     if(p.path.startsWith('models?type'))return reply([{code:'demo',type:'llm',available:true}]);
-                    if(p.path.startsWith('models?page'))return reply({models:[{name:'models/demo',supportedGenerationMethods:['generateContent']}]});
+                    if(p.path.startsWith('models?page'))return reply({models:[{name:'models/demo',inputTokenLimit:262144,supportedGenerationMethods:['generateContent']}]});
                     if(p.path==='models')return reply({data:[{id:'demo'}]});
                     if(p.path==='conversations')return reply({id:'c123'});
                     if(p.remove)return reply({deleted:true});
@@ -134,9 +141,45 @@ with sync_playwright() as pw:
     button('AI-анализ').click()
     expect(page.locator('.ai-panel')).to_have_count(0)
     page.get_by_role('button', name='ИИ и промпты', exact=False).click()
+    # A model router can expose different runtime windows at one URL.
+    button('Добавить провайдера').click()
+    page.get_by_label('Совместимость').select_option('llamacpp')
+    page.get_by_label('Название',exact=True).fill('llama.cpp Basalt')
+    page.get_by_label('Адрес сервера',exact=True).fill('http://127.0.0.1:8080')
+    button('Подключиться и получить модели').click()
+    router_model=page.get_by_label('Модель по умолчанию')
+    router_window=page.get_by_label('Контекст по умолчанию, токенов')
+    expect(router_model).to_have_value('qwen4')
+    expect(router_window).to_have_value('262144')
+    router_model.select_option('gemma4')
+    expect(router_window).to_have_value('98304')
+    router_model.select_option('unknown')
+    expect(page.get_by_text('Сервер не сообщил размер окна. Используем 131072 токенов.',exact=True)).to_be_visible()
+    expect(router_window).to_have_value('131072')
+    page.keyboard.press('Escape')
     button('Ollama').click()
-    expect(page.get_by_label('Контекст по умолчанию, токенов')).to_have_value('32768')
-    page.get_by_label('Контекст по умолчанию, токенов').fill('65536')
+    auto_context=page.get_by_label('Автоопределение контекста',exact=True)
+    expect(auto_context).to_be_checked()
+    expect(page.get_by_label('Контекст по умолчанию, токенов')).to_have_value('131072')
+    provider_context=page.get_by_label('Контекст по умолчанию, токенов')
+    expect(provider_context).to_be_disabled()
+    auto_context.uncheck()
+    provider_context.fill('1048577')
+    button('Подключиться и получить модели').click()
+    expect(page.get_by_text('Укажите целое число токенов от 1024 до 1048576.',exact=True)).to_be_visible()
+    provider_context.fill('262144')
+    button('Подключиться и получить модели').click()
+    expect(page.get_by_label('Модель по умолчанию')).to_have_value('demo')
+    button('Сохранить').click()
+    button('Ollama').click()
+    expect(auto_context).not_to_be_checked()
+    expect(provider_context).to_have_value('262144')
+    auto_context.check()
+    expect(provider_context).to_have_value('131072')
+    expect(page.get_by_text('Сервер не сообщил размер окна. Используем 131072 токенов.',exact=True)).to_be_visible()
+    auto_context.uncheck()
+    expect(provider_context).to_have_value('262144')
+    provider_context.fill('65536')
     button('Подключиться и получить модели').click()
     expect(page.get_by_label('Модель по умолчанию')).to_have_value('demo')
     button('Сохранить').click()
@@ -268,7 +311,7 @@ with sync_playwright() as pw:
         button('Добавить провайдера').click()
         page.get_by_label('Совместимость').select_option(kind)
         page.get_by_label('Название', exact=True).fill(kind)
-        page.get_by_label('Контекст по умолчанию, токенов').fill('65536')
+        expect(auto_context).to_be_checked()
         button('Подключиться и получить модели').click()
         expect(page.get_by_label('Модель по умолчанию')).to_have_value('demo')
         button('Сохранить').click()
@@ -277,6 +320,8 @@ with sync_playwright() as pw:
         button('Задачи').click()
         button('AI-анализ').click()
         page.get_by_label('Лимит задач · 0 без ограничения').fill('1')
+        expect(auto_context).to_be_checked()
+        expect(page.get_by_label('Окно контекста, токенов')).to_have_value('262144' if kind=='gemini' else '131072')
         page.get_by_label('Сообщение для ИИ').fill('Проверь задачу')
         button('Проанализировать').click()
         expect(page.locator('.overlay')).to_contain_text('рекомендуются локальные модели')
@@ -297,6 +342,7 @@ with sync_playwright() as pw:
         body = page.evaluate("JSON.parse(window.__lastCopiedText)")
         if kind == 'gemini':
             assert body['contents'][-1]['role'] == 'user'
+            assert body['generationConfig']['maxOutputTokens']==int(262144*.2)
         elif kind == 'openai':
             assert body['store'] is False
         else:
@@ -651,6 +697,10 @@ with sync_playwright() as pw:
     expect(page.locator('.ai-enrich')).to_have_count(0)
     page.get_by_label('Модель', exact=True).select_option(label='Ollama · demo')
     calls = page.evaluate('window.__modelBodies.length')
+    auto_context.check()
+    expect(page.get_by_label('Окно контекста, токенов')).to_be_disabled()
+    auto_context.uncheck()
+    page.get_by_label('Окно контекста, токенов').fill('262144')
     composer.fill('Ты переводчик.')
     button('Задать системный промпт').click()
     expect(button('Отправить сообщение')).to_be_enabled()
@@ -662,6 +712,7 @@ with sync_playwright() as pw:
     turns = [{'role':'system','content':'Ты переводчик.'},
              {'role':'user','content':'Переведи приветствие'}]
     assert page.evaluate('window.__modelBodies.at(-1).messages') == turns
+    assert page.evaluate('window.__modelBodies.at(-1).options.num_ctx') == 262144
     expect(page.locator('.ai-selection, .ai-enrich')).to_have_count(0)
     page.locator('.ai-scroll').evaluate('el=>el.scrollTop=el.scrollHeight')
     expect(page.locator('.ai-toggle.ai-ready')).to_have_count(0)
