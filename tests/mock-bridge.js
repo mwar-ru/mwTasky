@@ -280,10 +280,16 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
  case 'changeTaskProjects':t.projects=t.projects.filter(x=>!(body.remove||[]).includes(x.project_id));for(const x of body.add||[]){const link=t.projects.find(y=>y.project_id===x.project_id);if(link){if(x.stage_id)link.stage_id=x.stage_id;}else t.projects.push({project_id:x.project_id,stage_id:x.stage_id||projects.find(p=>p.id===x.project_id).stages[0].id});}return response({task_id:taskId,projects:t.projects,linked:linkedTask(t)});
  case 'listNotifications':
   if(window.__fixturePeriodPages&&u.searchParams.has('created_from')){
-   const cursor='66f1c0a2b3e4d5f6a7b8c9d2',second=u.searchParams.get('before_id')===cursor;
-   const event={id:cursor,title:'Первое событие',type:'resp_changed',owner_id:peerId(),readed:1,date:'2026-12-04 10:00:00'};
-   return response({events:second?[event,{...event,id:'66f1c0a2b3e4d5f6a7b8c9d1',title:'Второе событие'}]:[event],
-       linked:linked(),next_before_id:second?null:cursor});
+   if(u.searchParams.get('limit')!=='30')return response({error:{message:'Допустимый размер страницы — 30'}},422);
+   const cursors=[null,'66f1c0a2b3e4d5f6a7b8c9d2','66f1c0a2b3e4d5f6a7b8c9d1'];
+   const page=cursors.indexOf(u.searchParams.get('before_id'));
+   if(page<0)return response({error:{message:'Неизвестная страница'}},422);
+   // The final page overlaps the previous one by one notification.
+   const events=Array.from({length:page===2?2:30},(_,i)=>{
+    const n=(page===2?59:30*page)+i;
+    return {id:(1000-n).toString(16).padStart(24,'0'),title:'Событие '+n,type:'resp_changed',owner_id:peerId(),readed:1,date:'2026-12-04 10:00:00'};
+   });
+   return response({events,linked:linked(),next_before_id:cursors[page+1]||null});
   }
   return response({events:[...(window.__fixtureExtraNotifications||[]),{id:'66f1c0a2b3e4d5f6a7b8c9d2',title:'Вас упомянули в комментарии',type:'task_comment_mention',task_id:taskList[0]?.id,owner_id:peerId(),readed:0,date:'2026-12-04 09:00:00',data:{comment_id:fullFeedCommentId,text:'**Проверьте договор**\n\n[mention=17|Анна Смирнова] — подробности события.\n\nДлинный текст уведомления.'}}],linked:{...linked(),tasks:taskList.map(({id,title})=>({id,title}))},next_before_id:null});case 'getWorktimeReport':{const states=u.searchParams.getAll('state[]'),groups=u.searchParams.getAll('group_id[]'),from=u.searchParams.get('closed_from'),to=u.searchParams.get('closed_to');const rows=users.filter(person=>!groups.length||groups.includes(String(person.group_id))).map(person=>{const tasks=taskList.filter(t=>t.resp_id===person.id&&(!states.length||states.includes(t.state))&&(!from||t.closed_at&&t.closed_at.slice(0,10)>=from.slice(0,10))&&(!to||t.closed_at&&t.closed_at.slice(0,10)<=to.slice(0,10)));return {user_id:person.id,group_id:person.group_id,tasks:tasks.length,work_time:tasks.reduce((sum,t)=>sum+(t.work_time||0),0),task_ids:tasks.map(t=>t.id)};}).filter(r=>r.tasks);return response({users:rows,total:{tasks:rows.reduce((n,r)=>n+r.tasks,0),work_time:rows.reduce((n,r)=>n+r.work_time,0)}});}
  case 'getProjectReport':return response({total:{tasks:12,work_time:43200},users:[{user_id:me.user.id,group_id:me.user.group_id,tasks:8,work_time:28800,task_ids:taskList.filter(task=>task.resp_id===me.user.id).slice(0,2).map(task=>task.id)},{user_id:peerId(),group_id:me.user.group_id,tasks:4,work_time:14400,task_ids:taskList.filter(task=>task.resp_id===peerId()).slice(0,1).map(task=>task.id)}],...(id==='getProjectReport'?{project_id:Number(u.pathname.split('/').pop()),active_tasks:4,tasks:taskList}: {})});

@@ -302,11 +302,14 @@ with sync_playwright() as pw:
     reset_panel();open_filters()
     page.evaluate('window.__fixturePeriodPages=true;window.__fixtureManualPagination=true')
     panel.get_by_role('button',name='Фильтры',exact=True).click()
+    start=len(requests('listNotifications'))
     period('Дата события — период').select_option('lastMonth')
     button('Применить').click()
-    expect(page.locator('.content .list-summary')).to_have_text('Найдено: 2')
-    expect(page.locator('.content .notification-card')).to_have_count(2)
-    assert any(q.get('before_id')==['66f1c0a2b3e4d5f6a7b8c9d2'] for q in requests('listNotifications'))
+    expect(page.locator('.content .list-summary')).to_have_text('Найдено: 61')
+    expect(page.locator('.content .notification-card')).to_have_count(61)
+    pages=[q for q in requests('listNotifications')[start:] if 'created_from' in q]
+    assert [q.get('before_id') for q in pages]==[None,['66f1c0a2b3e4d5f6a7b8c9d2'],['66f1c0a2b3e4d5f6a7b8c9d1']],pages
+    assert all(q.get('limit')==['30'] for q in pages),pages
     page.evaluate('window.__fixturePeriodPages=false;window.__fixtureManualPagination=false')
     reset_panel();open_filters();panel.get_by_role('button',name='Архив',exact=True).click()
     expect(page.locator('.current-filter')).to_contain_text('Архив')

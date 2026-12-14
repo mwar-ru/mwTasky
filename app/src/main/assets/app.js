@@ -3470,7 +3470,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         try{
             for(const stream of streams){
                 const pages=[],seen=new Set();
-                let query={...stream.config.query(),limit:60},total=null,rows=0;
+                let query={...stream.config.query(),limit:30},total=null,rows=0;
                 while(query){
                     const marker=JSON.stringify(query);
                     if(seen.has(marker))throw Error('Сервер повторил страницу. Попробуйте обновить список.');
