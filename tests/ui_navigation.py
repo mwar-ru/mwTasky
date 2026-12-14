@@ -158,6 +158,23 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':852,'height':393})
     expect(page.locator('#app')).to_have_class(re.compile('side-compact'))
     account=page.locator('.sidebar-account-row')
+    def check_account_layout():
+        copy=account.locator('.desktop-account-copy')
+        expect(copy).to_be_visible()
+        assert copy.evaluate("""el=>{
+            const rows=Array.from(el.children,n=>n.getBoundingClientRect());
+            const box=el.getBoundingClientRect();
+            return rows.length===4 && rows.every((r,i)=>r.width>0 && r.height>0 &&
+                r.right<=box.right+1 && (!i||r.top>=rows[i-1].bottom-0.5)) &&
+                [...el.querySelectorAll('.identity-id')].every(n=>n.scrollWidth<=n.clientWidth+1);
+        }""")
+        account.locator('.desktop-account').hover()
+        assert account.locator('.desktop-account').evaluate("""button=>{
+            const hit=getComputedStyle(button,'::after');
+            return hit.backgroundColor==='rgba(0, 0, 0, 0)' && hit.backgroundImage==='none';
+        }""")
+        page.mouse.move(350,150)
+
     expect(account.locator('.desktop-account-copy')).to_be_hidden()
     expect(account.locator('.sidebar-recent')).to_be_visible()
     expect(account.locator('.settings-link')).to_be_visible()
@@ -183,6 +200,7 @@ with sync_playwright() as pw:
     content_left=page.locator('.page-scroll').bounding_box()['x']
     sidebar_toggle.click()
     expect(sidebar_toggle).to_have_attribute('aria-expanded','true')
+    check_account_layout()
     expect(dock.locator('.dock-close')).to_have_count(0)
     expect(dock.locator('.dock-toggle')).to_have_attribute('aria-expanded','true')
     assert abs(page.locator('.page-scroll').bounding_box()['x']-content_left)<1
@@ -191,7 +209,7 @@ with sync_playwright() as pw:
     expect(state_action).to_have_count(0)
     page.set_viewport_size({'width':1200,'height':720})
     expect(page.locator('#app')).not_to_have_class(re.compile('side-compact'))
-    expect(account.locator('.desktop-account-copy')).to_be_visible()
+    check_account_layout()
     expect(account.locator('.identity-id')).to_have_text(['ID 10','ID 2118'])
     expect(page.locator('.nav-sections .sidebar-recent,.nav-sections .settings-link')).to_have_count(0)
     expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')

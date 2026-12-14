@@ -804,15 +804,12 @@ html { overscroll-behavior-y: contain; }
 #app.side-layout .sidebar-bottom { display:flex;flex-direction:column;gap:8px;flex:none;min-width:0; }
 #app.side-layout .sidebar-timer-slot:empty { display:none; }
 #app.side-layout .desktop-account { display:flex;align-items:center;justify-content:flex-start;min-width:0;gap:8px;margin:0;padding:7px;background:var(--surface);color:var(--text);border:1px solid var(--line);text-align:left; }
-#app.side-layout .desktop-account-copy { display:flex; flex-direction:column;align-items:flex-start;overflow:hidden;min-width:0; }
-#app.side-layout .desktop-account-copy strong,#app.side-layout .desktop-account-copy p { max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap; }
-#app.side-layout .desktop-account-copy p { font-size:11px; }
 #app.side-layout .timer-dock.sidebar-dock { position:relative;inset:auto;width:100%;max-width:none;height:auto;min-width:0;min-height:0;margin:0;padding:5px;display:flex;flex-direction:column;align-items:stretch;gap:4px;box-shadow:none; }
 #app.side-layout .sidebar-dock .timer-dock-main { min-height:0;width:100%;padding:5px;grid-template-columns:minmax(0,1fr) auto; }
 #app.side-layout .sidebar-dock .timer-dock-time { font-size:15px; }
 #app.side-layout .sidebar-dock .timer-dock-action { width:100%;min-width:0; }
 #app.side-compact .desktop-brand,#app.side-compact .desktop-account { justify-content:center; }
-#app.side-compact .desktop-brand .grow,#app.side-compact .desktop-account-copy { display:none; }
+#app.side-compact .desktop-brand .grow { display:none; }
 #app.side-compact .nav-btn { flex-direction:column;justify-content:center;text-align:center;padding:5px 2px;gap:3px;font-size:10px; }
 #app.side-compact .sidebar-dock-compact { align-items:center; }
 #app.side-compact .sidebar-dock-compact .dock-mini { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;padding:2px;min-height:0; }
@@ -1578,7 +1575,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app .sidebar-projects:has(+ .sidebar-scroll-next.down:disabled) {--fade-end:0px}
 #app.side-layout.sidebar-overlay {--desktop-nav:76px}
 #app.side-layout.sidebar-overlay .bottom-nav {width:228px;z-index:32;box-shadow:4px 0 18px #0003}
-#app.sidebar-overlay .desktop-brand .grow,#app.sidebar-overlay .desktop-account-copy {display:block}
+#app.sidebar-overlay .desktop-brand .grow {display:block}
 #app.side-layout.sidebar-overlay :is(.desktop-brand,.desktop-account){justify-content:flex-start}
 #app.side-compact .timer-dock.sidebar-dock-compact {padding:3px 14px 3px 2px;box-sizing:border-box;align-items:stretch}
 #app.side-compact .sidebar-dock-compact > .dock-toggle {position:absolute;inset:0 0 0 auto;width:14px;min-width:14px;height:100%;min-height:0;border:0;padding:0;background:transparent;color:var(--text);box-shadow:none}
@@ -2016,7 +2013,9 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
     background:transparent;border:0;box-shadow:none;transform:none;filter:none;
 }
 #app.side-layout .sidebar-account-row .desktop-account::after {content:"";position:absolute;inset:0;border-radius:13px}
-#app.side-layout .sidebar-account-row .desktop-account:hover::after {background:var(--tint)}
+/* The transparent hit area must never paint over the photo or account text. */
+#app.side-layout .sidebar-account-row:has(.desktop-account:hover) {background:var(--tint)}
+#app.side-layout .sidebar-account-row:has(.desktop-account:focus-visible) {outline:2px solid var(--accent);outline-offset:1px}
 #app.side-layout .sidebar-account-actions {display:flex;flex-direction:column;gap:2px;position:relative;z-index:1}
 #app.side-layout .sidebar-account-actions .nav-btn {
     width:100%;height:32px;min-height:32px;padding:0;justify-content:center;align-items:center;border-radius:9px;
@@ -2024,8 +2023,13 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app.side-layout .sidebar-account-actions .nav-btn span {display:none}
 #app.side-layout .sidebar-account-actions .icon-svg {width:18px;height:18px}
 #app.side-layout .sidebar-account-actions .nav-btn:not(.active):hover {background:var(--tint);color:var(--text)}
-#app.side-layout .sidebar-account-row .desktop-account-copy {pointer-events:none;line-height:1.28;font-size:12px;padding-left:2px}
-#app.side-layout .desktop-account-copy .workspace-name {margin-top:3px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app.side-layout .sidebar-account-row .desktop-account-copy {
+    display:grid;grid-template-columns:minmax(0,1fr);grid-auto-flow:row;align-items:center;
+    min-width:0;pointer-events:none;line-height:1.28;font-size:12px;padding-left:2px;
+}
+#app.side-compact:not(.sidebar-overlay) .sidebar-account-row .desktop-account-copy {display:none}
+#app.side-layout .desktop-account-copy > * {display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app.side-layout .desktop-account-copy .workspace-name {margin-top:3px}
 .identity-id {font-size:11px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 #app.side-compact:not(.sidebar-overlay) .sidebar-account-row {grid-template-columns:minmax(0,1fr) 29px;gap:1px;padding:2px}
 #app.side-compact:not(.sidebar-overlay) .sidebar-account-row .avatar {width:25px;height:25px;font-size:11px}
