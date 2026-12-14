@@ -138,7 +138,7 @@ const deadline=Date.now()+60000;
     }
     const geometry=await js(`(()=>{const bar=document.querySelector('.content > .header-actions'),buttons=bar?[...bar.querySelectorAll(':scope > button')]:[];return {bar:bar?.getBoundingClientRect().toJSON(),buttons:buttons.map(b=>({text:b.textContent.trim(),label:b.getAttribute('aria-label'),create:b.classList.contains('header-create'),rect:b.getBoundingClientRect().toJSON(),height:b.offsetHeight,minHeight:getComputedStyle(b).minHeight})),viewport:innerWidth};})()`);
     const b=geometry.buttons;
-    const expected=b.length===4&&b[0].label==='Недавние задачи'&&b[1].label==='Избранные проекты'&&b[2].label==='Сбросить фильтры'&&b[3].create&&b[3].label===createLabel&&b[3].text===createLabel;
+    const expected=b.length===3&&b[0].label==='Недавние задачи'&&b[1].label==='Избранные проекты'&&b[2].create&&b[2].label===createLabel&&b[2].text===createLabel;
     const aligned=expected&&b.every(x=>x.height>=32&&x.height<=40&&x.rect.width>0&&Math.abs(x.rect.top-b[0].rect.top)<=1&&x.rect.left>=geometry.bar.left-1&&x.rect.right<=geometry.bar.right+1)&&Math.max(...b.map(x=>x.height))-Math.min(...b.map(x=>x.height))<=1;
     assert.ok(aligned,label+': '+JSON.stringify(geometry));
  };
@@ -203,7 +203,7 @@ const deadline=Date.now()+60000;
  await wait('document.querySelector(".current-filter").textContent==="Все задачи"');
  await js('document.querySelector(".filter-toggle").click()');
  await wait('document.querySelector(".filter-panel").hidden');
- await js('document.querySelector(".header-actions .filter-reset").click()');
+ await js('document.querySelector(".filter-results .filter-reset").click()');
  await wait('document.querySelector(".current-filter").textContent==="Мои активные"');
  await js('document.querySelector(".filter-toggle").click()');
  console.log('Filter reset passed');

@@ -1434,20 +1434,18 @@ function resetCurrentFilters(){
     persistPreferences(true);
     draw();
 }
-function resetFilterButton(compact=false){
-    return b([ico('reset'),compact?null:'Сбросить фильтры'],resetCurrentFilters,'quiet filter-reset',{'aria-label':'Сбросить фильтры',title:'Сбросить фильтры'});
+function filterResultRow(counter,reset=resetCurrentFilters){
+    return div('filter-results',counter,b([ico('close'),'Сбросить фильтр'],reset,'quiet filter-reset'));
 }
 function mountFilters(host,...controls){
-    let actions=host.querySelector(':scope > .header-actions');
-    if(!actions){
-        actions=div('row filter-actions',resetFilterButton());
-        host.prepend(actions);
-    }
+    const actions=host.querySelector(':scope > .header-actions');
     const panel=div('filter-panel',div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
     panel.id='page-filters';const open=filtersOpen();panel.hidden=!open;panel.inert=!open;
-    if(actions.classList.contains('quick-access'))panel.querySelector('.filter-controls').append(div('wide-filter-reset',resetFilterButton()));
     mountFilterShelf(panel);
-    actions.after(panel);if(host.isConnected)syncFilterHeader(host);return panel;
+    if(actions)actions.after(panel);else host.prepend(panel);
+    host.append(filterResultRow(div('list-summary')));
+    if(host.isConnected)syncFilterHeader(host);
+    return panel;
 }
 function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
 let taskHeaderResize;
@@ -3639,9 +3637,11 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     let streams=configs.map(config=>({config,pages:[],depth:0,query:config.query(),total:null}));
     let pending=null,autoFailed=false,initializing=true;
     const auto=owned&&!opts.all&&!window.__fixtureManualPagination;
-    const list=div('list animated-list'+(opts.listClass?' '+opts.listClass:'')),footer=div('page-footer'),summary=div('list-summary');
+    const list=div('list animated-list'+(opts.listClass?' '+opts.listClass:'')),footer=div('page-footer');
+    const counter=host.querySelector(':scope > .filter-results > .list-summary');
+    const summary=counter||div('list-summary');
     list.dataset.listScope=id+':'+key;
-    add(host,summary,opts.oldestFirst?footer:list,opts.oldestFirst?list:footer);
+    add(host,counter?null:summary,opts.oldestFirst?footer:list,opts.oldestFirst?list:footer);
     function pageEntry(config,result,query){
         const items=Array.isArray(result[config.key])?result[config.key]:[];
         return {result,items,next:A.nextPage(config.id,result,query,items.length)};
@@ -4740,7 +4740,7 @@ function quickAccess(create){
     const bar=div('quick-access header-actions',
         can('tasks:read') ? b('Недавние', recentTasks, 'secondary',{'aria-label':'Недавние задачи',title:'Недавние задачи'}) : null,
         can('projects:read') ? b('Избранные', favoriteProjects, 'secondary',{'aria-label':'Избранные проекты',title:'Избранные проекты'}) : null,
-        resetFilterButton(true),create);
+        create);
     if(create)watchCreationWidth(bar,create);
     return bar;
 }
@@ -4825,7 +4825,7 @@ async function tasksScreen(host, alive) {
     }
     if(directoryData&&currentView?.node===host)currentView.watches.push({id:'listUsers',args:{},value:JSON.stringify(directoryData)});
     let plan=taskFilterPlan(directoryUsers);
-    if(!filters.query&&plan.none){add(host,empty('Нет сотрудников, соответствующих выбранным отделам и ответственным.'));return;}
+    if(!filters.query&&plan.none){host.querySelector('.filter-results .list-summary').textContent='Найдено: 0';add(host,empty('Нет сотрудников, соответствующих выбранным отделам и ответственным.'));return;}
     const query = filters.query ? {query:filters.query, limit:20} : plan.query;
     const extra=mineActive&&hours>0?{name:'recent',heading:'Недавно завершённые',query:()=>recentDoneQuery(hours,userId),accept:task=>recentDoneAccept(task,hours,userId)}:null;
     listPage(host, alive, filters.query ? 'searchTasks' : 'listTasks', {query}, 'tasks', taskRow,
@@ -6376,6 +6376,7 @@ async function boardScreen(host, alive, currentRoute) {
         listPage(host,alive,'listTasks',{query},'tasks',task=>renderTask(task,null),{empty:'По выбранным условиям задач нет',listClass:'tasks-list'});
         return;
     }
+    host.querySelector('.filter-results .list-summary').textContent='Этапов: '+visible.length+' из '+columns.length;
     if(!visible.length){add(host,empty(columns.length?'Выберите этапы в фильтре':'У проекта нет этапов'));return;}
     const track=div('kanban-track'),board=div('kanban-board',track);add(host,div('kanban-viewport',board));
     let paginationTimer=0;
@@ -6963,16 +6964,16 @@ async function peopleScreen(host,alive){
         filters.hidden=!filters.hidden;
         toggle.setAttribute('aria-expanded',String(!filters.hidden));
     },'workspace-people-toggle',{'aria-label':'Фильтры сотрудников','aria-expanded':'false','aria-controls':'employee-filters'});
-    const reset=b([ico('reset'),'Сбросить фильтры'],()=>{search.value='';group.value='';redraw(true);},'quiet');
+    const results=filterResultRow(counter,()=>{search.value='';group.value='';redraw(true);});
     search.maxLength=200;
     const values=()=>({query:search.value,group:Number(group.value)});
     const shelf=filterShelfControls('people',v=>{search.value=v.query;group.value=v.group||'';changed();});
     function changed(){
         rememberFilter('people',values());persistPreferences();shelf.refresh();redraw(true);
     }
-    const filters=div('stack',search,group,reset,div('filter-recall',shelf.last,saveFilterIcon(()=>saveFilterDialog('people',values(),shelf.refresh))),shelf.list);
+    const filters=div('stack',search,group,div('filter-recall',shelf.last,saveFilterIcon(()=>saveFilterDialog('people',values(),shelf.refresh))),shelf.list);
     filters.id='employee-filters';filters.hidden=true;
-    let data=first;replace(host,toggle,filters,counter);
+    let data=first;replace(host,toggle,filters,results);
     const listing=localPagedList(host,'people',u=>b([userAvatar(u.id,{name:u.name}),div('grow',h('strong',{text:u.name}),p([u.position,groupName(u.group_id),u.role==='dismissed'?'Уволен':u.role==='admin'?'Администратор':null].filter(Boolean).join(' · '),'muted')),ico('chevron')],()=>personDetail(u),'person-card'),'Сотрудники не найдены');
     function choices(){const selected=group.value;replace(group,h('option',{value:''},'Все отделы'),groupOpts().map(([id,name])=>h('option',{value:id},name)));group.value=selected;if(group.selectedIndex<0)group.value='';}
     function redraw(reset=false){const q=search.value.toLowerCase(),selected=group.value;summary.textContent=[selected?groupName(selected):'Все сотрудники',q?'Поиск: '+search.value:null].filter(Boolean).join(' · ');const filtered=(data.users||[]).filter(u=>(!selected||String(u.group_id)===selected)&&(!q||[u.name,u.position,groupName(u.group_id),userEmail(u)].filter(Boolean).join(' ').toLowerCase().includes(q)));counter.textContent=filtered.length+' сотрудников';
@@ -7006,7 +7007,9 @@ async function reportScreen(host,alive,r){const project=r.name==='reportProject'
         form('Выберите проект', [selectField('id','Проект',projectOpts(),undefined,{number:true,required:true})],
             values => go('reportProject', {id:values.id}), {submit:'Открыть'});
     } catch (error) { if (alive()) toast(errText(error)); }
-},'secondary full'));const data=div('stack',busyBox());add(host,data);const reportArgs=queries.map(query=>({path:project?{project_id:r.id}:undefined,query}));const parts=await Promise.all(reportArgs.map(args=>call(id,args)));if(alive()&&currentView?.node===host)reportArgs.forEach((args,i)=>currentView.watches.push({id,args,value:JSON.stringify(parts[i])}));const result=project||parts.length===1?parts[0]:R.merge(parts);if(!alive())return;const totals=result.total||{};replace(data,project?card(row(projectIcon(projects.get(String(r.id))),H(projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам'));
+},'secondary full'));const data=div('stack',busyBox());add(host,data);const reportArgs=queries.map(query=>({path:project?{project_id:r.id}:undefined,query}));const parts=await Promise.all(reportArgs.map(args=>call(id,args)));if(alive()&&currentView?.node===host)reportArgs.forEach((args,i)=>currentView.watches.push({id,args,value:JSON.stringify(parts[i])}));const result=project||parts.length===1?parts[0]:R.merge(parts);if(!alive())return;const totals=result.total||{};
+    host.querySelector('.filter-results .list-summary').textContent='Задач: '+(totals.tasks??'—');
+    replace(data,project?card(row(projectIcon(projects.get(String(r.id))),H(projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам'));
     const reportUsers=localPagedList(data,'report-users',u=>card(row(userAvatar(u.user_id),div('grow',h('strong',{},userLabel(u.user_id)),p(groupName(u.group_id)+' · '+(u.tasks??0)+' задач','muted')),h('strong',{text:A.duration(u.work_time)})),h('progress',{value:Math.max(0,Number(u.work_time)||0),max:Math.max(1,Number(totals.work_time)||0)}),u.task_ids?.length&&can('tasks:read')?b(u.task_ids.length>100?'Первые 100 задач':'Задачи сотрудника',()=>{taskFilters.mine=false;taskFilters.preset='custom';taskFilters.query='';taskFilters.filters={'id[]':u.task_ids.slice(0,100),limit:30};tab('tasks');},'quiet'):null),'Данных за период нет');
     reportUsers.set((result.users||[]).map(u=>({key:'item:'+u.user_id,fingerprint:JSON.stringify([u,totals.work_time,userName(u.user_id),groupName(u.group_id)]),item:u})));
     if(project){add(data,section('Задачи проекта'));const reportTasks=localPagedList(data,'report-tasks',t=>b([div('grow',h('strong',{text:t.title}),h('div',{class:'muted'},userBadge(t.resp_id))),h('strong',{text:A.duration(t.work_time)})],()=>can('tasks:read')?go('task',{id:t.id}):toast('Нет права tasks:read'),'project-card'),'Задач нет',shortCalendarPeriod(q));reportTasks.set((result.tasks||[]).map(t=>({key:'item:'+t.id,fingerprint:JSON.stringify([t,userName(t.resp_id)]),item:t})));}

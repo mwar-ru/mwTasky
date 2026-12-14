@@ -248,9 +248,15 @@ with sync_playwright() as pw:
         if toggle.get_attribute('aria-expanded')=='true':toggle.click()
         expect(panel).to_be_hidden()
         expect(panel.locator('.filter-reset:visible')).to_have_count(0)
-        first_row=page.locator('.content > :first-child')
-        reset=first_row.get_by_role('button',name='Сбросить фильтры',exact=True)
+        results=page.locator('.content > .filter-results')
+        reset=results.get_by_role('button',name='Сбросить фильтр',exact=True)
         expect(reset).to_be_visible()
+        expect(reset.locator('svg')).to_be_visible()
+        assert results.evaluate('''row=>{
+            const count=row.firstElementChild.getBoundingClientRect(), button=row.lastElementChild.getBoundingClientRect();
+            return Math.abs(button.right-row.getBoundingClientRect().right)<1 && (!count.width ||
+                (count.right<=button.left && Math.abs(count.top+count.height/2-button.top-button.height/2)<1));
+        }''')
         reset.click()
     def check_header():
         # Exercise the shared header for each route, including those with Back.
@@ -276,7 +282,7 @@ with sync_playwright() as pw:
     page.wait_for_function("()=>{const t=window.__taskyFixture.preferences().tasks;return t?.mine===true&&t.preset==='mine_active'&&t.query===''&&Object.keys(t.filters||{}).length===1&&t.filters['state[]']?.join()==='open'}")
     nav('Лента');expect(button('На устройстве')).to_have_count(0)
     feed_actions=page.locator('.content > .header-actions')
-    expect(feed_actions.locator('.filter-reset + .header-create')).to_have_text('Новая задача')
+    expect(feed_actions.locator('.header-create')).to_have_text('Новая задача')
     feed_actions.get_by_role('button',name='Новая задача',exact=True).click()
     expect(page.locator('.overlay').get_by_role('heading',name='Новая задача',exact=True)).to_be_visible()
     draft=page.locator('.task-compose')

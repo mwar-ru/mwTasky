@@ -271,14 +271,14 @@ with sync_playwright() as pw:
     assert not page.evaluate('window.__taskyFixture.preferences().drafts || {}')
     expect(btn(page, 'Запустить таймер задачи #5513')).to_have_count(0)
     actions = page.locator('.header-actions')
-    for name in ('Недавние задачи', 'Избранные проекты', 'Сбросить фильтры'):
+    for name in ('Недавние задачи', 'Избранные проекты'):
         expect(actions.get_by_role('button', name=name, exact=True)).to_be_visible()
     expect(actions.locator('.header-create')).to_have_count(0)
     page.get_by_label('Вид задач', exact=True).select_option('all')
     expect(page.locator('.current-filter')).to_have_text('Все задачи')
     page.get_by_role('button', name='Свернуть фильтры', exact=True).click()
     expect(page.locator('.filter-panel')).to_be_hidden()
-    actions.get_by_role('button', name='Сбросить фильтры', exact=True).click()
+    page.locator('.filter-results').get_by_role('button', name='Сбросить фильтр', exact=True).click()
     expect(page.locator('.current-filter')).to_have_text('Мои активные')
     open_connections(page)
     switch(page, primary['id'], 'Студия Север')
