@@ -72,17 +72,8 @@ final class UiStatePolicy {
         if (source.containsKey("tasks")) out.put("tasks", tasks(object(source.get("tasks"))));
         if (source.containsKey("projects")) out.put("projects", projects(object(source.get("projects"))));
         if (source.containsKey("notifications")) out.put("notifications", notifications(object(source.get("notifications"))));
-        if (source.containsKey("reports")) {
-            Map<String,Object> input=object(source.get("reports")), clean=new LinkedHashMap<>();
-            if(input.containsKey("preset"))clean.put("preset",choice(input.get("preset"),"department","previous","current","custom"));
-            if(input.containsKey("query")){
-                Map<String,Object> q=object(input.get("query")), next=new LinkedHashMap<>();
-                idList(q,next,"group_id[]");if(q.containsKey("state[]"))next.put("state[]",states(q.get("state[]")));
-                for(String key:new String[]{"created_from","created_to","closed_from","closed_to"})string(q,next,key,25);
-                clean.put("query",next);
-            }
-            out.put("reports",clean);
-        }
+        if (source.containsKey("reports")) out.put("reports",reports(object(source.get("reports"))));
+        if (source.containsKey("filterShelf")) out.put("filterShelf",filterShelf(object(source.get("filterShelf"))));
         if (source.containsKey("boards")) out.put("boards", boards(object(source.get("boards"))));
         if (source.containsKey("recentTaskIds")) out.put("recentTaskIds", ids(source.get("recentTaskIds"), 12));
         if (source.containsKey("drafts")) out.put("drafts", drafts(object(source.get("drafts"))));
@@ -149,6 +140,66 @@ final class UiStatePolicy {
             out.put(key, value);
         }
     }
+    private static void periods(Map<String,Object> input, Map<String,Object> clean, String... names) {
+        for (String name : names) {
+            String key = name + "_period";
+            if (!input.containsKey(key)) continue;
+            clean.put(key, choice(input.get(key),"today","week","lastWeek","month","lastMonth","threeMonths","sixMonths","year","lastYear"));
+            clean.remove(name + "_from");
+            clean.remove(name + "_to");
+        }
+    }
+    private static Object snapshot(String key, Object value) {
+        Map<String,Object> input=object(value), clean=new LinkedHashMap<>();
+        if ("tasks".equals(key)) return tasks(input);
+        if ("projects".equals(key)) return projects(input);
+        if ("notifications".equals(key)) return notifications(input);
+        if ("reports".equals(key)) return reports(input);
+        if ("people".equals(key)) {
+            string(input,clean,"query",200);
+            if(input.containsKey("group"))clean.put("group",ProfilePolicy.integer(input.get("group"),false));
+            return clean;
+        }
+        if (key.startsWith("reportProject:")) {
+            string(input,clean,"closed_from",25);string(input,clean,"closed_to",25);
+            periods(input,clean,"closed");
+            return clean;
+        }
+        String id=key.substring("board:".length());
+        clean.put(id,input);
+        return boards(clean).get(id);
+    }
+    private static Map<String,Object> filterShelf(Map<String,Object> source) {
+        Map<String,Object> out=new LinkedHashMap<>();
+        for(Map.Entry<String,Object> item:source.entrySet()){
+            String key=item.getKey();
+            if(!key.matches("tasks|projects|notifications|reports|people|(?:board|reportProject):[1-9][0-9]{0,14}")) continue;
+            Map<String,Object> input=object(item.getValue()), clean=new LinkedHashMap<>();
+            if(input.containsKey("last"))clean.put("last",snapshot(key,input.get("last")));
+            List<Object> saved=new ArrayList<>();
+            if(input.containsKey("saved"))for(Object raw:list(input.get("saved"),10)){
+                Map<String,Object> entry=object(raw), pair=new LinkedHashMap<>();
+                pair.put("name",text(entry.get("name"),60));
+                pair.put("filter",snapshot(key,entry.get("filter")));
+                saved.add(pair);
+            }
+            clean.put("saved",saved);
+            out.put(key,clean);
+        }
+        return out;
+    }
+    private static Map<String,Object> reports(Map<String,Object> input) {
+        Map<String,Object> clean=new LinkedHashMap<>();
+        if(input.containsKey("preset"))clean.put("preset",choice(input.get("preset"),"department","previous","current","custom"));
+        if(input.containsKey("query")){
+            Map<String,Object> q=object(input.get("query")), next=new LinkedHashMap<>();
+            idList(q,next,"group_id[]");if(q.containsKey("state[]"))next.put("state[]",states(q.get("state[]")));
+            for(String key:new String[]{"created_from","created_to","closed_from","closed_to"})string(q,next,key,25);
+            periods(q,next,"created","closed");
+            clean.put("query",next);
+        }
+        return clean;
+    }
     private static Map<String, Object> tasks(Map<String, Object> input) {
         Map<String, Object> out = new LinkedHashMap<>();
         if (input.containsKey("mine")) {
@@ -163,6 +214,7 @@ final class UiStatePolicy {
             for (String key : new String[]{"id[]", "resp_id[]", "created_by[]", "projects[]", "resp_group_ids", "author_group_ids"}) idList(filter, clean, key);
             for (String key : new String[]{"complete_from", "complete_to", "created_from", "created_to", "closed_from", "closed_to"}) string(filter, clean, key, 32);
             if (filter.containsKey("sort")) clean.put("sort", sort(object(filter.get("sort")), false));
+            periods(filter,clean,"created","closed","complete");
             if (filter.containsKey("cfields")) clean.put("cfields", custom(object(filter.get("cfields"))));
             out.put("filters", clean);
         }
@@ -185,6 +237,7 @@ final class UiStatePolicy {
         if (input.containsKey("category")) out.put("category", choice(input.get("category"), "active", "archive"));
         zeroOne(input, out, "readed"); idList(input, out, "owner_id[]");
         for (String key : new String[]{"created_from", "created_to", "task_created_from", "task_created_to"}) string(input, out, key, 32);
+        periods(input,out,"created","task_created");
         if (input.containsKey("types[]")) {
             List<Object> types = new ArrayList<>();
             for (Object item : list(input.get("types[]"), 30)) types.add(text(item, 80));

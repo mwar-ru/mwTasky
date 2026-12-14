@@ -19,6 +19,14 @@ public class ProfilePolicyTest {
     private static String repeat(char value, int times) {
         char[] result = new char[times]; Arrays.fill(result, value); return new String(result);
     }
+    @Test public void filterPeriodsAndNamedFiltersUseTheSameAllowlist() {
+        Map<String,Object> input=map("created_period","week","created_from","stale","task_created_to","2026-01-01 14:25","ignored","discard");
+        Map<String,Object> clean=map("created_period","week","task_created_to","2026-01-01 14:25");
+        Map<String,Object> shelf=map("notifications",map("last",input,"saved",list(map("name","Test","filter",input))));
+        assertEquals(map("notifications",clean,"filterShelf",map("notifications",map("last",clean,"saved",list(map("name","Test","filter",clean))))),
+            UiStatePolicy.sanitize(map("notifications",input,"filterShelf",shelf)));
+        assertThrows(IllegalArgumentException.class,()->UiStatePolicy.sanitize(map("notifications",map("created_period","bad"))));
+    }
     @Test public void tokensAreDistinctFromDisplayIdentity() {
         assertTrue(ProfilePolicy.token("valid-key-A"));
         assertTrue(ProfilePolicy.sameToken("valid-key-A", "valid-key-A"));

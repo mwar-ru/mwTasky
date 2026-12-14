@@ -145,6 +145,23 @@ test('external profile config merges settings only and leaves device data and ke
  fs.writeFileSync(file,'bad');assert.throws(()=>C.sync(a));assert.equal(fs.readFileSync(file,'utf8'),'bad');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('old shared config imports last and named filters without freezing relative windows',()=>{
+ const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-filter-'));
+ try{
+    const a={accountId:7,userId:8,keyId:'preset',token:'tasky_fake_filter_test',uiState:{},feed:{settings:{}},sharedConfig:{folder:dir}};
+    C.sync(a);
+    const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));
+    delete legacy.settings.ui.filterShelf;
+    fs.writeFileSync(file,JSON.stringify(legacy));
+    const filter={category:'active',created_period:'week',task_created_from:'2026-03-01 10:00'};
+    a.uiState.filterShelf={notifications:{last:filter,saved:[{name:'Week',filter}]}};
+    C.sync(a);
+    const b={...structuredClone(a),uiState:{},sharedConfig:{folder:dir}};
+    C.sync(b);
+    assert.deepEqual(b.uiState.filterShelf,a.uiState.filterShelf);
+    assert.equal(b.uiState.filterShelf.notifications.last.created_period,'week');
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('shared config key hint migrates without changing identity or settings',()=>{
  const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-key-hint-'));try{
  const p={accountId:7,userId:18,keyId:'hint-fixture',accountName:'Workspace',userName:'User',token:'tasky_x7y8z9_more_fixture_secret',uiState:{recentDoneHours:36},feed:{},sharedConfig:{folder:dir}};

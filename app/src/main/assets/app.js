@@ -309,7 +309,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={reports:'M3 3v18h18 M7 17v-6 M12 17V6 M17 17v-9',panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={saveFilter:'M4 3h13l4 4v14H3V3h1M7 3v6h9V3M7 21v-8h10v8',reports:'M3 3v18h18 M7 17v-6 M12 17V6 M17 17v-9',panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -832,6 +832,14 @@ window.taskySessionInvalidated = async message => {
 function applyPreferences() {
     const state = preferences;
     applyAppearance(state.appearance);
+    // Previous releases saved the active selection but had no recall button.
+    const defaults=P.defaults();
+    for(const key of ['tasks','projects','notifications','reports']){
+        if(!state.filterShelf[key]&&JSON.stringify(state[key])!==JSON.stringify(defaults[key]))rememberFilter(key,state[key]);
+    }
+    for(const [id,choice] of Object.entries(state.boards)){
+        if(!state.filterShelf['board:'+id])rememberFilter('board:'+id,choice);
+    }
     Object.assign(taskFilters, state.tasks, {filters:{...(state.tasks.filters || {}), limit:30}});
     Object.assign(projectFilters, state.projects, {filters:{...(state.projects.filters || {}), limit:30}});
     for (const key of Object.keys(notificationFilters)) delete notificationFilters[key];
@@ -875,11 +883,21 @@ function applyFilterContext(context) {
     Object.assign(notificationFilters, context.notifications);
 }
 function normalizedRoute(name, args) {
+    if(name==='reportProject')return {name,query:structuredClone(shelfFor('reportProject:'+args.id).last||{}),...args};
     if (name !== 'board') return {name, ...args};
     const saved = preferences.boards[String(args.id)] || {};
     return {name, mode:saved.mode || 'board', stageIds:args.stageId&&Array.isArray(saved.stageIds)?[...new Set([...saved.stageIds,Number(args.stageId)])]:saved.stageIds, states:saved.states || [], ...args};
 }
 function recentDoneHoursFor(value=route){return value.recentDoneHours??preferences.recentDoneHours;}
+function relativeWindow(){
+    const value=filterSnapshot();
+    if(typeof value.query==='string'&&value.query)return '';
+    const q=value.filters||value.query||value,now=new Date();
+    // Refresh moving windows at minute precision. A finished week/month/year
+    // remains unchanged until the next calendar boundary.
+    return Object.keys(q).filter(k=>k.endsWith('_period')).sort()
+        .map(k=>R.bounds(q[k],now).map(t=>t.slice(0,16)).join('/')).join('|');
+}
 function viewKey(value = route) {
     const settings = value.name === 'tasks' ? taskFilters : value.name === 'projects' ? projectFilters :
         value.name === 'notifications' ? notificationFilters : value.name==='reports'?preferences.reports:null;
@@ -1164,18 +1182,152 @@ function renderShell(main){
 const titles={aiSettings:'ИИ и промпты',deviceFeed:'Уведомления устройства',tasks:'Задачи',projects:'Проекты',notifications:'Лента',more:'Настройки',connections:'Рабочие пространства',task:'Задача',board:'Доска проекта',people:'Сотрудники',account:'Аккаунт',custom:'Кастомные поля',reports:'Отчёты',reportProject:'Статистика проекта',timer:'Трекер времени'};
 const filterRoutes=new Set(['tasks','projects','notifications','board','people','reports','reportProject']);
 function filterKey(r=route){return r.name+(r.name==='board'||r.name==='reportProject'?':'+r.id:'');}
+function filterSnapshot(){
+    switch(route.name){
+        case 'tasks':return taskFilters;
+        case 'projects':return projectFilters;
+        case 'notifications':return notificationFilters;
+        case 'reports':return preferences.reports;
+        case 'reportProject':return route.query||{};
+        case 'board':return {mode:route.mode,stageIds:route.stageIds,states:route.states||[]};
+        default:return {};
+    }
+}
+function filterCaption(key,value){
+    const type=key.split(':')[0],parts=[];
+    if(typeof value.query==='string'&&value.query)return 'Поиск: '+value.query;
+    const q=value.filters||value.query||value;
+    if(type==='tasks'){
+        if(value.preset!=='custom')parts.push(taskPresets.find(([k])=>k===value.preset)?.[1]);
+        if(value.mine&&value.preset!=='mine_active')parts.push('Только мои');
+    }
+    if(type==='notifications')parts.push(q.category==='archive'?'Архив':'Активные',q.readed===0?'Непрочитанные':q.readed===1?'Прочитанные':null);
+    if(type==='reports'&&value.preset!=='custom')parts.push(reportPresetLabels.find(([k])=>k===value.preset)?.[1]);
+    if(type==='projects')parts.push(q.id?projectName(q.id):null,q.favorite===1?'Избранные':q.favorite===0?'Без избранных':'Все проекты');
+    if(type==='people')parts.push(value.group?groupName(value.group):'Все сотрудники');
+    if(type==='board')parts.push(q.mode==='list'?'Список':'Доска',q.stageIds?'Этапов: '+q.stageIds.length:'Все этапы');
+    if(type!=='tasks'||value.preset==='custom')parts.push((q['state[]']||q.states||[]).map(k=>stateNames[k]).join(', '));
+    for(const [k,title] of [['resp_id[]','Ответственные'],['owner_id[]','Авторы'],['created_by[]','Постановщики'],['users[]','Участники'],['group_id[]','Отделы'],['resp_group_ids','Отделы ответственных'],['author_group_ids','Отделы авторов'],['projects[]','Проекты'],['types[]','Типы событий'],['id[]','Задачи']]){
+        if(q[k]?.length)parts.push(title+': '+q[k].length);
+    }
+    for(const [k,label] of [['created',type==='notifications'?'События':'Создание'],['task_created','Создание задач'],['closed','Закрытие'],['complete','Срок']]){
+        const dates=R.periods[q[k+'_period']]||[q[k+'_from']&&'с '+q[k+'_from'],q[k+'_to']&&'по '+q[k+'_to']].filter(Boolean).join(' ');
+        if(dates)parts.push(label+': '+dates);
+    }
+    if(q.cfields)parts.push('Поля: '+Object.keys(q.cfields).length);
+    return parts.filter(Boolean).join(', ')||'Все';
+}
+function shelfFor(key){
+    return preferences.filterShelf[key]||{saved:[]};
+}
+function rememberFilter(key=filterKey(),value=filterSnapshot()){
+    preferences.filterShelf[key]={...shelfFor(key),last:structuredClone(value)};
+}
+function runFilter(){
+    rememberFilter();
+    draw();
+}
+function loadFilter(value){
+    const next=structuredClone(value);
+    if(route.name==='tasks'||route.name==='projects'){
+        next.filters.limit=30;
+        Object.assign(route.name==='tasks'?taskFilters:projectFilters,next);
+    }else if(route.name==='notifications'){
+        if((next.task_created_period||next.task_created_from||next.task_created_to)&&!can('tasks:read'))return toast('Для отбора по задачам нужен доступ tasks:read.');
+        for(const k of Object.keys(notificationFilters))delete notificationFilters[k];
+        Object.assign(notificationFilters,next,{limit:30});
+    }else if(route.name==='reports')preferences.reports=next;
+    else if(route.name==='reportProject')route={...route,query:next};
+    else if(route.name==='board'){
+        route={...route,mode:next.mode,stageId:null,stageIds:next.stageIds,states:next.states};
+        saveBoardChoice(route.id,route);
+    }
+    expandedFilters.set(filterKey(),false);
+    runFilter();
+}
+function storeNamedFilters(key,saved,refresh){
+    const previous=shelfFor(key);
+    preferences.filterShelf[key]={...previous,saved};
+    if(!persistPreferences(true)){
+        preferences.filterShelf[key]=previous;
+        throw Error('Не удалось сохранить фильтр. Проверьте объём настроек.');
+    }
+    refresh();
+}
+function saveFilterDialog(key=filterKey(),value=filterSnapshot(),refresh=refreshFilterShelf){
+    const {saved}=shelfFor(key),full=saved.length>=10;
+    const target=h('select',{'aria-label':'Куда сохранить фильтр'},
+        full?h('option',{value:'',text:'Выберите фильтр для замены'}):h('option',{value:'new',text:'Создать новый'}),
+        saved.map(({name},i)=>h('option',{value:i,text:'Заменить · '+name})));
+    const input=h('input',{type:'text',maxlength:60,placeholder:'Название фильтра','aria-label':'Название фильтра'});
+    const error=div('error hidden');
+    function suggest(){input.value=saved[target.value]?.name||'';error.classList.add('hidden');}
+    target.onchange=suggest;
+    suggest();
+    function save(){
+        try{
+            if(!target.value)throw Error('Выберите фильтр для замены.');
+            const name=input.value.trim(),index=Number(target.value);
+            if(!name)throw Error('Введите название фильтра.');
+            if(saved.some((x,i)=>i!==index&&x.name.toLowerCase()===name.toLowerCase()))throw Error('Такое название уже есть. Выберите замену.');
+            const next=saved.slice(),item={name,filter:structuredClone(value)};
+            if(target.value==='new')next.push(item);else next[index]=item;
+            storeNamedFilters(key,next,refresh);
+            closeModal();
+        }catch(e){error.textContent=errText(e);error.classList.remove('hidden');}
+    }
+    modal('Сохранить фильтр',stack(p(filterCaption(key,value),'muted'),full?info('Сохранено 10 фильтров. Выберите фильтр для замены.'):null,
+        saved.length?target:null,input,error),null,[b('Отмена',()=>closeModal(),'quiet'),b('Сохранить',save,'primary')]);
+    input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();save();}};
+    if(!full)input.focus();
+}
+function saveFilterIcon(action){
+    return b(ico('saveFilter'),action,'quiet save-filter',{'aria-label':'Сохранить фильтр',title:'Сохранить фильтр'});
+}
+function filterShelfControls(key,apply){
+    const last=b('',()=>{const v=shelfFor(key).last;if(v)apply(v);},'secondary last-filter');
+    const list=div('named-filters');
+    let rendered;
+    function refresh(){
+        const entry=shelfFor(key);
+        if(rendered===entry)return;
+        rendered=entry;
+        last.disabled=!entry.last;
+        last.textContent=entry.last?'Последний: '+filterCaption(key,entry.last):'Последний: нет';
+        last.title=last.textContent;
+        replace(list,entry.saved.map(({name,filter},index)=>div('named-filter',
+            b(name,()=>apply(filter),'quiet',{'aria-label':'Применить фильтр «'+name+'»',title:filterCaption(key,filter)}),
+            b(ico('close'),()=>confirmAction('Удалить фильтр?','Удалить «'+name+'» из сохранённых фильтров?',()=>{
+                storeNamedFilters(key,shelfFor(key).saved.filter((_,i)=>i!==index),refresh);
+            }),'quiet',{'aria-label':'Удалить фильтр «'+name+'»',title:'Удалить фильтр'}))));
+        list.hidden=!entry.saved.length;
+    }
+    refresh();
+    return {last,list,refresh};
+}
+function refreshFilterShelf(){
+    currentView?.node.querySelector('.filter-panel')?.refreshShelf?.();
+}
+function mountFilterShelf(panel){
+    const controls=panel.querySelector('.filter-controls');
+    const open=controls.querySelector('.open-filter-form');
+    const {last,list,refresh}=filterShelfControls(filterKey(),loadFilter);
+    const line=div('filter-recall',open||h('span',{class:'label',text:'Фильтры'}),last);
+    controls.prepend(line,list);
+    panel.refreshShelf=refresh;
+}
 function filtersOpen(r=route){return expandedFilters.get(filterKey(r))===true;}
 function currentFilterSummary(){
     switch(route.name){
-        case 'tasks':{const f=taskFilters.filters;return taskFilters.query?'Поиск: '+taskFilters.query:[taskPresets.find(x=>x[0]===taskFilters.preset)?.[1]||'Свой фильтр',taskFilters.mine&&taskFilters.preset!=='mine_active'?'Только мои':null,taskFilters.preset==='custom'&&f['state[]']?.length?f['state[]'].map(x=>stateNames[x]||x).join(', '):null,f['projects[]']?.length?f['projects[]'].map(projectName).join(', '):null,taskFilters.preset==='custom'&&f['resp_id[]']?.length?'Ответственные: '+f['resp_id[]'].length:null].filter(Boolean).join(' · ');}
+        case 'tasks':{const f=taskFilters.filters;return taskFilters.query?'Поиск: '+taskFilters.query:[taskPresets.find(x=>x[0]===taskFilters.preset)?.[1]||'Свой фильтр',taskFilters.mine&&taskFilters.preset!=='mine_active'?'Только мои':null,taskFilters.preset==='custom'&&f['state[]']?.length?f['state[]'].map(x=>stateNames[x]||x).join(', '):null,...Object.entries({created:'Создание',closed:'Закрытие',complete:'Срок'}).map(([k,label])=>f[k+'_period']?label+': '+R.periods[f[k+'_period']]:null),f['projects[]']?.length?f['projects[]'].map(projectName).join(', '):null,taskFilters.preset==='custom'&&f['resp_id[]']?.length?'Ответственные: '+f['resp_id[]'].length:null].filter(Boolean).join(' · ');}
         case 'projects':return projectFilters.query?'Поиск: '+projectFilters.query:[projectFilters.filters.favorite===1?'Избранные':projectFilters.filters.favorite===0?'Без избранных':'Все проекты',projectFilters.filters.id?projectName(projectFilters.filters.id):null,projectFilters.filters['users[]']?.length?'Участники: '+projectFilters.filters['users[]'].length:null,projectFilters.filters.sort?.created_at==='asc'?'Сначала старые':null].filter(Boolean).join(' · ');
-        case 'notifications':return [notificationFilters.category==='archive'?'Архив':'Активные',notificationFilters.readed===0?'Непрочитанные':notificationFilters.readed===1?'Прочитанные':'Все',notificationFilters.created_from||notificationFilters.created_to?'Период событий':null,
-            notificationFilters.task_created_from||notificationFilters.task_created_to?'Создание задач':null,
+        case 'notifications':return [notificationFilters.category==='archive'?'Архив':'Активные',notificationFilters.readed===0?'Непрочитанные':notificationFilters.readed===1?'Прочитанные':'Все',notificationFilters.created_period?'События: '+R.periods[notificationFilters.created_period]:notificationFilters.created_from||notificationFilters.created_to?'Период событий':null,
+            notificationFilters.task_created_period?'Создание задач: '+R.periods[notificationFilters.task_created_period]:notificationFilters.task_created_from||notificationFilters.task_created_to?'Создание задач':null,
             notificationFilters['types[]']?.length||notificationFilters['owner_id[]']?.length?'Свой фильтр':null].filter(Boolean).join(' · ');
         case 'board':return [route.mode==='list'?'Список':'Доска',route.mode==='list'?null:Array.isArray(route.stageIds)?'Этапов: '+route.stageIds.length:'Все этапы',route.states?.length?route.states.map(x=>stateNames[x]||x).join(', '):'Все статусы'].filter(Boolean).join(' · ');
         case 'people':return 'Все сотрудники';
-        case 'reports':return reportPresetLabels.find(x=>x[0]===preferences.reports?.preset)?.[1]||'Активные + закрытые за текущий месяц';
-        case 'reportProject':return [projectName(route.id),route.query?.closed_from||route.query?.closed_to?[route.query.closed_from,route.query.closed_to].filter(Boolean).join(' — '):'Все даты'].join(' · ');
+        case 'reports':if(preferences.reports.preset==='custom')return filterCaption('reports',preferences.reports);return reportPresetLabels.find(x=>x[0]===preferences.reports?.preset)?.[1]||'Активные + закрытые за текущий месяц';
+        case 'reportProject':return [projectName(route.id),route.query?.closed_period?R.periods[route.query.closed_period]:route.query?.closed_from||route.query?.closed_to?[route.query.closed_from,route.query.closed_to].filter(Boolean).join(' — '):'Все даты'].join(' · ');
         default:return '';
     }
 }
@@ -1186,6 +1338,9 @@ function syncFilterHeader(host=currentView?.node){
     const text=host.dataset.filterSummary||currentFilterSummary();summary.textContent=text;summary.title=text;
     const open=filtersOpen();toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Свернуть фильтры':'Развернуть фильтры');replace(toggle,ico(open?'up':'down'));
     toggle.hidden=!filterRoutes.has(route.name);
+    const save=head.querySelector('.save-filter');
+    if(save)save.hidden=!open;
+    if(open)refreshFilterShelf();
     const panel=host.querySelector(':scope > .filter-panel');if(panel&&!panel.classList.contains('filter-moving')){panel.hidden=!open;panel.inert=!open;}
 }
 function filterSummary(host,text){host.dataset.filterSummary=text;if(host.isConnected)syncFilterHeader(host);}
@@ -1196,6 +1351,7 @@ function measureFilterPanel(panel){
     panel._filterMotion=null;
     panel.hidden=false;
     panel.style.height='';
+    panel.refreshShelf?.();
     const full=panel.getBoundingClientRect().height;
     panel.classList.add('filter-moving');
     panel.style.height=current+'px';
@@ -1258,9 +1414,10 @@ function mountFilters(host,...controls){
         actions=div('row filter-actions',resetFilterButton());
         host.prepend(actions);
     }
-    const panel=div('filter-panel',h('span',{class:'filter-panel-label',text:'Фильтры'}),div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
+    const panel=div('filter-panel',div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
     panel.id='page-filters';const open=filtersOpen();panel.hidden=!open;panel.inert=!open;
     if(actions.classList.contains('quick-access'))panel.querySelector('.filter-controls').append(div('wide-filter-reset',resetFilterButton()));
+    mountFilterShelf(panel);
     actions.after(panel);if(host.isConnected)syncFilterHeader(host);return panel;
 }
 function mountPageAction(host){if(host.isConnected&&host._pageAction)app.querySelector('.topbar-main')?.append(host._pageAction);}
@@ -1300,6 +1457,12 @@ function header(){
     // button for keyboard and assistive technology; independent actions such
     // as Back or Save must never also toggle the filters. Use the event path
     // since clicking an action can synchronously replace part of the header.
+    if(hasFilters&&route.name!=='people'){
+        const main=head.querySelector('.topbar-main');
+        const save=saveFilterIcon(()=>saveFilterDialog());
+        save.hidden=!open;
+        main.append(save);
+    }
     if(hasFilters)head.addEventListener('click',event=>{
         if(event.defaultPrevented||event.button!==0||!head.isConnected)return;
         if(event.composedPath().some(node=>node instanceof Element&&node!==head&&node.matches('button,a,input,select,textarea,[contenteditable=true],[contenteditable=plaintext-only],[role=button],.pull-indicator')))return;
@@ -1350,8 +1513,8 @@ async function refreshPage(){
     let refreshed=view;
     manualRefreshing=true;refreshRunning=true;paintPull(100,true);cache.clear();
     try{
-        let changed=false;
-        for(const watch of view.watches||[]){const result=await call(watch.id,watch.args,true);if(epoch!==session||currentView!==view)return;if(JSON.stringify(result)!==watch.value)changed=true;}
+        let changed=!!view.relativeWindow;
+        for(const watch of changed?[]:view.watches||[]){const result=await call(watch.id,watch.args,true);if(epoch!==session||currentView!==view)return;if(JSON.stringify(result)!==watch.value)changed=true;}
         if(epoch!==session||currentView!==view)return;
         if(changed||!view.refreshers.length&&!view.watches.length){const next=await draw({smooth:true,background:true});if(next?.stageFailed)throw Error('Не удалось обновить данные');refreshed=next;}
         else for(const refresh of view.refreshers){if(epoch!==session||currentView!==view)return;await refresh(true);}
@@ -1467,6 +1630,7 @@ function draw(options = {}) {
     if (!me) { login(); return; }
     screenEpoch++;
     const key = options.key || viewKey();
+    const relative=relativeWindow();
     const previous=currentView, smooth=!!(options.smooth&&previous?.node?.isConnected&&previous.route.name===route.name);
     const previousScroll=smooth?(pageScroller()?.scrollTop||0):0;
     const taskScrolls=smooth?[...previous.node.querySelectorAll('.task-details-pane,.task-thread-scroll')].map(node=>({
@@ -1474,7 +1638,7 @@ function draw(options = {}) {
     })):[];
     if (!options.restore && currentView) invalidateView(currentView);
     let view = options.restore ? viewSnapshots.get(key) : null;
-    if (view && (!view.valid || view.session !== session)) { invalidateView(view); view = null; }
+    if (view && (relative || !view.valid || view.session !== session)) { invalidateView(view); view = null; }
     if (view) {
         currentView = view;
         viewSnapshots.delete(key);
@@ -1493,7 +1657,7 @@ function draw(options = {}) {
         return Promise.resolve(view);
     }
     const main = div('content');
-    view = {id:++nextViewId, key, node:main, route:{...route}, session, valid:true, scroll:0, refreshers:[], watches:[], listDepth:smooth?previous.listDepth:undefined,localDepth:smooth?{...previous.localDepth}:undefined,autoPages:[]};
+    view = {relativeWindow:relative,id:++nextViewId, key, node:main, route:{...route}, session, valid:true, scroll:0, refreshers:[], watches:[], listDepth:smooth?previous.listDepth:undefined,localDepth:smooth?{...previous.localDepth}:undefined,autoPages:[]};
     currentView = view;
     if(smooth){previous.node.inert=true;previous.node.setAttribute('aria-busy','true');}
     else{renderShell(main);refreshTimerDock();}
@@ -2879,10 +3043,29 @@ function filterGroups(controls){
         const period=Object.values(periods).includes(name);
         const hint=h('span',{class:'filter-value'});
         const body=div('filter-body',items.map(([,c])=>c.node));
+        let chooser;
         if(period){
             body.classList.add('filter-period');
             const fields=[...body.querySelectorAll('input')];
+            chooser=h('select',{class:'date-preset','aria-label':name+' — период'},
+                h('option',{value:'',text:'Задать вручную'}),
+                Object.entries(R.periods).map(([value,text])=>h('option',{value,text})));
+            body.prepend(chooser);
+            function fill(){
+                if(!chooser.value)return;
+                const bounds=R.bounds(chooser.value);
+                fields.forEach((field,i)=>field.value=dateInputValue(bounds[i],field.type));
+            }
+            chooser.value=items[0][0].period||'';
+            fill();
+            chooser.addEventListener('change',fill);
+            for(const input of fields){
+                const manual=()=>{chooser.value='';};
+                input.addEventListener('input',manual);input.addEventListener('change',manual);
+            }
+            items[0][1].period=()=>chooser.value;
             body.append(b('Очистить период',()=>{
+                chooser.value='';
                 for(const input of fields)input.value='';
                 update();
             },'quiet clear-period'));
@@ -2892,10 +3075,12 @@ function filterGroups(controls){
         function update(){
             const labels=[];
             for(const input of body.querySelectorAll('input:not([type=search]),select')){
+                if(input===chooser)continue;
                 if(input.type==='checkbox'){if(input.checked)labels.push(input.getAttribute('aria-label'));continue;}
                 if(input.value)labels.push(period?(input.getAttribute('aria-label').endsWith('от')?'с ':'по ')+dateText(apiDateTime(input.value)):input.selectedOptions?.[0]?.textContent||input.value);
             }
             hint.textContent=labels.length?(period?labels.join(' '):labels[0]+(labels.length>1?' +'+(labels.length-1):'')):period?'Любое время':'Все';
+            if(chooser?.value)hint.textContent=R.periods[chooser.value];
             if(period)body.querySelector('.clear-period').hidden=!labels.length;
         }
         body.addEventListener('change',update);
@@ -2934,6 +3119,12 @@ function form(title,fields,onSubmit,opts={}){
             for(const [f,c] of controls){
                 const value=c.read();
                 if(value!==undefined)values[f.key]=value;
+            }
+            if(opts.groupFilters)for(const [f,c] of controls){
+                if(!c.period?.())continue;
+                const key=f.key.slice(0,-5);
+                values[key+'_period']=c.period();
+                delete values[key+'_from'];delete values[key+'_to'];
             }
             const previous=activeModal;
             const result=await onSubmit(values);
@@ -3943,7 +4134,9 @@ async function refreshCurrent(){
     try{
         await loadTimer(true);
         if(epoch!==session||currentView!==view||!canRefresh()||!view?.valid||!view.node.isConnected)return;
-        if(view.route.name==='reports'&&view.reportPlan!==undefined&&view.reportPlan!==JSON.stringify(R.plan(preferences.reports,me.user.group_id))){draw();return;}
+        if(view.relativeWindow){
+            if(view.relativeWindow!==relativeWindow()&&!filtersOpen()){await draw({smooth:true,background:true});return;}
+        }else if(view.route.name==='reports'&&view.reportPlan!==undefined&&view.reportPlan!==JSON.stringify(R.plan(preferences.reports,me.user.group_id))){draw();return;}
         for(const watch of view.watches||[]){
             const result=await call(watch.id,watch.args,true);
             if(epoch!==session||currentView!==view||!canRefresh())return;
@@ -3978,12 +4171,12 @@ function applyTaskPreset(preset) {
     if (preset === 'mine_active' || preset === 'overdue') taskFilters.filters['state[]'] = ['open'];
     else if (['review','done','deferred'].includes(preset)) taskFilters.filters['state[]'] = [preset];
     if (preset === 'overdue') taskFilters.filters.sort = {complete_at:'asc'};
-    draw();
+    runFilter();
 }
 const departmentKeys=[['resp_group_ids','resp_id[]','resp_id'],['author_group_ids','created_by[]','created_by']];
 function hasDepartmentFilter(filters=taskFilters.filters){return departmentKeys.some(([key])=>filters[key]?.length);}
 function taskFilterPlan(directoryUsers=[],filters=taskFilters){
-    const query={...filters.filters},local=[];
+    const query=R.resolveDates(filters.filters),local=[];
     if(filters.preset==='overdue')query.complete_to=localCalendarTime();
     if(filters.preset==='mine_active')query['state[]']=['open'];
     if(filters.mine)query['resp_id[]']=[me.user.id];
@@ -4277,20 +4470,20 @@ async function tasksScreen(host, alive) {
     preset.value = filters.preset;
     preset.addEventListener('change', () => applyTaskPreset(preset.value));
     add(host,quickAccess(newTaskAction()));
-    const panel=mountFilters(host,div('task-toolbar',div('task-presets grow',preset),b('Фильтры',()=>taskFilterForm(),'secondary')),
+    const panel=mountFilters(host,div('task-toolbar',div('task-presets grow',preset),b('Фильтры',()=>taskFilterForm(),'secondary open-filter-form')),
         queryBar(filters.query, query => {
             if (query && query.length < 2) { toast('Введите минимум 2 символа'); return; }
             filters.query = query;
-            draw();
+            runFilter();
         }),
         filters.query ? row(
             p('Поиск по названию и номеру во всех доступных задачах.', 'muted grow'),
-            b('Вернуться к списку', () => { filters.query = ''; draw(); }, 'quiet')) :
+            b('Вернуться к списку', () => { filters.query = ''; runFilter(); }, 'quiet')) :
         div('task-scope-row row',
             b('Только мои', () => {
                 filters.mine = !filters.mine;
                 if (filters.preset === 'mine_active' || filters.preset === 'all') filters.preset = 'custom';
-                draw();
+                runFilter();
             }, 'filter-chip ' + (filters.mine ? 'selected' : ''), {'aria-pressed':String(filters.mine)}),
             p(filters.mine ? 'Ответственный — вы' : 'Все доступные вам задачи', 'muted'),
             filters.preset === 'overdue' ? p('Открытые задачи со сроком до текущего времени устройства', 'help') : null),
@@ -4346,15 +4539,15 @@ async function taskFilterForm() {
             taskFilters.query = '';
             taskFilters.preset = 'custom';
             // Preserve the explicit personal/all scope instead of silently switching it.
-            draw();
+            runFilter();
         }, {submit:'Применить', intro:h('details',{},h('summary',{text:'Как сочетаются условия'}),p('Условия действуют вместе. Снимите отметку с себя для выбора других ответственных. Для отделов нужен справочник сотрудников. Сортировка по своему полю ограничена первыми 1000 задачами.','help'))});
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }
 function dateFields(prefixes, values) {
     const names = {complete:'Срок', created:'Создана', closed:'Закрыта'};
     return prefixes.flatMap(key => [
-        dateTimeField(key + '_from', names[key] + ' — от', values[key + '_from']),
-        dateTimeField(key + '_to', names[key] + ' — до', values[key + '_to'])
+        dateTimeField(key + '_from', names[key] + ' — от', values[key + '_from'],{period:values[key+'_period']}),
+        dateTimeField(key + '_to', names[key] + ' — до', values[key + '_to']?.length===10?values[key+'_to']+' 23:59':values[key+'_to'])
     ]);
 }
 function customControls(fields,values,mode){return fields.map(f=>{let base={key:'cf:'+f.id,label:f.name,value:values[f.id],help:f.descr||''};if(f.type==='select')return {...base,type:'select',number:true,options:optionsFor(f.enums||[]),blank:'— Не задано —'};if(f.type==='multiselect')return {...base,type:'multi',number:true,options:optionsFor(f.enums||[]),value:values[f.id]||[]};if(f.type==='flag')return {...base,type:'select',number:true,options:[['1','Да']],blank:'— Не задано —'};if(f.type==='number')return {...base,type:'decimal'};if(f.type==='date')return {...base,type:'text',placeholder:'ГГГГ-ММ-ДД'};return {...base,type:'text'};});}
@@ -5601,20 +5794,20 @@ function projectsScreen(host, alive) {
     mountFilters(host,queryBar(filters.query, query => {
             if (query && query.length < 2) { toast('Минимум 2 символа'); return; }
             filters.query = query;
-            draw();
+            runFilter();
         }, 'Поиск проектов'),
         row(
-            b('Все', () => { delete filters.filters.favorite; filters.query = ''; draw(); },
+            b('Все', () => { delete filters.filters.favorite; filters.query = ''; runFilter(); },
                 'filter-chip ' + (filters.filters.favorite === undefined ? 'selected' : '')),
-            b('Избранные', () => { filters.filters.favorite = 1; filters.query = ''; draw(); },
+            b('Избранные', () => { filters.filters.favorite = 1; filters.query = ''; runFilter(); },
                 'filter-chip ' + (filters.filters.favorite === 1 ? 'selected' : '')),
-            b('Фильтры', projectFilterForm, 'secondary')),
+            b('Фильтры', projectFilterForm, 'secondary open-filter-form')),
         filters.query ? info('Поиск по названию во всех доступных проектах.') : null);
     listPage(host, alive, filters.query ? 'searchProjects' : 'listProjects',
         {query:filters.query ? {query:filters.query, limit:20} : filters.filters}, 'projects', projectCard,
         {empty:'Проектов пока нет',listClass:'projects-list'});
 }
-async function projectFilterForm(){await directory({project:true,freshPeople:true});const f=projectFilters.filters;filterForm('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';draw();},{submit:'Применить'});}
+async function projectFilterForm(){await directory({project:true,freshPeople:true});const f=projectFilters.filters;filterForm('Фильтры проектов',[selectField('id','Проект',projectOpts(),f.id,{number:true,blank:'Все проекты'}),idsField('users[]','Участники',f['users[]'],userOpts()),selectField('favorite','Избранное',[['1','Только избранные'],['0','Только остальные']],f.favorite,{number:true,blank:'Все'}),selectField('order','Созданы',[['desc','Сначала новые'],['asc','Сначала старые']],f.sort?.created_at||'desc')],v=>{const {order,...rest}=v;projectFilters.filters={...rest,limit:30,...(order?{sort:{created_at:order}}:{})};projectFilters.query='';runFilter();},{submit:'Применить'});}
 function createProject(){form('Новый проект',[textField('name','Название',undefined,{required:true,maxLength:200}),{key:'color',label:'Цвет проекта',type:'color',value:'#4c85f5'},{key:'favorite',label:'Добавить в избранное',type:'bool',value:false}],async body=>{const result=await call('createProject',{body});toast('Проект создан');if(can('projects:read')&&result.project?.id)go('board',{id:result.project.id});else draw();},{submit:'Создать'});}
 function saveBoardChoice(projectId, choice) {
     const key = String(projectId);
@@ -5631,6 +5824,7 @@ function changeBoardChoice(next) {
     saveBoardChoice(route.id, {...route, ...next});
     leaveView();
     route = {...route, ...next};
+    rememberFilter();
     draw({restore:true});
 }
 function mountBoardMinimap(board,stages){
@@ -5866,14 +6060,14 @@ function resolveNotificationComment(event,preview){
 // Task creation is not a /notifications query parameter. Keep its index local
 // to this view or analysis, and paginate using the original server response.
 function feedSelection(filter,live,analysis=false,backoff={until:0}){
-    const {task_created_from:from,task_created_to:to,...query}=filter;
+    const {task_created_from:from,task_created_to:to,...query}=R.resolveDates(filter);
     const dates=new Map(),tasks=new Map(),unavailable=new Set();
     if(!from&&!to)return {query,tasks};
-    const within=date=>date&&(!from||date>=from)&&(!to||date<=to);
+    const within=date=>date&&(!from||date.slice(0,from.length)>=from)&&(!to||date.slice(0,to.length)<=to);
     const accept=e=>!!within(dates.get(Number(e.task_id)));
     function rememberDate(task){
         const value=activityDate(task);
-        if(task?.id&&task.created_at&&value){dates.set(Number(task.id),value.slice(0,16));unavailable.delete(Number(task.id));}
+        if(task?.id&&task.created_at&&value){dates.set(Number(task.id),value.length===16?value+':00':value.slice(0,19));unavailable.delete(Number(task.id));}
     }
     async function prepare(result){
         if(!live())return;
@@ -5908,7 +6102,7 @@ function notificationsScreen(host,alive){
     const mode=div('chips feed-display-switch');
     const setMode=value=>{preferences.feedDisplay=value;host.classList.toggle('feed-compact',value!=='full');for(const btn of mode.querySelectorAll('button')){const selected=btn.dataset.feedMode===value;btn.classList.toggle('selected',selected);btn.setAttribute('aria-pressed',String(selected));}if(currentView?.node===host)currentView.key=viewKey();persistPreferences(true);if(value==='full')for(const node of host.querySelectorAll('.notification-card'))node._loadFullComment?.();schedulePageLoad();};
     for(const [value,title] of [['compact','Компактно'],['full','Полный текст']])mode.append(b(title,()=>setMode(value),'filter-chip '+(preferences.feedDisplay===value?'selected':''),{'aria-label':title,'data-feed-mode':value,'aria-pressed':String(preferences.feedDisplay===value)}));
-    add(host,quickAccess(newTaskAction()),mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary'),stateSwitch(f.category,v=>{f.category=v;draw();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);draw();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('API Tasky не отмечает события ленты прочитанными.'));
+    add(host,quickAccess(newTaskAction()),mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary open-filter-form'),stateSwitch(f.category,v=>{f.category=v;runFilter();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);runFilter();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('API Tasky не отмечает события ленты прочитанными.'));
     const selection=feedSelection(f,alive);
     const skipped=p('','muted');
     if(selection.prepare){skipped.hidden=true;host.append(skipped);}
@@ -6145,7 +6339,7 @@ async function notificationFilterForm(){
         selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),
         ...['created','task_created'].flatMap(key=>['from','to'].map(bound=>{
             const name=key+'_'+bound;
-            return dateTimeField(name,(key==='created'?'Дата события':'Создание задачи')+(bound==='from'?' — от':' — до'),f[name]);
+            return dateTimeField(name,(key==='created'?'Дата события':'Создание задачи')+(bound==='from'?' — от':' — до'),f[name],{period:f[key+'_period']});
         })),
         idsField('types[]','Типы событий',f['types[]'],[
             ['task_comment_created','Новый комментарий'],['task_comment_mention','Упоминание'],
@@ -6153,11 +6347,11 @@ async function notificationFilterForm(){
         ],{number:false}),
         idsField('owner_id[]','Авторы событий',f['owner_id[]'],userOpts())
     ],v=>{
-        if((v.task_created_from||v.task_created_to)&&!can('tasks:read'))throw Error('Для отбора по задачам нужен доступ tasks:read.');
+        if((v.task_created_period||v.task_created_from||v.task_created_to)&&!can('tasks:read'))throw Error('Для отбора по задачам нужен доступ tasks:read.');
         for(const key of ['types[]','owner_id[]'])if(!v[key]?.length)delete v[key];
         for(const k of Object.keys(f))delete f[k];
         Object.assign(f,v,{limit:30});
-        draw();
+        runFilter();
     },{submit:'Применить'});
 }
 async function reloadSharedPreferences(){if(!sharedReload||!desktop||!me||profileBusy||activeModal||busy||timerBusy||route.name==='deviceFeed'||document.activeElement?.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')||currentView?.node.querySelector('[data-description-dirty=true]'))return;const epoch=session,id=activeProfileId;sharedReload=false;try{if(!await P.flush()){sharedReload=true;return;}if(epoch!==session)return;preferences=await P.activate(id);if(epoch===session){applyPreferences();history=[];for(const view of viewSnapshots.values())view.valid=false;viewSnapshots.clear();draw();}}catch(e){if(epoch===session){sharedReload=true;toast(errText(e));}}}
@@ -6386,7 +6580,13 @@ async function peopleScreen(host,alive){
         toggle.setAttribute('aria-expanded',String(!filters.hidden));
     },'workspace-people-toggle',{'aria-label':'Фильтры сотрудников','aria-expanded':'false','aria-controls':'employee-filters'});
     const reset=b([ico('reset'),'Сбросить фильтры'],()=>{search.value='';group.value='';redraw(true);},'quiet');
-    const filters=div('stack',search,group,reset);
+    search.maxLength=200;
+    const values=()=>({query:search.value,group:Number(group.value)});
+    const shelf=filterShelfControls('people',v=>{search.value=v.query;group.value=v.group||'';changed();});
+    function changed(){
+        rememberFilter('people',values());persistPreferences();shelf.refresh();redraw(true);
+    }
+    const filters=div('stack',search,group,reset,div('filter-recall',shelf.last,saveFilterIcon(()=>saveFilterDialog('people',values(),shelf.refresh))),shelf.list);
     filters.id='employee-filters';filters.hidden=true;
     let data=first;replace(host,toggle,filters,counter);
     const listing=localPagedList(host,'people',u=>b([userAvatar(u.id,{name:u.name}),div('grow',h('strong',{text:u.name}),p([u.position,groupName(u.group_id),u.role==='dismissed'?'Уволен':u.role==='admin'?'Администратор':null].filter(Boolean).join(' · '),'muted')),ico('chevron')],()=>personDetail(u),'person-card'),'Сотрудники не найдены');
@@ -6395,7 +6595,7 @@ async function peopleScreen(host,alive){
         const entries=sortedPeople(filtered).map(u=>({key:'item:'+u.id,fingerprint:JSON.stringify([u,groupName(u.group_id)]),item:u}));
         listing.set(entries,reset);
     }
-    search.addEventListener('input',()=>redraw(true));group.addEventListener('change',()=>redraw(true));choices();redraw();
+    search.addEventListener('input',changed);group.addEventListener('change',changed);choices();redraw();
     if(owner?.node.contains(host))owner.refreshers.push(async(force=false)=>{const updated=await call('listUsers',{},true);if(!alive()||currentView!==owner||!force&&!canRefresh())return;if(JSON.stringify(data)===JSON.stringify(updated))return;const groupsChanged=JSON.stringify(data.groups)!==JSON.stringify(updated.groups);data=updated;if(groupsChanged)choices();redraw();});
 }
 function personDetail(u){const canPhoto=can('users:write')&&u.role!=='dismissed'&&(u.id===me.user.id||me.user.role==='admin');modal(u.name,stack(div('profile-top',userAvatar(u.id,{size:'huge',name:u.name}),p(u.position||'','muted')),infoRow('ID',u.id),infoRow('Отдел',groupName(u.group_id)),infoRow('Роль',u.role), ...(can('users:pii')?['phone','telegram','note'].map(k=>infoRow(({phone:'Телефон',telegram:'Telegram',note:'Заметка'})[k],u[k]||'—')):[]),u.photo?b('Копировать ссылку на фото',()=>native('copy',{text:u.photo}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'quiet full'):p('Фото не задано','muted'),canPhoto?b('Установить фото',()=>photoForm(u),'primary full'):null,canPhoto?b('Сбросить фото',()=>confirmAction('Сбросить фото?','Фото сотрудника удалится во всех аккаунтах Tasky.',()=>mutate('deleteUserPhoto',{path:{user_id:u.id}})),'danger-outline full'):null));}
@@ -6403,16 +6603,16 @@ function photoForm(u){const pick=picker({photo:true});form('Фото сотру�
 async function customScreen(host,alive){add(host,busyBox());const r=await call('listCustomFields');if(!alive())return;if(currentView?.node===host)currentView.watches.push({id:'listCustomFields',args:{},value:JSON.stringify(r)});replace(host,info('Поля аккаунта можно использовать при создании, изменении и фильтрации задач.'));const listing=localPagedList(host,'custom-fields',f=>card(row(H(f.name),chip(f.type)),p(f.descr||'','muted'),infoRow('ID',f.id),infoRow('Проекты',(f.projects||[]).length?f.projects.map(projectName).join(', '):'Все проекты'),f.enums?.length?div('tags',f.enums.map(e=>chip(e.name+' · '+e.id))):null),'Кастомных полей нет');listing.set((r.custom_fields||[]).map(f=>({key:'item:'+f.id,fingerprint:JSON.stringify(f),item:f})));}
 const R=window.TaskyReports;
 const reportPresetLabels=[['department','По моему отделу'],['previous','Закрытые за прошлый месяц'],['current','Активные + закрытые за текущий месяц'],['custom','Свой фильтр']];
-function setReportPreset(preset,query={}){preferences.reports=R.normalize({preset,query});persistPreferences(true);draw();}
+function setReportPreset(preset,query={}){preferences.reports=R.normalize({preset,query});persistPreferences(true);runFilter();}
 async function reportScreen(host,alive,r){const project=r.name==='reportProject',q=r.query||{},id=project?'getProjectReport':'getWorktimeReport';
-    const selected=R.normalize(preferences.reports);const queries=project?[q]:R.plan(selected,me.user.group_id);if(!project&&currentView?.node===host)currentView.reportPlan=JSON.stringify(queries);
+    const selected=R.normalize(preferences.reports);const queries=project?[R.resolveDates(q)]:R.plan(selected,me.user.group_id);if(!project&&currentView?.node===host)currentView.reportPlan=JSON.stringify(queries);
     if(!project){
         const chooser=h('select',{'aria-label':'Пресет отчёта'},reportPresetLabels.map(([key,title])=>h('option',{value:key},title)));chooser.value=selected.preset;
         chooser.addEventListener('change',()=>{if(chooser.value==='custom'){chooser.value=selected.preset;reportFilter(r).catch(e=>toast(errText(e)));}else setReportPreset(chooser.value);});
-        mountFilters(host,card(label('Пресет отчёта'),chooser,row(b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary')),
-            selected.preset==='current'?p('Мой отдел · все открытые задачи + выполненные в '+R.month(new Date()).closed_from.slice(0,7),'muted'):selected.preset==='previous'?p('Мой отдел · '+R.month(new Date(),-1).closed_from+' — '+R.month(new Date(),-1).closed_to,'muted'):selected.preset==='department'?p('Мой отдел · все даты и статусы','muted'):p('Сохранённый ручной фильтр','muted')));
+        mountFilters(host,card(label('Пресет отчёта'),chooser,row(b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary open-filter-form')),
+            selected.preset==='current'?p('Мой отдел · все открытые задачи + выполненные в '+R.month(new Date()).closed_from.slice(0,7),'muted'):selected.preset==='previous'?p('Мой отдел · '+R.month(new Date(),-1).closed_from+' — '+R.month(new Date(),-1).closed_to,'muted'):selected.preset==='department'?p('Мой отдел · все даты и статусы','muted'):p(filterCaption('reports',selected),'muted')));
         if(!queries.length){add(host,info('У пользователя нет отдела. Выберите отдел вручную в фильтрах.'));return;}
-    }else mountFilters(host,b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary'));
+    }else mountFilters(host,b('Фильтры',()=>reportFilter(r).catch(e=>toast(errText(e))),'secondary open-filter-form'));
     add(host,info('Отчёт показывает учтённое время задач, а не только время работы за выбранный период.'));
     await directory();if(!alive())return;if(!project)add(host,b('Статистика по проекту',async () => {
     try {
@@ -6431,8 +6631,8 @@ async function reportFilter(r){
     const epoch=session;await directory();if(epoch!==session)return;
     const project=r.name==='reportProject', current=R.normalize(preferences.reports), planned=R.plan(current,me.user.group_id);
     const q=project?r.query||{}:current.preset==='custom'?current.query:planned[planned.length-1]||{};
-    const fields=[...(!project?[{key:'state[]',label:'Статусы',type:'multi',options:states,value:current.preset==='current'?['open','done']:q['state[]']||[]},idsField('group_id[]','Отделы',q['group_id[]']||[],groupOpts())]:[]),...dateFields(project?['closed']:['created','closed'],q).map(field=>({...field,type:field.value&&String(field.value).includes(' ')?'datetime-local':'date'}))];
-    filterForm('Период и фильтры',fields,v=>{if(project){route={...r,query:v};draw();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
+    const fields=[...(!project?[{key:'state[]',label:'Статусы',type:'multi',options:states,value:current.preset==='current'?['open','done']:q['state[]']||[]},idsField('group_id[]','Отделы',q['group_id[]']||[],groupOpts())]:[]),...dateFields(project?['closed']:['created','closed'],q)];
+    filterForm('Период и фильтры',fields,v=>{if(project){route={...r,query:v};runFilter();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
 if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='feedTick')void scanNotifications();else if(kind==='feedArrived'){if(value.profile===activeProfileId)hearFeed(value.events);}else if(kind==='startDockTask')void startDockTask(value);else if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
@@ -6919,6 +7119,7 @@ function aiScopeDescription(record){
     return [base,query['types[]']?.map(eventLabel).join(', '),
         query['owner_id[]']?.length?'Авторы: '+query['owner_id[]'].map(id=>userName(id)).join(', '):null,
         ...[['created',scope.page==='notifications'?'Дата события':'Создание'],['task_created','Создание задачи'],['closed','Закрытие'],['complete','Срок']].map(([key,title])=>{
+            if(query[key+'_period'])return title+': '+R.periods[query[key+'_period']];
             const from=query[key+'_from'],to=query[key+'_to'];
             return from||to?[title,from?'с '+from:null,to?'по '+to:null].filter(Boolean).join(' '):null;
         }),

@@ -195,3 +195,22 @@ test('user presets are profile-local, deduplicated and never persist the builtin
  h.setActive('profile-a');assert.deepEqual(clone((await h.prefs.activate('profile-a')).userPresets),[{name:'Релиз',userIds:[17,22]}]);
  }finally{h.prefs.reset();}
 });
+
+test('named and last filters keep profile boundaries, manual dates and period identifiers',async()=>{
+    const h=harness(),state=await h.prefs.activate('profile-a');
+    const last={category:'archive',created_period:'week',created_from:'stale',task_created_from:'2026-01-02 15:10','owner_id[]':[17,17],ignored:'discard'};
+    state.filterShelf={notifications:{last,saved:Array.from({length:11},(_,i)=>({name:'Лента '+i,filter:last}))},
+        'board:12':{saved:[{name:'Доска',filter:{mode:'board',stageIds:[2,4]}}]},
+        'reportProject:13':{last:{closed_period:'year'},saved:[]}};
+    state.tasks.filters.complete_period='month';
+    h.prefs.save(state,true);await h.prefs.flush();
+    const stored=h.stored.get('profile-a');
+    assert.equal(stored.tasks.filters.complete_period,'month');
+    const feed=stored.filterShelf.notifications;
+    assert.equal(feed.saved.length,10);
+    assert.deepEqual(feed.last,{category:'archive',created_period:'week',task_created_from:'2026-01-02 15:10','owner_id[]':[17]});
+    assert.deepEqual(feed.saved[0].filter,feed.last);
+    assert.deepEqual(stored.filterShelf['board:12'].saved[0].filter.stageIds,[2,4]);
+    assert.deepEqual(stored.filterShelf['reportProject:13'].last,{closed_period:'year'});
+    h.setActive('profile-b');assert.deepEqual(clone((await h.prefs.activate('profile-b')).filterShelf),{});
+});

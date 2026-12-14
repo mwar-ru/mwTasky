@@ -96,7 +96,7 @@
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
-            boards:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
+            boards:{}, filterShelf:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
         };
     }
     function sort(value, project) {
@@ -145,14 +145,45 @@
         }
         return result;
     }
-    function normalize(value) {
-        const source = object(value), result = defaults();
-        if (own(source, 'version') && source.version !== 1) throw Error('Эта версия настроек пока не поддерживается');
-        result.ai=normalizeAI(source.ai);
-        result.sounds=normalizeSounds(source.sounds);
-        result.appearance=normalizeAppearance(source.appearance);
-        if(typeof source.autoImagePreviews==='boolean')result.autoImagePreviews=source.autoImagePreviews;
-        if(Number.isInteger(source.recentDoneHours)&&source.recentDoneHours>=0&&source.recentDoneHours<=168)result.recentDoneHours=source.recentDoneHours;
+    function periodsInto(raw,out,keys){
+        for(const key of keys){
+            const name=key+'_period',preset=raw[name];
+            if(!['today','week','lastWeek','month','lastMonth','threeMonths','sixMonths','year','lastYear'].includes(preset))continue;
+            out[name]=preset;
+            delete out[key+'_from'];delete out[key+'_to'];
+        }
+    }
+    function normalizeSnapshot(key,value){
+        const raw=object(value),[name,projectId]=key.split(':');
+        if(name==='people')return {query:text(raw.query,200),group:id(raw.group)||0};
+        const result={tasks:{filters:{}},notifications:{},boards:{}};
+        const section=name==='reportProject'?'reports':name==='board'?'boards':name;
+        const source=name==='board'?{[projectId]:raw}:name==='reportProject'?{preset:'custom',query:raw}:raw;
+        normalizeFilters({[section]:source},result);
+        if(name==='board')return result.boards[projectId];
+        if(name==='reportProject'){
+            const q=result.reports.query;
+            return Object.fromEntries(Object.entries(q).filter(([k])=>k.startsWith('closed_')));
+        }
+        return result[section];
+    }
+    function normalizeShelf(raw){
+        const result={};
+        for(const [key,value] of Object.entries(object(raw))){
+            if(!/^(tasks|projects|notifications|reports|people|(?:board|reportProject):[1-9][0-9]{0,14})$/.test(key))continue;
+            const entry=object(value),saved=[];
+            for(const item of Array.isArray(entry.saved)?entry.saved:[]){
+                const name=text(item?.name,60).trim();
+                if(!name||!item.filter||saved.some(x=>x.name===name))continue;
+                saved.push({name,filter:normalizeSnapshot(key,item.filter)});
+                if(saved.length===10)break;
+            }
+            result[key]={saved};
+            if(entry.last)result[key].last=normalizeSnapshot(key,entry.last);
+        }
+        return result;
+    }
+    function normalizeFilters(source,result){
         if (source.tasks) {
             const task = object(source.tasks);
             result.tasks = {
@@ -167,8 +198,6 @@
         if(Array.isArray(rq['group_id[]']))result.reports.query['group_id[]']=ids(rq['group_id[]'],100);
         if(Array.isArray(rq['state[]']))result.reports.query['state[]']=[...new Set(rq['state[]'].filter(v=>states.includes(v)))];
         for(const key of ['created_from','created_to','closed_from','closed_to'])if(typeof rq[key]==='string'&&rq[key])result.reports.query[key]=text(rq[key],25);
-        result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
-        result.userPresets=normalizeUserPresets(source.userPresets);
         const notifications = object(source.notifications);
         result.notifications.category = notifications.category === 'archive' ? 'archive' : 'active';
         if (notifications.readed === 0 || notifications.readed === 1) result.notifications.readed = notifications.readed;
@@ -184,6 +213,22 @@
                 states:[...new Set((Array.isArray(board.states) ? board.states : []).filter(value => states.includes(value)))]
             };
         }
+        periodsInto(object(source.tasks?.filters),result.tasks.filters,['created','closed','complete']);
+        periodsInto(rq,result.reports.query,['created','closed']);
+        periodsInto(notifications,result.notifications,['created','task_created']);
+    }
+    function normalize(value) {
+        const source = object(value), result = defaults();
+        if (own(source, 'version') && source.version !== 1) throw Error('Эта версия настроек пока не поддерживается');
+        result.ai=normalizeAI(source.ai);
+        result.sounds=normalizeSounds(source.sounds);
+        result.appearance=normalizeAppearance(source.appearance);
+        if(typeof source.autoImagePreviews==='boolean')result.autoImagePreviews=source.autoImagePreviews;
+        if(Number.isInteger(source.recentDoneHours)&&source.recentDoneHours>=0&&source.recentDoneHours<=168)result.recentDoneHours=source.recentDoneHours;
+        result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
+        result.userPresets=normalizeUserPresets(source.userPresets);
+        normalizeFilters(source,result);
+        result.filterShelf=normalizeShelf(source.filterShelf);
         result.recentTaskIds = ids(source.recentTaskIds, 12);
         const drafts = Object.entries(object(source.drafts));
         if (drafts.length > 20) throw Error('Можно хранить до 20 черновиков. Очистите ненужный черновик.');

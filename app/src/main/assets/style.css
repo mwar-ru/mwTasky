@@ -1982,3 +1982,24 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
  .sound-setting {grid-template-columns:minmax(0,1fr) minmax(230px,1fr);align-items:center}
  .sound-setting > :nth-child(3) {grid-column:1/-1}
 }
+
+/* Saved filters share the existing disclosure, without another header row. */
+.filter-period .date-preset {grid-column:1/-1;width:100%;min-width:0}
+.filter-recall,.named-filters {display:flex;align-items:center;gap:5px;min-width:0}
+.filter-recall > .last-filter {display:block;flex:1 1 0;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:start}
+.named-filters {flex-wrap:wrap;max-height:min(28dvh,176px);overflow-y:auto}
+.named-filter {display:flex;align-items:center;min-width:0;max-width:100%;border-radius:8px;background:var(--tint);color:var(--accent-ink)}
+.named-filter > button {color:inherit;min-height:32px;padding:4px 7px;font-size:12px}
+.named-filter > button:first-child {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+.named-filter > button:last-child {width:32px;flex:none}
+.named-filter .icon-svg {width:14px;height:14px}
+#employee-filters > :is(.filter-recall,.named-filters) {grid-column:1/-1}
+.save-filter {color:var(--accent-ink);padding:4px;min-height:32px;width:32px}
+.save-filter .icon-svg {width:18px;height:18px}
+.topbar-main > .save-filter {grid-area:1/1/4/2;justify-self:start}
+#app:not(.in-ai) .topbar-main:has(> .save-filter:not([hidden])) > .brand-mark,
+#app.in-ai .save-filter,.save-filter[hidden],.named-filters[hidden],.filter-controls .row:empty {display:none}
+#app:not(.in-ai) .topbar-main.has-back:has(> .save-filter:not([hidden])) > :is(.icon-btn,.save-filter) {
+  grid-area:1/1/4/2;min-height:0;height:24px;width:36px;padding:1px;align-self:start;justify-self:start
+}
+#app:not(.in-ai) .topbar-main.has-back:has(> .save-filter:not([hidden])) > .save-filter {align-self:end}
