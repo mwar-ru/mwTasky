@@ -5552,6 +5552,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
 }
 
 const eventNames=Object.freeze({
+    status_changed_actived:'Статус задачи изменен: В работе',
     status_changed_closed:'Задача завершена',status_changed:'Статус изменён',state_changed:'Статус изменён',status_changed_open:'Задача открыта заново',
     text_changed:'Описание изменено',body_changed:'Описание изменено',resp_changed:'Ответственный изменён',title_changed:'Название изменено',
     deadline_changed:'Срок изменён',complete_changed:'Срок изменён',complete_at_changed:'Срок изменён',delay_changed:'Отсрочка изменена',
@@ -5721,6 +5722,7 @@ function peopleEventChange(type,d,rich){
 function fieldEventChange(event,rich){
     const type=String(event.type||'').replace(/^task_/,''),d=event.data||{};
     const state=value=>stateNames[value]||value;
+    if(type==='status_changed_actived')return eventLabel(type);
     const change=peopleEventChange(type,d,rich);
     if(change)return change;
     const date=value=>dateText(value);

@@ -253,12 +253,20 @@ with sync_playwright() as pw:
     button('Применить').click()
     expect(page.locator('.overlay')).to_have_count(0)
     page.wait_for_function("()=>window.__taskyFixture.preferences().notifications?.task_created_period==='threeMonths'")
-    assert 'created_from' not in page.evaluate('window.__taskyFixture.preferences().notifications')
+    def check_periods(selection):
+        assert selection.get('created_period')=='week',selection
+        assert selection.get('task_created_period')=='threeMonths',selection
+        assert not {'created_from','created_to','task_created_from','task_created_to'}.intersection(selection),selection
+    check_periods(page.evaluate('window.__taskyFixture.preferences().notifications'))
     open_filters()
     page.locator('.topbar .save-filter').click()
     page.get_by_label('Название фильтра',exact=True).fill('Проверка периода')
     page.locator('.overlay').get_by_role('button',name='Сохранить',exact=True).click()
     expect(page.locator('.overlay')).to_have_count(0)
+    page.wait_for_function("()=>window.__taskyFixture.preferences().filterShelf?.notifications?.saved?.some(x=>x.name==='Проверка периода')")
+    shelf=page.evaluate('window.__taskyFixture.preferences().filterShelf.notifications')
+    check_periods(shelf['last'])
+    check_periods(next(item['filter'] for item in shelf['saved'] if item['name']=='Проверка периода'))
     reset_panel();open_filters()
     expect(panel.locator('.last-filter')).to_contain_text('За эту неделю')
     panel.locator('.last-filter').click()
@@ -288,6 +296,8 @@ with sync_playwright() as pw:
     assert query['created_from']==['2026-12-04 08:00'] and query['created_to']==['2026-12-04 11:00'],query
     assert not any(key.startswith('task_created') for key in query)
     page.wait_for_function("()=>window.__taskyFixture.preferences().notifications?.task_created_from==='2026-12-01 10:00'")
+    manual=page.evaluate('window.__taskyFixture.preferences().notifications')
+    assert 'created_period' not in manual and 'task_created_period' not in manual,manual
     page.evaluate('window.__fixtureExtraNotifications=[]')
     reset_panel();open_filters();panel.get_by_role('button',name='Архив',exact=True).click()
     expect(page.locator('.current-filter')).to_contain_text('Архив')

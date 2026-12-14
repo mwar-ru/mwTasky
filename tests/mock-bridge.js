@@ -154,6 +154,20 @@ function sanitizeState(value){
  if(own(value,'reports')){const r=object(value.reports),q=object(r.query||{}),next={};if(own(q,'group_id[]'))next['group_id[]']=idArray(q['group_id[]']);if(own(q,'state[]'))next['state[]']=stateArray(q['state[]']);for(const key of ['created_from','created_to','closed_from','closed_to'])if(own(q,key))next[key]=string(q[key],25);out.reports={preset:choice(r.preset,['department','previous','current','custom']),query:next};}
  if(own(value,'notifications')){const source=object(value.notifications),result={};if(own(source,'category'))result.category=choice(source.category,['active','archive']);if(own(source,'readed'))result.readed=choice(source.readed,[0,1]);if(own(source,'types[]'))result['types[]']=array(source['types[]'],30,item=>string(item,80));if(own(source,'owner_id[]'))result['owner_id[]']=idArray(source['owner_id[]']);for(const key of ['created_from','created_to','task_created_from','task_created_to'])if(own(source,key))result[key]=string(source[key],32);out.notifications=result;}
  if(own(value,'boards')){const source=object(value.boards),result={};if(Object.keys(source).length>30)fail();for(const [key,entry]of Object.entries(source)){if(!/^[1-9][0-9]*$/.test(key)||!Number.isSafeInteger(Number(key)))fail();const board=object(entry),next={};if(own(board,'mode'))next.mode=choice(board.mode,['board','list']);if(own(board,'stageId'))next.stageId=board.stageId===null?null:integer(board.stageId);if(own(board,'stageIds'))next.stageIds=array(board.stageIds,1000,v=>integer(v));if(own(board,'states'))next.states=stateArray(board.states);result[key]=next;}out.boards=result;}
+ // Mirror UiStatePolicy.periods: keep the identifier, never stale bounds.
+ function readPeriods(source,target,keys){
+  if(!source||!target)return;
+  for(const key of keys){
+   const field=key+'_period';
+   if(!own(source,field))continue;
+   target[field]=choice(source[field],['today','week','lastWeek','month','lastMonth','threeMonths','sixMonths','year','lastYear']);
+   delete target[key+'_from'];delete target[key+'_to'];
+  }
+ }
+ readPeriods(value.tasks?.filters,out.tasks?.filters,['created','closed','complete']);
+ readPeriods(value.reports?.query,out.reports?.query,['created','closed']);
+ readPeriods(value.notifications,out.notifications,['created','task_created']);
+ if(own(value,'filterShelf'))out.filterShelf=window.TaskyPreferences.normalize({filterShelf:value.filterShelf}).filterShelf;
  if(own(value,'ai'))out.ai=window.TaskyPreferences.normalize({ai:value.ai}).ai;
  if(own(value,'userPresets')){const names=new Set();out.userPresets=array(value.userPresets,30,item=>{const preset=object(item),name=string(preset.name,80).trim(),key=name.toLowerCase(),userIds=[...new Set(array(preset.userIds,100,v=>integer(v)))];if(!name||key==='мой отдел'||names.has(key)||!userIds.length)fail();names.add(key);return {name,userIds};});}
  if(own(value,'recentTaskIds'))out.recentTaskIds=array(value.recentTaskIds,12,item=>integer(item));
