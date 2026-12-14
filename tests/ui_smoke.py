@@ -1065,6 +1065,8 @@ with sync_playwright() as pw:
     nav('Лента')
     activated=page.locator('.content .notification-card').filter(has_text='Статус задачи изменен: В работе')
     expect(activated).to_have_count(2)
+    expect(page.locator('.content .notification-card .notification-dot.unread').first).to_be_visible()
+    expect(page.locator('.content .notification-card').get_by_text('Новое',exact=True)).to_have_count(0)
     expect(activated.locator('.feed-event-body')).to_have_count(0)
     moved=page.locator('.notification-card .event-people').filter(has_text='Ответственный изменён')
     expect(moved.locator('.user-name')).to_have_text(['Иван Петров','Анна Смирнова'])
