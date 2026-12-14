@@ -542,7 +542,12 @@ function profileList() {
             'data-profile-action':'switch', 'data-profile-current':String(current), disabled:profileBusy || current
         });
         return h('div', {class:'profile-item' + (current ? ' is-current' : ''), 'data-profile-id':profile.id}, main,
-            div('profile-actions', desktop?null:b('Показать ключ',()=>native('profiles',{action:'reveal',id:profile.id}).catch(showProfileError),'quiet',{'data-profile-action':'reveal',disabled:profileBusy}), b('Удалить', () => removeProfile(profile), 'profile-remove danger-text', {
+            div('profile-actions', desktop&&desktopBridge?.platform!=='win32'?null:b('Показать ключ',async()=>{
+                try{
+                    const result=await native('profiles',{action:'reveal',id:profile.id});
+                    if(result?.notice)showProfileError(Error(result.notice));
+                }catch(error){showProfileError(error);}
+            },'quiet',{'data-profile-action':'reveal',disabled:profileBusy}), b('Удалить', () => removeProfile(profile), 'profile-remove danger-text', {
                 'aria-label':'Удалить подключение: ' + profileDescription(profile),
                 'data-profile-action':'remove', disabled:profileBusy
             })));
@@ -777,7 +782,7 @@ async function connectionsScreen(host, alive) {
     catch (error) { if (alive()) replace(host, profileFeedback(errText(error)), b('Повторить', draw, 'secondary full')); return; }
     if (!alive()) return;
     replace(host, p('Сохранённые ключи привязаны к пользователю и рабочему пространству. Настройки и черновики у каждого подключения свои.', 'muted'),
-        profileFeedback(), desktopStorageWarning?info('Хранилище ОС: '+desktopStorageWarning):null, desktop?info('Просмотр полного ключа на ПК пока недоступен: необходим отдельный механизм подтверждения владельца устройства.'):null, profileList(), legacyConnectionCard(), b('Добавить подключение', addConnection, 'primary full'),
+        profileFeedback(), desktopStorageWarning?info('Хранилище ОС: '+desktopStorageWarning):null, desktopBridge?.platform==='win32'?info('Для просмотра ключа требуется Windows Hello в Windows 11 или новее.'):null, profileList(), legacyConnectionCard(), b('Добавить подключение', addConnection, 'primary full'),
         preferenceLoadError ? div('notice', p(preferenceLoadError), b('Повторить загрузку настроек', async () => {
             try {
                 preferences = await P.activate(activeProfileId);
@@ -1070,6 +1075,11 @@ function syncLayout(){
     const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
 
+    if(desktop){
+        const gear=app.querySelector('.bottom-nav .settings-link');
+        const target=app.querySelector(side?'.sidebar-account-row':'.bottom-nav .nav-sections');
+        if(gear&&target&&gear.parentNode!==target)target.insertBefore(gear,side?null:target.querySelector('.sidebar-projects'));
+    }
     paintSidebarToggle();
     const favorites=app.querySelector('.sidebar-projects');
     if(side&&favorites&&!favorites.dataset.requested){
@@ -1092,9 +1102,9 @@ function nav(){
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
         },'desktop-brand sidebar-toggle'),
-        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,style:'--accent-angle:'+accentAngle('nav:'+k)})),
+        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
             can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null),
-        div('sidebar-bottom',div('sidebar-timer-slot'),b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Рабочие пространства',title:me.user.name+' · '+me.account.name})));
+        div('sidebar-bottom',div('sidebar-timer-slot'),div('sidebar-account-row',b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Рабочие пространства',title:me.user.name+' · '+me.account.name}))));
 }
 function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
 function feedCompanion(){
@@ -3369,13 +3379,17 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
     }
     for(const ghost of ghosts){list.append(ghost);playExit(ghost);}
 }
+function shortCalendarPeriod(filter){
+    return Object.entries(filter||{}).some(([name,value])=>name.endsWith('_period')&&
+        ['today','week','lastWeek','month','lastMonth'].includes(value));
+}
 function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     const owner=allViews().find(view=>view.valid&&view.node.contains(host)), owned=!!owner;
     const firstQuery=()=>opts.queryFactory?opts.queryFactory():{...(args.query||{})};
     const configs=[{name:'main',id,key,query:firstQuery,accept:opts.accept},...(opts.extra?[{id,key,...opts.extra}]:[])];
     let streams=configs.map(config=>({config,pages:[],depth:0,query:config.query(),total:null}));
     let pending=null,autoFailed=false,initializing=true;
-    const auto=owned&&!window.__fixtureManualPagination;
+    const auto=owned&&!opts.all&&!window.__fixtureManualPagination;
     const list=div('list animated-list'+(opts.listClass?' '+opts.listClass:'')),footer=div('page-footer'),summary=div('list-summary');
     list.dataset.listScope=id+':'+key;
     add(host,summary,opts.oldestFirst?footer:list,opts.oldestFirst?list:footer);
@@ -3434,7 +3448,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         }
         opts.afterRender?.();
         const count=entries.filter(e=>e.item).length;
-        summary.textContent=allTotals&&!opts.accept?'Найдено: '+total+' · показано: '+count:count?'Загружено: '+count:'';
+        summary.textContent=opts.all?(opts.unavailable?.size?'Проверено и отобрано: ':'Найдено: ')+count:allTotals&&!opts.accept?'Найдено: '+total+' · показано: '+count:count?'Загружено: '+count:'';
         const hasMore=streams.some(stream=>stream.query);
         if(hasMore){if(auto&&!opts.oldestFirst)replace(footer,div('page-sentinel',p('Следующие элементы загрузятся автоматически','muted')));else if(!footer.querySelector('[data-list-more]'))replace(footer,b(opts.oldestFirst?'Загрузить более ранние записи':'Показать ещё',next,'secondary full',{'data-list-more':'true'}));}
         else if(footer.childElementCount||opts.end)replace(footer,opts.end?p(opts.end,'muted'):null);
@@ -3446,7 +3460,54 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         work.finally(()=>{if(pending===work)pending=null;if(auto&&!initializing&&!autoFailed)setTimeout(schedulePageLoad,120);}).catch(()=>{});
         return work;
     }
-    function next(){return loadNext();}
+    // Keep an existing list intact until the complete replacement is ready.
+    function loadPeriod(refreshing=false,force=false){return run(async()=>{
+        const revision=dataRevision,updated=[];
+        const valid=()=>alive()&&revision===dataRevision&&(!refreshing||currentView===owner&&(force||canRefresh()));
+        let received=0;
+        autoFailed=false;
+        if(!refreshing)replace(footer,busyBox());
+        try{
+            for(const stream of streams){
+                const pages=[],seen=new Set();
+                let query={...stream.config.query(),limit:60},total=null,rows=0;
+                while(query){
+                    const marker=JSON.stringify(query);
+                    if(seen.has(marker))throw Error('Сервер повторил страницу. Попробуйте обновить список.');
+                    seen.add(marker);
+                    const result=await call(stream.config.id,{...args,query},true);
+                    if(!valid())break;
+                    if(opts.prepare)await opts.prepare(result);
+                    if(!valid())break;
+                    const page=pageEntry(stream.config,result,query);
+                    if(!pages.length&&typeof result.total==='number')total=result.total;
+                    pages.push(page);
+                    rows+=page.items.length;
+                    received+=page.items.length;
+                    query=page.next;
+                    if(!refreshing)summary.textContent='Загружаем за период… '+received;
+                }
+                if(!valid()){
+                    if(!refreshing&&alive()){summary.textContent='';replace(footer,b('Повторить',next,'secondary full'));}
+                    return;
+                }
+                if(total!==null&&rows<total)throw Error('Получены не все записи за период. Уточните фильтр или повторите загрузку.');
+                updated.push({...stream,pages,query:null,total,depth:1});
+            }
+            if(refreshing&&opts.extra?.name==='recent')await verifyMissingRecent(updated,valid);
+            if(!valid())return;
+            streams=updated;
+            show();
+            if(refreshing&&list.isConnected)refreshTimerDock();
+        }catch(error){
+            autoFailed=true;
+            if(!alive())return;
+            if(owned&&!owner.node.isConnected)owner.stageFailed=true;
+            if(!refreshing)summary.textContent='';
+            replace(footer,div('error',errText(error)),b('Повторить',next,'secondary full'));
+        }
+    });}
+    function next(){return opts.all?loadPeriod():loadNext();}
     function loadNext(only){return run(async()=>{
         autoFailed=false;replace(footer,busyBox());const revision=dataRevision;
         try{
@@ -3472,6 +3533,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     async function refresh(force=false){
         if(pending){if(!force)return;await pending;}
         if(!alive()||!owned||currentView!==owner||!force&&!canRefresh())return;
+        if(opts.all)return loadPeriod(true,force);
         return run(async()=>{
             const revision=dataRevision,updated=[];
             for(const stream of streams){
@@ -3527,7 +3589,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         if(newlyEnabled)await loadNext(newlyEnabled.config.name);
     }};
 }
-function localPagedList(host,name,renderItem,emptyText='Ничего не найдено'){
+function localPagedList(host,name,renderItem,emptyText='Ничего не найдено',all=false){
     const owner=allViews().find(view=>view.valid&&view.node.contains(host)),list=div('list animated-list'),footer=div('page-footer');list.dataset.listScope=name;add(host,list,footer);
     let entries=[],limit=Math.max(30,owner?.localDepth?.[name]||0);
     function show(){
@@ -3536,7 +3598,7 @@ function localPagedList(host,name,renderItem,emptyText='Ничего не най
         if(owner){owner.localDepth??={};owner.localDepth[name]=limit;}schedulePageLoad();
     }
     if(owner){owner.autoPages??=[];owner.autoPages.push(()=>{if(owner===currentView&&entries.length>limit&&nearPageEnd(footer)){limit+=30;show();}});}
-    return {set(items,reset=false){entries=[...new Map(items.map(item=>[item.key,item])).values()];if(reset)limit=30;show();}};
+    return {set(items,reset=false){entries=[...new Map(items.map(item=>[item.key,item])).values()];if(all)limit=entries.length;else if(reset)limit=30;show();}};
 }
 function canReviewTask(task) {
     return me?.user?.role === 'admin' || String(task.created_by) === String(me?.user?.id);
@@ -4503,7 +4565,7 @@ async function tasksScreen(host, alive) {
     const query = filters.query ? {query:filters.query, limit:20} : plan.query;
     const extra=mineActive&&hours>0?{name:'recent',heading:'Недавно завершённые',query:()=>recentDoneQuery(hours,userId),accept:task=>recentDoneAccept(task,hours,userId)}:null;
     listPage(host, alive, filters.query ? 'searchTasks' : 'listTasks', {query}, 'tasks', taskRow,
-        {empty:'По выбранным условиям задач нет',listClass:'tasks-list',extra,accept:filters.query?undefined:plan.accept,queryFactory:!filters.query&&filters.preset==='overdue'?()=>({...query,complete_to:localCalendarTime()}):undefined});
+        {all:!filters.query&&shortCalendarPeriod(filters.filters),empty:'По выбранным условиям задач нет',listClass:'tasks-list',extra,accept:filters.query?undefined:plan.accept,queryFactory:!filters.query&&filters.preset==='overdue'?()=>({...query,complete_to:localCalendarTime()}):undefined});
 }
 async function taskFilterForm() {
     const epoch = session, view = screenEpoch;
@@ -6130,7 +6192,7 @@ function notificationsScreen(host,alive){
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
-    },{empty:'Уведомлений нет',prepare:selection.prepare,accept:selection.accept,afterRender(){
+    },{all:shortCalendarPeriod(f),unavailable:selection.unavailable,empty:'Уведомлений нет',prepare:selection.prepare,accept:selection.accept,afterRender(){
         const count=selection.unavailable?.size||0;
         skipped.hidden=!count;
         if(count)skipped.textContent='Не удалось проверить дату создания задач: '+count+'. Их события пропущены.';
@@ -6627,7 +6689,7 @@ async function reportScreen(host,alive,r){const project=r.name==='reportProject'
 },'secondary full'));const data=div('stack',busyBox());add(host,data);const reportArgs=queries.map(query=>({path:project?{project_id:r.id}:undefined,query}));const parts=await Promise.all(reportArgs.map(args=>call(id,args)));if(alive()&&currentView?.node===host)reportArgs.forEach((args,i)=>currentView.watches.push({id,args,value:JSON.stringify(parts[i])}));const result=project||parts.length===1?parts[0]:R.merge(parts);if(!alive())return;const totals=result.total||{};replace(data,project?card(row(projectIcon(projects.get(String(r.id))),H(projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам'));
     const reportUsers=localPagedList(data,'report-users',u=>card(row(userAvatar(u.user_id),div('grow',h('strong',{},userLabel(u.user_id)),p(groupName(u.group_id)+' · '+(u.tasks??0)+' задач','muted')),h('strong',{text:A.duration(u.work_time)})),h('progress',{value:Math.max(0,Number(u.work_time)||0),max:Math.max(1,Number(totals.work_time)||0)}),u.task_ids?.length&&can('tasks:read')?b(u.task_ids.length>100?'Первые 100 задач':'Задачи сотрудника',()=>{taskFilters.mine=false;taskFilters.preset='custom';taskFilters.query='';taskFilters.filters={'id[]':u.task_ids.slice(0,100),limit:30};tab('tasks');},'quiet'):null),'Данных за период нет');
     reportUsers.set((result.users||[]).map(u=>({key:'item:'+u.user_id,fingerprint:JSON.stringify([u,totals.work_time,userName(u.user_id),groupName(u.group_id)]),item:u})));
-    if(project){add(data,section('Задачи проекта'));const reportTasks=localPagedList(data,'report-tasks',t=>b([div('grow',h('strong',{text:t.title}),h('div',{class:'muted'},userBadge(t.resp_id))),h('strong',{text:A.duration(t.work_time)})],()=>can('tasks:read')?go('task',{id:t.id}):toast('Нет права tasks:read'),'project-card'),'Задач нет');reportTasks.set((result.tasks||[]).map(t=>({key:'item:'+t.id,fingerprint:JSON.stringify([t,userName(t.resp_id)]),item:t})));}
+    if(project){add(data,section('Задачи проекта'));const reportTasks=localPagedList(data,'report-tasks',t=>b([div('grow',h('strong',{text:t.title}),h('div',{class:'muted'},userBadge(t.resp_id))),h('strong',{text:A.duration(t.work_time)})],()=>can('tasks:read')?go('task',{id:t.id}):toast('Нет права tasks:read'),'project-card'),'Задач нет',shortCalendarPeriod(q));reportTasks.set((result.tasks||[]).map(t=>({key:'item:'+t.id,fingerprint:JSON.stringify([t,userName(t.resp_id)]),item:t})));}
 }
 async function reportFilter(r){
     const epoch=session;await directory();if(epoch!==session)return;

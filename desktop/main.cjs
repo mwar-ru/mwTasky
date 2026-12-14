@@ -333,6 +333,30 @@ function run(options={}){
         if(image){if(max===0)throw Error('File selection limit');const ext={'image/png':'png','image/jpeg':'jpg','image/webp':'webp','image/gif':'gif'}[image.mime];const started=beginImport({name:'screenshot-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext,mime:image.mime,size:image.bytes.length});try{const item=imports.get(started.id);fs.appendFileSync(item.path,image.bytes);item.written=image.bytes.length;return {files:[finishImport(started)]};}catch(e){removeFile(started.id);throw e;}}
         return {files:[],text:String(text||'').slice(0,100000)};
     }
+    let revealing=false;
+    async function revealKey(profileId){
+        const owner=win,selected=vault.get(profileId),epoch=generation;
+        const unavailable={notice:'Подтверждение не удалось. Проверьте настройку Windows Hello и используйте установленное приложение в Windows 11 или новее.'};
+        if(process.platform!=='win32'||!app.isPackaged||Number(os.release().split('.')[2])<22000)return unavailable;
+        if(!selected||!owner?.isFocused()||authBusy||revealing)return {notice:'Просмотр ключа сейчас недоступен.'};
+        revealing=true;
+        const key=selected.token;
+        try{
+            const result=await new Promise(resolve=>{
+                require('node:child_process').execFile(path.join(process.resourcesPath,'hello.exe'),[],
+                    {windowsHide:true,timeout:90000,maxBuffer:256,encoding:'utf8'},
+                    (err,out)=>resolve(err?err.code===2?'cancel':'failed':out.trim()==='verified'?'ok':'failed'));
+            });
+            if(result==='cancel')return {revealed:false};
+            if(result!=='ok')return unavailable;
+            if(owner!==win||owner.isDestroyed()||!owner.isVisible()||owner.isMinimized()||
+                owner.webContents.getURL()!==HOME||generation!==epoch||authBusy||
+                vault.get(profileId)!==selected||selected.token!==key)return {revealed:false};
+            await dialog.showMessageBox(owner,{type:'info',title:'mwTasky · Ключ подключения',
+                message:selected.accountName+' · '+selected.userName,detail:key,buttons:['Закрыть'],cancelId:0});
+            return {revealed:true};
+        }finally{revealing=false;}
+    }
     async function dispatch(command,p={}){if(!p||typeof p!=='object'||Array.isArray(p)||Buffer.byteLength(JSON.stringify(p))>2*1024*1024)throw Error('Invalid bridge request');const profile=SCOPED.has(command)?scoped(p,command):vault.active(),id=profile?.id,epoch=generation;
         switch(command){
         case 'desktopMenuPalette':{
@@ -388,7 +412,7 @@ function run(options={}){
             if(p.action==='list')return snapshot();
             if(p.action==='switch'){const selected=vault.get(p.id);if(!selected)throw Error('Connection missing');return authenticate(selected.token,selected.id);}
             if(p.action==='remove'){if(authBusy)throw Error('Connection verification in progress');const was=id===p.id;const out=vault.remove(p.id);if(was)resetSession();return out;}
-            if(p.action==='reveal')throw Error('Secure owner authentication for desktop key reveal is not implemented.');
+            if(p.action==='reveal')return revealKey(p.id);
             if(p.action==='legacy'||p.action==='removeLegacy')return snapshot();throw Error('Invalid profile action');}
         case 'logout':if(authBusy)throw Error('Connection verification in progress');vault.logout();resetSession();return {done:true};
         case 'send':return send(p,profile,epoch);

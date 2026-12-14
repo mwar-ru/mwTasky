@@ -2003,3 +2003,13 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   grid-area:1/1/4/2;min-height:0;height:24px;width:36px;padding:1px;align-self:start;justify-self:start
 }
 #app:not(.in-ai) .topbar-main.has-back:has(> .save-filter:not([hidden])) > .save-filter {align-self:end}
+
+/* The desktop gear moves with its existing button, retaining focus and tab state. */
+#app.side-layout .sidebar-account-row {display:flex;align-items:center;gap:5px;min-width:0}
+#app.side-layout .sidebar-account-row .desktop-account {flex:1 1 auto;max-width:100%}
+#app.side-layout .sidebar-account-row .settings-link {justify-content:center;width:40px;min-height:40px;padding:0;border-radius:12px}
+#app.side-layout .sidebar-account-row .settings-link span {display:none}
+#app.side-layout .sidebar-account-row .settings-link.active {background:var(--primary-fill,var(--accent2));color:var(--action-text)}
+#app.side-compact:not(.sidebar-overlay) .sidebar-account-row {flex-direction:column-reverse;align-items:stretch}
+#app.side-compact:not(.sidebar-overlay) .sidebar-account-row .settings-link {width:100%}
+.tasky-desktop .image-screen .image-viewer:not(.zoomed) {cursor:default}
