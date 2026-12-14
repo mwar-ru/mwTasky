@@ -157,6 +157,16 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':393,'height':852})
     page.set_viewport_size({'width':852,'height':393})
     expect(page.locator('#app')).to_have_class(re.compile('side-compact'))
+    account=page.locator('.sidebar-account-row')
+    expect(account.locator('.desktop-account-copy')).to_be_hidden()
+    expect(account.locator('.sidebar-recent')).to_be_visible()
+    expect(account.locator('.settings-link')).to_be_visible()
+    assert account.evaluate("""el=>{
+        const rect=s=>el.querySelector(s).getBoundingClientRect();
+        const avatar=rect('.avatar'),recent=rect('.sidebar-recent'),gear=rect('.settings-link');
+        return avatar.right<=recent.left+1 && recent.bottom<=gear.top+1 &&
+            Math.abs(recent.left-gear.left)<1 && gear.right<=el.getBoundingClientRect().right+1;
+    }""")
     expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')
     expect(dock.locator('.dock-close')).to_have_count(0)
     expect(state_action).to_have_count(0)
@@ -181,6 +191,9 @@ with sync_playwright() as pw:
     expect(state_action).to_have_count(0)
     page.set_viewport_size({'width':1200,'height':720})
     expect(page.locator('#app')).not_to_have_class(re.compile('side-compact'))
+    expect(account.locator('.desktop-account-copy')).to_be_visible()
+    expect(account.locator('.identity-id')).to_have_text(['ID 10','ID 2118'])
+    expect(page.locator('.nav-sections .sidebar-recent,.nav-sections .settings-link')).to_have_count(0)
     expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')
     expect(dock.locator('.dock-close')).to_have_count(0)
     expect(dock.locator('.dock-toggle')).to_have_attribute('aria-expanded','true')
@@ -338,7 +351,9 @@ with sync_playwright() as pw:
     # Back is a separate action and must return to the project list.
     page.locator('.topbar').get_by_role('button',name='Назад',exact=True).click()
     expect(page.locator('.topbar h1')).to_have_text('Проекты')
-    nav('Настройки');page.get_by_text('Рабочие пространства',exact=True).click()
+    nav('Настройки')
+    expect(page.locator('.settings-identity .identity-id')).to_have_text(['ID 10','ID 2118'])
+    page.get_by_text('Рабочие пространства',exact=True).click()
     expect(page.locator('.topbar .filter-toggle')).to_be_hidden()
     page.get_by_role('button',name='Фильтры сотрудников',exact=True).click()
     expect(page.get_by_label('Поиск сотрудников',exact=True)).to_be_visible()

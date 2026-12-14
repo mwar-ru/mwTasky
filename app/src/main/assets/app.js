@@ -1075,10 +1075,15 @@ function syncLayout(){
     const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
 
-    if(desktop){
-        const gear=app.querySelector('.bottom-nav .settings-link');
-        const target=app.querySelector(side?'.sidebar-account-row':'.bottom-nav .nav-sections');
-        if(gear&&target&&gear.parentNode!==target)target.insertBefore(gear,side?null:target.querySelector('.sidebar-projects'));
+    const navRoot=app.querySelector('.bottom-nav');
+    if(navRoot){
+        const target=navRoot.querySelector(side?'.sidebar-account-actions':'.nav-sections');
+        for(const selector of ['.sidebar-recent','.settings-link']){
+            const button=navRoot.querySelector(selector);
+            if(!button||!target||button.parentNode===target)continue;
+            const before=selector==='.sidebar-recent'?'.desktop-extra-nav,.sidebar-projects':'.sidebar-projects';
+            target.insertBefore(button,side?null:target.querySelector(before));
+        }
     }
     paintSidebarToggle();
     const favorites=app.querySelector('.sidebar-projects');
@@ -1102,9 +1107,22 @@ function nav(){
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
         },'desktop-brand sidebar-toggle'),
-        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
+        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'||k==='recent'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
             can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null),
-        div('sidebar-bottom',div('sidebar-timer-slot'),div('sidebar-account-row',b([userAvatar(me.user.id,{size:'big'}),div('desktop-account-copy',h('strong',{text:me.user.name}),p(me.account.name,'muted'))],()=>go('connections'),'desktop-account',{'aria-label':'Рабочие пространства',title:me.user.name+' · '+me.account.name}))));
+        div('sidebar-bottom',div('sidebar-timer-slot'),sidebarAccount()));
+}
+function identityId(entity,kind){
+    return h('span',{class:'identity-id',text:'ID '+entity.id,title:kind+' · ID '+entity.id});
+}
+function sidebarAccount(){
+    const {user,account}=me;
+    const hint=user.name+' · ID '+user.id+'\n'+account.name+' · ID '+account.id;
+    return div('sidebar-account-row',
+        b(userAvatar(user.id),()=>go('connections'),'desktop-account',{'aria-label':'Рабочие пространства',title:hint}),
+        div('sidebar-account-actions'),
+        div('desktop-account-copy',
+            h('strong',{text:user.name}),identityId(user,'Пользователь'),
+            h('span',{class:'workspace-name',text:account.name}),identityId(account,'Рабочее пространство')));
 }
 function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
 function feedCompanion(){
@@ -6610,8 +6628,10 @@ async function manualNotice(){
 function moreScreen(host) {
     const menu=settingsMenu;
     add(host,
-        card(row(userAvatar(me.user.id, {size:'big'}), div('grow', h('h2', {}, userLabel(me.user.id)),
-            p(me.account.name + ' · ' + (me.user.role === 'admin' ? 'Администратор' : 'Сотрудник'), 'muted')))),
+        card(row(userAvatar(me.user.id,{size:'big'}),div('settings-identity grow',
+            h('h2',{},userLabel(me.user.id),identityId(me.user,'Пользователь')),
+            h('p',{class:'settings-workspace'},h('span',{text:me.account.name}),identityId(me.account,'Рабочее пространство')),
+            p(me.user.role==='admin'?'Администратор':'Сотрудник','muted')))),
         menu('Рабочие пространства', 'Сохранённые рабочие пространства и ключи', () => go('connections'), 'user'),
         div('eyebrow', 'ИНСТРУМЕНТЫ'),
         menu('ИИ и промпты','Провайдеры, модели и шаблоны для анализа',aiSettings,'ai'),

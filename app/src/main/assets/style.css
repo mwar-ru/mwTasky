@@ -2004,12 +2004,32 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 }
 #app:not(.in-ai) .topbar-main.has-back:has(> .save-filter:not([hidden])) > .save-filter {align-self:end}
 
-/* The desktop gear moves with its existing button, retaining focus and tab state. */
-#app.side-layout .sidebar-account-row {display:flex;align-items:center;gap:5px;min-width:0}
-#app.side-layout .sidebar-account-row .desktop-account {flex:1 1 auto;max-width:100%}
-#app.side-layout .sidebar-account-row .settings-link {justify-content:center;width:40px;min-height:40px;padding:0;border-radius:12px}
-#app.side-layout .sidebar-account-row .settings-link span {display:none}
-#app.side-layout .sidebar-account-row .settings-link.active {background:var(--primary-fill,var(--accent2));color:var(--action-text)}
-#app.side-compact:not(.sidebar-overlay) .sidebar-account-row {flex-direction:column-reverse;align-items:stretch}
-#app.side-compact:not(.sidebar-overlay) .sidebar-account-row .settings-link {width:100%}
 .tasky-desktop .image-screen .image-viewer:not(.zoomed) {cursor:default}
+/* A single sidebar card. The workspace button covers the text as well as the avatar. */
+#app.side-layout .sidebar-account-row {
+    position:relative;display:grid;grid-template-columns:36px 32px minmax(0,1fr);
+    gap:4px;align-items:center;padding:5px;min-width:0;
+    background:var(--surface);border:1px solid var(--line);border-radius:13px;
+}
+#app.side-layout .sidebar-account-row .desktop-account {
+    position:static;justify-content:center;padding:0;width:100%;min-height:44px;
+    background:transparent;border:0;box-shadow:none;transform:none;filter:none;
+}
+#app.side-layout .sidebar-account-row .desktop-account::after {content:"";position:absolute;inset:0;border-radius:13px}
+#app.side-layout .sidebar-account-row .desktop-account:hover::after {background:var(--tint)}
+#app.side-layout .sidebar-account-actions {display:flex;flex-direction:column;gap:2px;position:relative;z-index:1}
+#app.side-layout .sidebar-account-actions .nav-btn {
+    width:100%;height:32px;min-height:32px;padding:0;justify-content:center;align-items:center;border-radius:9px;
+}
+#app.side-layout .sidebar-account-actions .nav-btn span {display:none}
+#app.side-layout .sidebar-account-actions .icon-svg {width:18px;height:18px}
+#app.side-layout .sidebar-account-actions .nav-btn:not(.active):hover {background:var(--tint);color:var(--text)}
+#app.side-layout .sidebar-account-row .desktop-account-copy {pointer-events:none;line-height:1.28;font-size:12px;padding-left:2px}
+#app.side-layout .desktop-account-copy .workspace-name {margin-top:3px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.identity-id {font-size:11px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+#app.side-compact:not(.sidebar-overlay) .sidebar-account-row {grid-template-columns:minmax(0,1fr) 29px;gap:1px;padding:2px}
+#app.side-compact:not(.sidebar-overlay) .sidebar-account-row .avatar {width:25px;height:25px;font-size:11px}
+.settings-identity {min-width:0}
+.settings-identity :is(h2,.settings-workspace) {display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;margin:0;overflow-wrap:anywhere}
+.settings-identity .settings-workspace {margin:3px 0}
+.settings-identity .muted {margin:0}
