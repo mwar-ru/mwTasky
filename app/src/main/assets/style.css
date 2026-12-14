@@ -2037,3 +2037,43 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .settings-identity :is(h2,.settings-workspace) {display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;margin:0;overflow-wrap:anywhere}
 .settings-identity .settings-workspace {margin:3px 0}
 .settings-identity .muted {margin:0}
+
+/* Task draft uses the existing sheet's fixed actions and a single scroll area. */
+.sheet.action-sheet:has(.task-compose) {width:min(100%,980px);max-width:980px;height:min(96dvh,940px);padding-inline:10px;--sheet-gap:5px}
+.sheet:has(.task-compose) .sheet-handle {display:none}
+.sheet-scroll > .task-compose {display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
+.task-compose > .field,.task-compose > .error {grid-column:1/-1}
+.task-compose > .field input {font-size:17px;font-weight:650}
+.task-compose .card {display:flex;flex-direction:column;min-width:0;padding:10px;gap:8px;margin:0;border-radius:12px}
+.task-compose .field {gap:3px;margin:0}
+.task-compose .field[hidden],.task-compose .compose-custom[hidden] {display:none!important}
+.task-compose .label {font-size:12px;line-height:1.25}
+.task-compose :is(input:not([type=checkbox]),select,summary) {min-width:0;max-width:100%;min-height:34px;padding:5px 7px;font-size:13px}
+.task-compose .compose-owner {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:7px;align-items:end}
+.task-compose .compose-owner .user-select-current {min-width:0;overflow:hidden}
+.task-compose .compose-details h3 {margin:0;font-size:15px}
+.task-compose .compose-details > .field+.field,.task-compose .compose-custom {padding-top:7px;border-top:1px solid var(--line)}
+.task-compose .compose-custom {display:grid;gap:8px}
+.task-compose .markdown-editor,.task-compose .rich-editor {min-width:0;max-width:100%}
+.task-compose .rich-editor {min-height:150px;max-height:48dvh;overflow:auto;overflow-wrap:anywhere}
+.task-compose .rich-editor > :is(p,div) {margin-block:0}
+.task-compose .compose-select summary {display:flex;gap:4px;align-items:center;flex-wrap:wrap;cursor:pointer;background:var(--surface2);border-radius:8px}
+.compose-plus {color:var(--accent-ink);font-size:19px;line-height:22px;padding-inline:5px}
+.compose-project {max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:6px;padding:3px 6px;background:var(--tint)}
+.compose-select .dropdown-surface {width:min(370px,calc(100vw - 20px))}
+@media(min-width:820px){
+    .sheet-scroll > .task-compose {grid-template-columns:minmax(0,1.55fr) minmax(290px,1fr)}
+    .task-compose .rich-editor {min-height:min(38vh,420px)}
+}
+@media(max-width:600px){
+    .sheet.action-sheet:has(.task-compose) {height:100dvh;max-height:100dvh;border-radius:0;padding-top:max(8px,env(safe-area-inset-top))}
+}
+.filter-lookup {position:fixed;z-index:39;overflow:auto;overscroll-behavior:contain;box-sizing:border-box;padding:6px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 32px #0003}
+.lookup-results {display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0}
+.lookup-results .lookup-item {display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;text-align:left;width:100%;min-width:0;padding:7px 9px;gap:2px;white-space:normal;overflow-wrap:anywhere;background:var(--surface2);border:0;border-radius:8px;color:var(--text)}
+.lookup-results .lookup-item:is(:hover,:focus-visible,.chosen) {background:var(--tint);box-shadow:inset 0 0 0 1px var(--accent)}
+.lookup-item small {font-size:11px;color:var(--accent-ink)}
+.lookup-item p,.lookup-item strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:0;max-width:100%}
+.lookup-item p,.filter-lookup>.muted,.workspace-lookup>.muted {font-size:12px;line-height:1.35}
+.filter-lookup>.muted,.workspace-lookup>.muted {margin:4px 6px 6px}
+.workspace-lookup {min-width:0}

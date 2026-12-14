@@ -309,7 +309,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={saveFilter:'M4 3h13l4 4v14H3V3h1M7 3v6h9V3M7 21v-8h10v8',reports:'M3 3v18h18 M7 17v-6 M12 17V6 M17 17v-9',panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={searchGo:'M3 12h18 M14 5l7 7-7 7',saveFilter:'M4 3h13l4 4v14H3V3h1M7 3v6h9V3M7 21v-8h10v8',reports:'M3 3v18h18 M7 17v-6 M12 17V6 M17 17v-9',panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -975,6 +975,7 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
 }
 function tab(name){go(name,{},true,undefined,true);}
 function back() {
+    if(dismissSearch){dismissSearch();return true;}
     if(sidebarOverlay&&!activeModal&&!activeImageScreen){sidebarOverlay=false;syncLayout();return true;}
     const choices=app.querySelector('.project-choices');
     if(choices&&!activeModal){choices.remove();return true;}
@@ -1499,15 +1500,7 @@ function header(){
     if(['tasks','projects','notifications','board'].includes(route.name)){
         const create=route.name==='projects'?(can('projects:write')?creationButton('Новый проект',createProject):null):newTaskAction(route.name==='board'?route.id:undefined);
         const actions=div('wide-page-actions',create,b(ico('refresh'),refreshPage,'quiet page-refresh',{'aria-label':'Обновить',title:'Обновить'}));
-        if(route.name!=='projects'){
-            const label='Укажите ссылку на задачу';
-            const input=h('input',{type:'text',inputmode:'url',placeholder:label,'aria-label':label,maxLength:2048});
-            const open=()=>queueTaskLink(input.value);
-            input.addEventListener('keydown',event=>{
-                if(event.key==='Enter'&&!event.isComposing){event.preventDefault();open();}
-            });
-            head.append(div('header-task-link',input,b(ico('link'),open,'quiet',{'aria-label':'Открыть задачу по ссылке',title:'Открыть задачу по ссылке'})));
-        }
+        head.append(headerSearch());
         head.append(actions);
         if(create)watchCreationWidth(head,create);
     }
@@ -1734,6 +1727,7 @@ function draw(options = {}) {
         try { completion=Promise.resolve(handler(main, alive, route)).then(()=>Promise.all(view.initialLoads||[])).catch(fail).finally(commitView); }
         catch (error) { fail(error);commitView(); }
     }
+    view.searchReady=completion;
     persistPreferences();
     return completion.then(()=>{
         if(alive()&&view.node.isConnected){
@@ -1800,7 +1794,7 @@ function closeModal(force = false) {
     if(queuedTaskLink&&!profileBusy)Promise.resolve().then(presentTaskLink);
     schedulePageLoad();return true;
 }
-function modal(title,content,cleanup,actions=[]){if(closeModal()===false)return null;
+function modal(title,content,cleanup,actions=[]){dismissSearch?.();if(closeModal()===false)return null;
     const marked=[...(content?.children||[])].filter(el=>el.matches('button[data-form-action]'));
     const footer=[...actions,...marked];
     const head=row(H(title),b('×',()=>{if(!busy)closeModal();},'icon-btn',{'aria-label':'Закрыть'}));
@@ -1825,6 +1819,212 @@ function uniqueOpts(options,values=[]){const m=new Map(options.map(([v,t])=>[Str
 function workspaceDomain(value) {
     const domain=String(value||'').trim().toLowerCase().replace(/\.tasky\.online$/, '');
     return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(domain) ? domain : null;
+}
+// Search the exact list streams, including their local predicates and unread pages.
+async function scanSearchPages(config,args,pages,query,prepare,live,emit,rendered=new Map()){
+    const seen=new Set(),field=config.key;
+    function consume(items){
+        const rows=[];
+        for(const item of items){
+            if(config.accept&&!config.accept(item))continue;
+            rows.push({field,item,visible:rendered.get('item:'+item.id)||''});
+        }
+        emit(rows);
+    }
+    for(const page of pages)consume(page.items);
+    let count=pages.reduce((n,page)=>n+page.items.length,0),total=pages[0]?.result.total;
+    while(live()&&query){
+        const mark=JSON.stringify(query);
+        if(seen.has(mark))throw Error('Повтор страницы поиска');
+        seen.add(mark);
+        const result=await call(config.id,{...args,query},false,true);
+        if(!live())return;
+        if(prepare)await prepare(result);
+        if(!live())return;
+        const items=result[field];
+        if(!Array.isArray(items))throw Error('Нет данных для поиска');
+        total??=result.total;
+        count+=items.length;
+        consume(items);
+        query=A.nextPage(config.id,result,query,items.length);
+        if(query)await new Promise(resolve=>setTimeout(resolve,45));
+    }
+    if(typeof total==='number'&&count<total)throw Error('Сервис ограничил выдачу');
+}
+function searchDocument({field,item:t,visible}){
+    const who=id=>id?userName(id):'';
+    const date=v=>v?dateText(v):'';
+    const values=x=>Array.isArray(x)?x.join(' '):x;
+    let title,detail,kind;
+    if(field==='tasks'){
+        kind='Задача';title=t.title||'#'+t.id;
+        const activity=activityCache.get(String(t.id))?.last;
+        detail=[stateNames[t.state],who(t.resp_id),who(t.created_by),...(t.coworkers||[]).map(who),
+            ...(t.projects||[]).flatMap(x=>[projectName(x.project_id),stages.get(String(x.stage_id))?.name]),
+            date(t.complete_at),date(t.closed_at),activity&&activityTextValue(activity),t.body_text||t.body_markdown,
+            ...(t.cfields_named||[]).map(x=>[x.name,values(x.value_name??x.value)].join(' '))];
+    }else if(field==='projects'){
+        kind='Проект';title=t.name;
+        detail=[t.prev,t.fav?'Избранный':'',t.open_tasks!=null?t.open_tasks+' открытых':'',t.stages?.length?t.stages.length+' этапов':'',...(t.stages||[]).map(x=>x.name)];
+    }else if(field==='users'){
+        kind='Сотрудник';title=t.name;detail=[userEmail(t),t.position,groupName(t.group_id)];
+    }else{
+        kind='Событие';title=eventChangeTitle(t)||t.title||eventLabel(t.type);
+        detail=[who(t.owner_id),date(t.date),t.task_id&&notificationTaskText(t.task_id),notificationEventBody(t),t.title,t.data?.text];
+    }
+    return {field,item:t,kind,title:title||kind,detail:detail.filter(Boolean).join(' · '),visible};
+}
+function searchFold(text){return String(text).toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();}
+function searchRank(doc,needle,global){
+    const title=searchFold(doc.title),id=String(doc.item.id);
+    if(needle===id||needle==='#'+id||needle===title)return 5;
+    if(title.startsWith(needle))return 4;
+    if(title.includes(needle))return 3;
+    const all=searchFold([title,'#'+id,doc.detail,doc.visible].join(' '));
+    if(all.includes(needle))return 2;
+    const words=needle.split(' ');
+    if(words.length>1&&words.every(word=>all.includes(word)))return 1;
+    // Allow one typo in longer words only in workspace-wide search.
+    if(!global||words.length>8)return 0;
+    const tokens=title.split(/[^\p{L}\p{N}]+/u);
+    return words.every(w=>all.includes(w)||(w.length>=5&&w.length<=48&&tokens.some(t=>{
+        if(Math.abs(w.length-t.length)>1)return false;
+        let i=0;while(i<w.length&&w[i]===t[i])i++;
+        return w.slice(i+Number(w.length>=t.length))===t.slice(i+Number(t.length>=w.length));
+    })))?0.5:0;
+}
+function openSearchResult(doc){
+    const {field,item:t}=doc;
+    if(field==='users')return personDetail(t);
+    if(field==='projects')return go('board',{id:t.id});
+    if(field==='tasks')return go('task',{id:t.id});
+    if(t.task_id&&can('tasks:read'))return go('task',{id:t.task_id,feedId:t.id,fromFeed:true});
+    modal('Уведомление',stack(H(doc.title),p(doc.detail)));
+}
+let dismissSearch=null;
+function runHeaderSearch(input,global){
+    const text=input.value.trim(),needle=searchFold(text),epoch=session,view=currentView;
+    dismissSearch?.();
+    if(!needle||!input.isConnected||!view)return;
+    const results=div('lookup-results'),status=p('Ищем…','muted'),panel=div(global?'workspace-lookup':'filter-lookup',status,results);
+    const controller=new AbortController(),{signal}=controller;
+    let selected=-1,limit=global?50:12,finished=false,scheduled=false,scanned=0;
+    const matches=new Map(),errors=new Set();
+    function stop(){
+        controller.abort();
+        if(!global){panel.remove();input.setAttribute('aria-expanded','false');}
+        if(dismissSearch===stop)dismissSearch=null;
+    }
+    const live=()=>!signal.aborted&&session===epoch&&view===currentView&&panel.isConnected&&(global||input.isConnected&&input.value.trim()===text);
+    if(global){
+        if(!modal('Поиск по рабочему пространству',stack(h('strong',{text:'«'+text+'»'}),panel),stop))return;
+    }else{
+        dismissSearch=stop;
+        const place=()=>{
+            const r=input.getBoundingClientRect(),width=Math.min(innerWidth-16,Math.max(350,r.width+34));
+            panel.style.width=width+'px';
+            panel.style.left=Math.max(8,Math.min(innerWidth-width-8,r.left))+'px';
+            panel.style.top=(r.bottom+5)+'px';
+            panel.style.maxHeight=Math.max(55,innerHeight-r.bottom-20)+'px';
+        };
+        document.body.append(panel);place();input.setAttribute('aria-expanded','true');
+        const observer=new MutationObserver(()=>{if(!input.isConnected||aiPanel)stop();});
+        observer.observe(app,{childList:true,attributes:true,attributeFilter:['class']});
+        signal.addEventListener('abort',()=>observer.disconnect());
+        window.addEventListener('resize',place,{signal});
+        document.addEventListener('pointerdown',e=>{if(!panel.contains(e.target)&&!input.parentElement?.contains(e.target))stop();},{signal,capture:true});
+        input.addEventListener('keydown',e=>{
+            if(e.isComposing)return;
+            const items=[...results.querySelectorAll('.lookup-item')];
+            if(e.key==='Escape'){e.preventDefault();stop();return;}
+            if(e.key==='Enter'&&selected>=0){e.preventDefault();items[selected]?.click();return;}
+            if(e.key==='Tab'){stop();return;}
+            if(!items.length||!['ArrowDown','ArrowUp'].includes(e.key))return;
+            e.preventDefault();
+            selected=selected<0?(e.key==='ArrowDown'?0:items.length-1):(selected+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;
+            items.forEach((item,i)=>item.classList.toggle('chosen',selected===i));
+            items[selected].scrollIntoView({block:'nearest'});
+        },{signal,capture:true});
+    }
+    function render(){
+        scheduled=false;if(!live())return;
+        const docs=[...matches.values()].sort((a,b)=>b.rank-a.rank);
+        status.textContent=(finished?(docs.length?'Найдено: '+docs.length:'Совпадений нет'):'Ищем… '+scanned+' · найдено '+docs.length)+
+            (errors.size?' · Неполные данные: '+[...errors].join(', '):'');
+        const buttons=docs.slice(0,limit).map(doc=>{
+            const t=doc.item,caption=doc.kind+(doc.field==='events'?'':' #'+t.id);
+            let detail=doc.detail;
+            if(searchFold(doc.visible).includes(needle)&&!searchFold(detail).includes(needle))detail=doc.visible;
+            const at=searchFold(detail).indexOf(needle);
+            if(at>45)detail='…'+detail.slice(at-35);
+            const button=b([h('small',{text:caption}),h('strong',{text:doc.title}),detail?p(detail.slice(0,220),'muted'):null],()=>{
+                if(!live())return;
+                if(global)closeModal();else stop();
+                openSearchResult(doc);
+            },'lookup-item');
+            button.dataset.result=doc.field+':'+t.id;
+            return button;
+        });
+        const key=results.querySelector('.chosen')?.dataset.result;
+        selected=key?buttons.findIndex(x=>x.dataset.result===key):-1;
+        if(selected>=0)buttons[selected].classList.add('chosen');
+        replace(results,buttons,docs.length>limit?b('Показать ещё',()=>{limit+=50;render();},'quiet full'):null);
+    }
+    function emit(rows){
+        if(!live())return;
+        for(const row of rows){
+            scanned++;
+            const doc=searchDocument(row);
+            doc.rank=searchRank(doc,needle,global);
+            if(doc.rank)matches.set(doc.field+':'+doc.item.id,doc);
+        }
+        if(!scheduled){scheduled=true;setTimeout(()=>{if(!finished)render();},100);}
+    }
+    async function run(){
+        const jobs=[];
+        if(global){
+            const source=(scope,id,key,query)=>{if(can(scope))jobs.push(()=>scanSearchPages({id,key},{},[],query,null,live,emit));};
+            source('account:read','listUsers','users',{});
+            source('projects:read','listProjects','projects',{limit:30});
+            source('tasks:read','listTasks','tasks',{limit:30});
+            for(const category of ['active','archive'])source('notifications:read','listNotifications','events',{category,limit:30});
+        }else{
+            // Directory / board data may still be loading while the user types.
+            if(view.searchReady)await view.searchReady;
+            if(!live())return;
+            for(const list of view.node.querySelectorAll('[data-list-scope]'))if(list.searchPages)jobs.push(()=>list.searchPages(live,emit));
+        }
+        async function worker(){
+            while(live()&&jobs.length){
+                try{await jobs.shift()();}catch(e){if(live())errors.add(errText(e));}
+            }
+        }
+        await Promise.all([worker(),worker()]);
+        finished=true;render();
+    }
+    run().catch(e=>{if(live())status.textContent=errText(e);});
+}
+function headerSearch(){
+    const input=h('input',{type:'text',placeholder:'Поиск или ссылка','aria-label':'Поиск или ссылка на задачу',
+        'aria-expanded':'false',autocomplete:'off',enterkeyhint:'search',maxLength:2048});
+    let timer;
+    function open(){
+        clearTimeout(timer);dismissSearch?.();
+        if(parseTaskLink(input.value))queueTaskLink(input.value);
+        else if(input.value.trim())runHeaderSearch(input,true);
+        else input.focus();
+    }
+    input.addEventListener('input',()=>{
+        clearTimeout(timer);dismissSearch?.();
+        if(input.value.trim()&&!parseTaskLink(input.value))timer=setTimeout(()=>{
+            if(input===document.activeElement&&!activeModal&&!aiPanel)runHeaderSearch(input,false);
+        },260);
+    });
+    input.addEventListener('focus',()=>{
+        if(!dismissSearch&&input.value.trim()&&!parseTaskLink(input.value))input.dispatchEvent(new Event('input'));
+    });
+    input.addEventListener('keydown',e=>{if(!e.defaultPrevented&&e.key==='Enter'&&!e.isComposing){e.preventDefault();open();}});
+    return div('header-task-link',input,b(ico('searchGo'),open,'quiet',{'aria-label':'Искать везде или открыть задачу',title:'Искать везде или открыть задачу · Enter'}));
 }
 function parseTaskLink(value) {
     if (typeof value !== 'string' || value.length > 2048) return null;
@@ -2372,7 +2572,13 @@ function markdown(text,links=true,contextTask=null,depth=0){
     const root=div('markdown'),lines=String(text||'').replace(/\r\n?/g,'\n').split('\n'),edit=links==='edit';
     const listPattern=/^(\s*)([-*+]|\d+[.)])\s+(.+)$/;
     if(depth>24){root.append(h('p',{text:lines.join('\n')}));return root;}
-    function append(node,start,end){root.append(node);if(edit)richSourceRecords.set(node,{raw:lines.slice(start,end).join('\n'),normal:richBlock(node,false)});}
+    let previousEnd=0;
+    function append(node,start,end){
+        const previous=root.lastChild;
+        root.append(node);
+        if(edit)richSourceRecords.set(node,{previous,blankLines:start-previousEnd,raw:lines.slice(start,end).join('\n'),normal:richBlock(node,false)});
+        previousEnd=end;
+    }
     function blockStart(i){const line=lines[i]||'';return !line.trim()||/^\s*(?:`{3,}|~{3,}|#{1,6}\s|>|(?:-{3,}|\*{3,}|_{3,})\s*$)/.test(line)||listPattern.test(line)||/^ {4}\S|^\t/.test(line)||(line.includes('|')&&i+1<lines.length&&mdTableCells(lines[i+1]).every(x=>/^:?-{3,}:?$/.test(x)));}
     function itemContent(li,value){const task=/^\[([ xX])\]\s+(.+)$/.exec(value);if(task){li.classList.add('md-task-item');if(edit)li.append(h('input',{type:'checkbox',checked:task[1]!==' ',contenteditable:'false','aria-label':'Выполнено'}));else li.append(h('span',{class:'md-check','aria-label':task[1]===' '?'Не выполнено':'Выполнено',text:task[1]===' '?'☐':'☑'}));li.append(mdInline(task[2],links,0,contextTask));}else li.append(mdInline(value,links,0,contextTask));}
     function listAt(start,level=0){const first=listPattern.exec(lines[start]),base=first[1].replace(/\t/g,'    ').length,ordered=/^\d/.test(first[2]),list=h(ordered?'ol':'ul',ordered?{start:parseInt(first[2],10)||1}:{});let i=start,last=null;
@@ -2497,15 +2703,19 @@ function richBlock(node,original=true){
     const record=richSourceRecords.get(node);
     return original&&record&&record.normal===value?record.raw:value;
 }
-function richSerialize(root,original=true){
-    const parts=[];let inline='';
-    const flush=()=>{if(inline){parts.push(inline);inline='';}};
+function richSerialize(root,original=true,stop=null){
+    let result='',previous=null,block=false;
     for(const node of root.childNodes){
-        if(node.nodeType===1&&/^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE|HR|TABLE)$/.test(node.tagName)){flush();parts.push(richBlock(node,original));}
-        else if(node.nodeType===1&&node.tagName==='BR'){inline+='\n';}
-        else inline+=richInline(node);
-    }flush();
-    return parts.join('\n\n').replace(/^\n+|\n+$/g,'');
+        const isBlock=node.nodeType===1&&/^(P|DIV|H[1-6]|UL|OL|BLOCKQUOTE|PRE|HR|TABLE)$/.test(node.tagName);
+        if(previous&&(block||isBlock)){
+            const record=richSourceRecords.get(node);
+            result+='\n'.repeat(1+(record?.previous===previous?record.blankLines:0));
+        }
+        if(node===stop)return result;
+        result+=isBlock?richBlock(node,original):richInline(node);
+        previous=node;block=isBlock;
+    }
+    return result.replace(/^\n+|\n+$/g,'');
 }
 // A compact sanitizer for pasted rich text. Whitelist semantics only; neither
 // arbitrary attributes nor foreign media sources enter the editable DOM.
@@ -2513,7 +2723,11 @@ function richClipboardHtml(raw){
     const parsed=new DOMParser().parseFromString(raw,'text/html'),out=document.createElement('div');
     const allowed=new Set(['p','div','br','strong','b','em','i','s','strike','del','h1','h2','h3','h4','h5','h6','ul','ol','li','blockquote','pre','code','hr','a','table','thead','tbody','tr','th','td']);
     function copy(n,parent){
-        if(n.nodeType===Node.TEXT_NODE){parent.append(document.createTextNode(n.nodeValue));return;}
+        if(n.nodeType===Node.TEXT_NODE){
+            if(!n.nodeValue.trim()&&!parent.closest('pre,code')&&
+                (n.previousSibling?.matches?.('div,p,ul,ol,pre,blockquote')||n.nextSibling?.matches?.('div,p,ul,ol,pre,blockquote')))return;
+            parent.append(document.createTextNode(n.nodeValue));return;
+        }
         if(n.nodeType!==Node.ELEMENT_NODE)return;
         const tag=n.tagName.toLowerCase();if(['script','style','iframe','object','embed','svg','math','form','input','img','video','audio','link','meta'].includes(tag))return;
         if(!allowed.has(tag)){let target=parent;const style=n.style||{};for(const [use,name] of [[/^(bold|[6-9]00)$/.test(style.fontWeight||''),'strong'],[style.fontStyle==='italic','em'],[(style.textDecorationLine||style.textDecoration||'').includes('line-through'),'s']])if(use){const t=document.createElement(name);target.append(t);target=t;}for(const c of n.childNodes)copy(c,target);return;}
@@ -2580,11 +2794,10 @@ function markdownEditor(el,contextTask=null,comment=false){
         // or a formatting delimiter when the caret is in a formatted block.
         let node=container.nodeType===Node.ELEMENT_NODE?container:container.parentNode;
         if(container.nodeType===Node.TEXT_NODE&&container.parentNode===visual){const r=document.createRange();r.setStart(visual,0);r.setEnd(container,at);const fragment=r.cloneContents(),temp=document.createElement('div');temp.append(fragment);return Math.min(el.value.length,richSerialize(temp,false).length);}
-        if(node===visual){const before=[...visual.childNodes].slice(0,at);const text=before.map(n=>richBlock(n)).join('\n\n');return Math.min(el.value.length,text.length+(before.length&&at<visual.childNodes.length?2:0));}
+        if(node===visual)return Math.min(el.value.length,richSerialize(visual,true,visual.childNodes[at]).length);
         while(node&&node.parentNode!==visual)node=node.parentNode;
         if(!node)return el.value.length;
-        const before=[...visual.childNodes].slice(0,[...visual.childNodes].indexOf(node));
-        const prefix=before.map(n=>richBlock(n)).join('\n\n');const base=prefix.length+(before.length?2:0);const block=richBlock(node);
+        const base=richSerialize(visual,true,node).length,block=richBlock(node);
         if(node.nodeType===1&&/^(P|DIV)$/.test(node.tagName)&&[...node.childNodes].every(n=>n.nodeType===Node.TEXT_NODE)&&block===node.textContent){const r=document.createRange();r.selectNodeContents(node);r.setEnd(container,at);return Math.min(el.value.length,base+r.toString().length);}
         if(node.matches?.('p,div')&&node.querySelector('[data-md-atom]')){
             const prefixRange=document.createRange();
@@ -2656,7 +2869,7 @@ function markdownEditor(el,contextTask=null,comment=false){
     visual.addEventListener('keydown',e=>{const range=currentRange(),node=range?.startContainer,code=(node?.nodeType===1?node:node?.parentElement)?.closest('pre');if(code&&(e.key==='Tab'||e.key==='Enter'&&!e.ctrlKey&&!e.metaKey)){e.preventDefault();document.execCommand('insertText',false,e.key==='Tab'?'\t':'\n');sync();remember();}});
     visual.addEventListener('paste',e=>{
         if(transferredFiles(e.clipboardData).length||!e.clipboardData||el.readOnly||busy)return;
-        const html=e.clipboardData.getData('text/html'),plain=e.clipboardData.getData('text/plain');
+        const html=e.clipboardData.getData('text/html'),plain=e.clipboardData.getData('text/plain').replace(/\r\n?/g,'\n');
         if(!html&&!plain)return;e.preventDefault();
         if(html&&!currentRange()?.startContainer.parentElement?.closest('pre,code')){const safe=richClipboardHtml(html);if(safe)document.execCommand('insertHTML',false,safe);else document.execCommand('insertText',false,plain);}
         else document.execCommand('insertText',false,plain);
@@ -3134,6 +3347,7 @@ function form(title,fields,onSubmit,opts={}){
     const err=div('error hidden');
     const content=stack(opts.intro?(opts.intro instanceof Node?opts.intro:p(opts.intro,'muted')):null,opts.groupFilters?filterGroups(controls):controls.map(x=>x[1].node),opts.extra||null,err);
     if(opts.groupFilters)content.classList.add('filter-form');
+    if(opts.taskFields)layoutTaskForm(content,controls,opts.taskFields,err);
     const submit=b(opts.submit||'Сохранить',async()=>{
         if(busy)return;
         busy=true;
@@ -3145,6 +3359,7 @@ function form(title,fields,onSubmit,opts={}){
         try{
             const values={};
             for(const [f,c] of controls){
+                if(opts.taskFields&&f.key.startsWith('cf:')&&c.node.hidden)continue;
                 const value=c.read();
                 if(value!==undefined)values[f.key]=value;
             }
@@ -3305,7 +3520,7 @@ function filterUserChoices(list,choices,query){for(const item of choices)item.it
 function activeIdsForDepartment(dept){return dept&&directorySnapshot?[...directorySnapshot.values()].filter(u=>activeEmployee(u)&&userDepartment(u)===String(dept)).map(u=>Number(u.id)):[];}
 function employeePresetPanel(checks,limit,originalMembers){
     const panel=div('coworker-presets stack');
-    function apply(ids){if(!directorySnapshot){toast('Обновите справочник сотрудников');return;}const wanted=new Set(ids.map(String)),eligible=checks.filter(x=>wanted.has(x.value)&&activeEmployee(directorySnapshot.get(x.value)));const count=checks.filter(x=>x.check.checked||eligible.includes(x)).length;if(limit&&count>limit){toast('Лимит Tasky: '+limit+' сотрудников. Уменьшите выбор.');return;}if(originalMembers){const previous=new Set(originalMembers.map(String));const additions=checks.filter(x=>(x.check.checked||eligible.includes(x))&&!previous.has(x.value));if(additions.length>50){toast('За один запрос можно добавить до 50 участников. Уменьшите выбор.');return;}}for(const x of eligible)x.check.checked=true;toast(eligible.length?'Выбрано сотрудников: '+eligible.length:'Нет активных сотрудников в этом наборе');}
+    function apply(ids){if(!directorySnapshot){toast('Обновите справочник сотрудников');return;}const wanted=new Set(ids.map(String)),eligible=checks.filter(x=>wanted.has(x.value)&&activeEmployee(directorySnapshot.get(x.value)));const count=checks.filter(x=>x.check.checked||eligible.includes(x)).length;if(limit&&count>limit){toast('Лимит Tasky: '+limit+' сотрудников. Уменьшите выбор.');return;}if(originalMembers){const previous=new Set(originalMembers.map(String));const additions=checks.filter(x=>(x.check.checked||eligible.includes(x))&&!previous.has(x.value));if(additions.length>50){toast('За один запрос можно добавить до 50 участников. Уменьшите выбор.');return;}}for(const x of eligible)x.check.checked=true;eligible[0]?.check.dispatchEvent(new Event('change',{bubbles:true}));toast(eligible.length?'Выбрано сотрудников: '+eligible.length:'Нет активных сотрудников в этом наборе');}
     function redraw(){const presets=preferences.userPresets||[];replace(panel,H('Быстрые наборы',3),div('preset-buttons',b('Мой отдел',()=>apply(activeIdsForDepartment(currentDepartment())),'secondary'),...presets.map(x=>b(x.name,()=>apply(x.userIds),'secondary'))),p('Наборы добавляют активных сотрудников к текущему выбору.','muted'),...(!currentDepartment()?[p('У текущего пользователя нет отдела.','muted')]:[]));}
     redraw();return {panel,apply};
 }
@@ -3583,6 +3798,20 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         schedulePageLoad();
     }})();
     if(owned)owner.initialLoads.push(initial);
+    list.searchPages=async(live,emit)=>{
+        await initial;
+        if(!live())return;
+        const rendered=new Map([...list.children].map(node=>[node.dataset.listKey,node.innerText]));
+        const stage=list.closest('.kanban-column')?.querySelector('h2')?.textContent;
+        const withStage=rows=>emit(stage?rows.map(row=>({...row,visible:stage+' '+row.visible})):rows);
+        for(const stream of streams){
+            const config=stream.config;
+            const accept=item=>(!config.accept||config.accept(item))&&
+                !(opts.extra?.name==='recent'&&recentTransitionBlocks(item,config.name));
+            await scanSearchPages({...config,accept},args,stream.pages,stream.query,opts.prepare,live,withStage,rendered);
+            if(!live())return;
+        }
+    };
     return {async findEarlier(lookup){
         await initial;
         if(pending)await pending;
@@ -4630,6 +4859,10 @@ function dateFields(prefixes, values) {
         dateTimeField(key + '_to', names[key] + ' — до', values[key + '_to']?.length===10?values[key+'_to']+' 23:59':values[key+'_to'])
     ]);
 }
+function appliesToProjects(field,links){
+    return !field.projects?.length||field.projects.some(project=>links.some(link=>
+        String(link?.project_id??link?.id??link)===String(project?.project_id??project?.id??project)));
+}
 function customControls(fields,values,mode){return fields.map(f=>{let base={key:'cf:'+f.id,label:f.name,value:values[f.id],help:f.descr||''};if(f.type==='select')return {...base,type:'select',number:true,options:optionsFor(f.enums||[]),blank:'— Не задано —'};if(f.type==='multiselect')return {...base,type:'multi',number:true,options:optionsFor(f.enums||[]),value:values[f.id]||[]};if(f.type==='flag')return {...base,type:'select',number:true,options:[['1','Да']],blank:'— Не задано —'};if(f.type==='number')return {...base,type:'decimal'};if(f.type==='date')return {...base,type:'text',placeholder:'ГГГГ-ММ-ДД'};return {...base,type:'text'};});}
 function collectCustom(values){const out={};for(const k of Object.keys(values))if(k.startsWith('cf:')){const v=values[k];delete values[k];if(v!==undefined&&v!==''&&(!Array.isArray(v)||v.length))out[k.slice(3)]=v;}return out;}
 async function mutate(id, args, after = null) {
@@ -4664,6 +4897,45 @@ async function copyDescriptionImages(source,destination,body){
     }
     return parts.join('')+body.slice(last);
 }
+function layoutTaskForm(content,controls,{relevant,existingProjects,presetProject,presetStage},err){
+    content.classList.add('task-compose');
+    const map=new Map(controls.map(([f,c])=>[f.key,c]));
+    const field=key=>map.get(key)?.node;
+    const parent=field('parent_id')?.querySelector('.stack');
+    if(parent){
+        const selected=parent.querySelector('.picker-selected');
+        const details=h('details',{class:'compose-select'},h('summary',{},selected,ico('chevron')));
+        parent.before(details);details.append(parent);dropdownDetails(details);
+        parent.addEventListener('click',e=>{if(e.target.closest('.linked-button,.quiet'))details.open=false;});
+    }
+    const project=map.get('projects');
+    const extras=div('compose-custom',relevant.map(f=>field('cf:'+f.id)));
+    function refresh(){
+        const selected=project?.read()||existingProjects;
+        for(const f of relevant)field('cf:'+f.id).hidden=!appliesToProjects(f,selected);
+        extras.hidden=!relevant.some(f=>!field('cf:'+f.id).hidden);
+    }
+    for(const key of ['projects','coworkers']){
+        const node=field(key),multi=node?.querySelector('.multi');
+        if(!multi)continue;
+        const summary=h('summary',{'aria-label':key==='projects'?'Выбрать проекты':'Выбрать участников'});
+        const details=h('details',{class:'compose-select'},summary);
+        multi.before(details);details.append(multi);
+        dropdownDetails(details);
+        function update(){
+            const chosen=[...multi.querySelectorAll('input[type=checkbox]:checked')];
+            replace(summary,...chosen.map(el=>key==='projects'?h('span',{class:'compose-project',text:el.getAttribute('aria-label')}):
+                el.closest('.choice')?.querySelector('.avatar')?.cloneNode(true)||el.getAttribute('aria-label')),h('span',{class:'compose-plus',text:'+'}));
+            if(key==='projects')refresh();
+        }
+        node.addEventListener('change',update);update();
+    }
+    refresh();
+    replace(content,field('title'),div('card compose-description',
+        div('compose-owner',field('resp_id'),field('complete_at')),field('body')),
+        div('card compose-details',H('Детали',3),field('projects'),presetStage?p(projectName(presetProject)+' · '+presetStage.name,'muted'):null,
+            field('coworkers'),field('complete_from'),field('state'),field('delay_at'),field('verifiable'),field('parent_id'),extras),err);
+}
 async function taskForm(task = null, parent = null, presetProject = null, presetStage = null, copyId = null) {
     const epoch = session, view = screenEpoch;
     try {
@@ -4677,8 +4949,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
         const pick=picker({multiple:true,accumulate:true});
         const existingCoworkers = source.coworkers || [];
         const existingProjects = (source.projects || []).map(link => link.project_id);
-        const relevant = customFields.filter(field => !edit || !(field.projects || []).length ||
-            field.projects.some(id => existingProjects.includes(id)));
+        const relevant=customFields.filter(field=>!edit||appliesToProjects(field,existingProjects));
         const pinned=source.resp_id||me.user.id;const people = [...(edit ? [['0','Не назначен']] : []), ...userOpts()];
         const fields = [
             textField('title', 'Название', source.title, {required:true, maxLength:300}),
@@ -4705,6 +4976,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
             const cleanBody=attachmentBody(template,pendingFiles,()=>'',false);
             if(pendingFiles.length){if(edit)delete values.body;else if(cleanBody.trim())values.body=cleanBody;else delete values.body;}else if(/mw-pending:/i.test(template))throw Error('Удалите неполный маркер изображения из текста');
             const customValues = collectCustom(values);
+            for(const f of relevant)if(!appliesToProjects(f,edit?existingProjects:values.projects||[]))delete customValues[f.id];
             validateTaskDates(values);
             let savedId=edit?task.id:null,stageError='';
             if (edit) {
@@ -4779,9 +5051,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
                 if(epoch!==session)return;return ()=>{if(can('tasks:read'))go('task',{id:Number(savedId)},edit);else draw();loadTimer(true);
                 if(failed.length||linkError||stageError){const detail=[stageError,'Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',linkError?'Не удалось сохранить итоговое описание: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);};
             }
-        }, {cleanup:pick.cleanup,submit:edit ? 'Сохранить изменения' : 'Создать', intro:presetStage?projectName(presetProject)+' · '+presetStage.name:!edit && customFields.length ?
-            'Поля проекта доступны после выбора соответствующего проекта. Время срока — как в Tasky.' :
-            'Время срока — как в Tasky. В описании доступны форматирование и упоминания сотрудников.'});
+        }, {cleanup:pick.cleanup,submit:'Сохранить',taskFields:{relevant,existingProjects,presetStage,presetProject}});
         const text=editor.content.querySelector('textarea');if(text){const area=text.closest('.markdown-editor');area.before(pick.node);area.querySelector('[aria-label="Вставить картинку по ссылке"]').before(pick.choose);bindEditorAttachments(text,pick);}
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }
@@ -4932,7 +5202,7 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(field==='state')return inlineFields(anchor,'Статус задачи',[selectField('state','Статус',states,get('state'),{required:true}),dateTimeField('delay_at','Отложить до',get('delay_at'),{keepEmpty:true})]);
         if(field==='delay_at')return inlineFields(anchor,'Отложена до',[dateTimeField(field,'Отложить до',get(field),{keepEmpty:true})]);
         if(field.startsWith('cf:'))return withDirectory(()=>{
-            const def=customFields.find(f=>'cf:'+f.id===field);if(!def){toast('Поле недоступно для редактирования');return;}
+            const def=customFields.find(f=>'cf:'+f.id===field);if(!def||!appliesToProjects(def,get('projects'))){toast('Поле недоступно для редактирования');return;}
             const control=customControls([def],{[def.id]:get(field)},'edit')[0];inlineFields(anchor,def.name,[control],v=>({[field]:v[field]===undefined||v[field]===''||Array.isArray(v[field])&&!v[field].length?null:v[field]}));
         },{custom:true});
     }
@@ -5017,14 +5287,21 @@ function taskFieldDraft(task,host,linkedStages={}){
     function payload(){
         const body={};for(const [field,value] of record.changes){if(field==='projects')continue;if(field==='title'){const text=String(value).trim();if(!text||text.length>300)throw Error('Название должно содержать от 1 до 300 символов');body.title=text;}
             else if(field==='coworkers'){const old=record.base.get(field)||[],add=value.filter(id=>!old.includes(id)),remove=old.filter(id=>!value.includes(id));if(add.length>50||remove.length>50)throw Error('За одно сохранение можно добавить или убрать до 50 участников');if(add.length)body.coworkers_add=add;if(remove.length)body.coworkers_remove=remove;}
-            else if(field.startsWith('cf:'))(body.cfields??={})[field.slice(3)]=value;
+            else if(field.startsWith('cf:')){
+                const def=customFields.find(f=>'cf:'+f.id===field);
+                if(def&&appliesToProjects(def,get('projects')))(body.cfields??={})[field.slice(3)]=value;
+            }
             else body[field]=value;}
         if('complete_from' in body||'complete_at' in body)validateTaskDates({complete_from:get('complete_from'),complete_at:get('complete_at')});
         if(Object.keys(body.cfields||{}).length>50)throw Error('За одно сохранение можно изменить до 50 дополнительных полей');return body;
     }
     function check(latest){if(!latest)throw Error('Задача недоступна');const conflicts=[];for(const [field,value] of record.changes){const server=taskFieldValue(latest,field),base=record.base.get(field);if(!fieldEqual(server,base))conflicts.push({field,base,server,mine:value});}return conflicts;}
     function acceptProjects(links){
-        task.projects=links;for(const listen of listeners)listen('projects');notify();
+        task.projects=links;
+        for(const f of customFields)if(!appliesToProjects(f,links)){
+            record.changes.delete('cf:'+f.id);record.base.delete('cf:'+f.id);
+        }
+        for(const listen of listeners)listen('projects');notify();
     }
     async function checkProjects(checkPosition=false){
         const latest=await call('getTask',{path:{task_id:task.id}},true);
@@ -5094,7 +5371,13 @@ function taskDescription(task,writable,owner,draft){
             const queued=pick.get().slice(),template=field.value,patch=draft.payload();
             if(queued.some(f=>f.uploadUncertain))throw Error('Проверьте вложения задачи. Удалите неопределённый файл из очереди перед повторной отправкой.');
             if(dirty&&attachmentBody(template,queued,f=>estimatedAttachmentLink(task.id,f)).length>100000)throw Error('Недостаточно места для ссылок на вложения');
-            const check=async()=>{const latest=await call('getTask',{path:{task_id:task.id}},true);if(epoch!==session||disposed)throw Error('Подключение изменено');const conflicts=draft.check(latest.task),server=String(latest.task.body_markdown??latest.task.body_text??'');if(dirty&&(savedBase!==base||server!==original))conflicts.push({field:'body',base:savedBase===base?original:undefined,server,mine:template});if(conflicts.length)throw new TaskEditConflict(conflicts);};
+            const check=async()=>{const latest=await call('getTask',{path:{task_id:task.id}},true);if(epoch!==session||disposed)throw Error('Подключение изменено');if(patch.cfields&&latest.task){
+                for(const id of Object.keys(patch.cfields)){
+                    const def=customFields.find(f=>String(f.id)===id);
+                    if(!def||!appliesToProjects(def,latest.task.projects||[]))throw Error('Список проектов изменился. Обновите карточку перед сохранением.');
+                }
+            }
+            const conflicts=draft.check(latest.task),server=String(latest.task.body_markdown??latest.task.body_text??'');if(dirty&&(savedBase!==base||server!==original))conflicts.push({field:'body',base:savedBase===base?original:undefined,server,mine:template});if(conflicts.length)throw new TaskEditConflict(conflicts);};
             await check();
             for(const f of queued){if(f.uploadedLink)continue;try{const result=await call('uploadTaskFile',{path:{task_id:task.id},files:[f]});f.uploadedLink=await uploadedAttachmentLink(task.id,result?.file,f);}
                 catch(e){f.uploadUncertain=true;pick.refresh();throw Error('Файл «'+f.name+'»: '+errText(e)+'\nПроверьте вложения перед повторной загрузкой.');}pick.refresh();}
@@ -5255,8 +5538,8 @@ async function taskScreen(host, alive, currentRoute) {
         files.map(registryRow),
         files.length?null:p('Нет файлов','muted')));
     // Definitions include empty editable custom fields, not just populated values.
-    if(draft){const paint=()=>{const links=draft.get('projects'),defs=customFields.filter(f=>!(f.projects||[]).length||f.projects.some(id=>links.some(x=>String(x.project_id)===String(id))));
-        const named=new Map((task.cfields_named||[]).map(f=>[String(f.id),f]));const keys=new Set([...defs.map(f=>String(f.id)),...Object.keys(task.cfields||{})]);
+    if(draft){const paint=()=>{const links=draft.get('projects'),defs=customFields.filter(f=>appliesToProjects(f,links));
+        const named=new Map((task.cfields_named||[]).map(f=>[String(f.id),f]));const keys=new Set(defs.map(f=>String(f.id)));
         const rows=[...keys].map(id=>{const def=defs.find(f=>String(f.id)===id),old=named.get(id),field='cf:'+id;
             function format(){const value=draft.get(field);if(value===null||value==='')return '—';if(!draft.changed(field)&&old?.value_name!==undefined)return Array.isArray(old.value_name)?old.value_name.join(', '):String(old.value_name);const values=Array.isArray(value)?value:[value];return values.map(v=>def?.enums?.find(x=>String(x.id)===String(v))?.name??String(v)).join(', ')||'—';}
             return def?draft.property(def.name,[field],format,field,'detail-row'):infoRow(old?.name||id,format());});

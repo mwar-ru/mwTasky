@@ -163,6 +163,15 @@ with sync_playwright() as pw:
     snapshot('tasks-dark')
     page.emulate_media(color_scheme='light')
 
+    # Matching a later page must not advance or replace the visible list.
+    lookup=page.locator('.header-task-link input')
+    expect(page.locator('.tasks-list [data-task-row-id="5516"]')).to_have_count(0)
+    lookup.fill('план релиза')
+    expect(page.locator('.filter-lookup [data-result="tasks:5516"]')).to_be_visible()
+    expect(page.locator('.tasks-list [data-task-row-id="5516"]')).to_have_count(0)
+    lookup.press('Escape')
+    lookup.fill('')
+    lookup.blur()
     button('Показать ещё').click()
     task_title('Составить план релиза').wait_for()
     assert request_query('listTasks')['cursor'] == ['page2']
