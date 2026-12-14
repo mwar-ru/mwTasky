@@ -150,6 +150,14 @@ with sync_playwright() as pw:
     assert page.evaluate('window.createTaskyProjectIconRenderer({41:{viewBox:[0,0,24,24],paths:[{d:"<script>"}]}}).render(41,"#2563eb") === null')
     assert page.evaluate('window.createTaskyProjectIconRenderer().render(41,"#2563eb") === null')
     expect(page.locator('.task-row[data-task-row-id="5513"] .color-dot circle').first).to_have_attribute('fill', '#d97706')
+    def open_in_browser(expected_url):
+        page.evaluate('window.__lastOpenedWeb=null')
+        page.locator('.overlay').get_by_role('button',name='Открыть в браузере',exact=True).click()
+        expect(page.locator('.overlay')).to_have_count(0)
+        assert page.evaluate('window.__lastOpenedWeb')==expected_url
+    button('Действия с задачей #5513').click()
+    open_in_browser('https://d2118.tasky.online/tasks/5513')
+    task_title('Подготовить договор для клиента').wait_for()
     button('Действия с задачей #5513').click()
     button('Копировать ссылку').click()
     page.wait_for_function("window.__lastCopiedText === 'https://d2118.tasky.online/tasks/5513'")
@@ -1029,6 +1037,8 @@ with sync_playwright() as pw:
     expect(page.locator('.kanban-column[data-stage-id="1205"]')).to_contain_text('Обновлённый договор')
     task_title('Обновлённый договор').wait_for()
     assert request_body('moveTaskStage')['stage_id'] == 1205
+    button('Действия с проектом').click()
+    open_in_browser('https://d2118.tasky.online/projects/301')
     button('Действия с проектом').click()
     button('Статистика').click()
     heading('Статистика проекта').last.wait_for()

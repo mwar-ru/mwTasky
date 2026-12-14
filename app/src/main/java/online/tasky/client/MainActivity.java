@@ -191,6 +191,33 @@ public final class MainActivity extends Activity {
         if("json_limit".equals(error.getMessage()))return "Ответ больше 16 МБ. Уменьшите размер страницы.";
         return "Операция не выполнена. Проверьте соединение и данные.";
     }
+    private Intent browserIntent(Uri target) {
+        // Resolve a generic site locally so a verified Tasky app link cannot loop back here.
+        Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/"))
+                .addCategory(Intent.CATEGORY_BROWSABLE);
+        android.content.pm.PackageManager pm = getPackageManager();
+        ComponentName preferred = probe.resolveActivity(pm);
+        Set<String> browsers = new LinkedHashSet<>();
+        for (android.content.pm.ResolveInfo candidate : pm.queryIntentActivities(probe,
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)) {
+            if (candidate.activityInfo == null || !candidate.activityInfo.exported) continue;
+            String name = candidate.activityInfo.packageName;
+            if (!getPackageName().equals(name)) browsers.add(name);
+        }
+        Intent view = new Intent(Intent.ACTION_VIEW, target).addCategory(Intent.CATEGORY_BROWSABLE);
+        if (preferred != null && browsers.contains(preferred.getPackageName()))
+            return view.setPackage(preferred.getPackageName());
+        if (browsers.isEmpty()) throw new ActivityNotFoundException();
+        Iterator<String> packages = browsers.iterator();
+        Intent first = new Intent(view).setPackage(packages.next());
+        if (!packages.hasNext()) return first;
+        Intent chooser = Intent.createChooser(first, "Открыть в браузере");
+        List<Intent> alternatives = new ArrayList<>();
+        while (packages.hasNext()) alternatives.add(new Intent(view).setPackage(packages.next()));
+        chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, alternatives.toArray(new Intent[0]));
+        return chooser;
+    }
+
     private final class Bridge {
         @JavascriptInterface public void call(String id,String command,String payload){
             if(id==null||!id.matches("[0-9]{1,12}")||payload==null||destroyed)return;
@@ -206,8 +233,19 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){reply(id,false,"Откройте настройки приложения в Android.");}});return;
             }
             if("openWeb".equals(command)){
-                try{String url=new JSONObject(payload).getString("url");if(!TaskLinkPolicy.webUrl(url))throw new IllegalArgumentException();
-                    runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));reply(id,true,obj("done",true));}catch(Exception e){reply(id,false,"Не удалось открыть ссылку");}});
+                try{
+                    JSONObject params=new JSONObject(payload);
+                    String url=params.getString("url");
+                    if(!TaskLinkPolicy.webUrl(url))throw new IllegalArgumentException();
+                    boolean browserOnly=params.optBoolean("browserOnly",false);
+                    runOnUiThread(()->{
+                        try{
+                            Uri target=Uri.parse(url);
+                            startActivity(browserOnly?browserIntent(target):new Intent(Intent.ACTION_VIEW,target));
+                            reply(id,true,obj("done",true));
+                        }catch(ActivityNotFoundException e){reply(id,false,"Нет приложения для открытия ссылки");}
+                        catch(Exception e){reply(id,false,"Не удалось открыть ссылку");}
+                    });
                 }catch(Exception e){reply(id,false,"Недопустимая ссылка");}return;
             }
             if("updates".equals(command)){handleUpdates(id,payload);return;}
