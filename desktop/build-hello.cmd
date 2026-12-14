@@ -6,5 +6,5 @@ call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul
 if errorlevel 1 exit /b 1
 cd /d "%~dp0"
 if not exist generated mkdir generated
-cl.exe /nologo /EHsc /std:c++17 /O2 /MT /utf-8 /DUNICODE /D_UNICODE /Fogenerated\hello.obj /Fegenerated\hello.exe hello.cpp windowsapp.lib user32.lib
+cl.exe /nologo /EHsc /std:c++20 /Zc:__cplusplus /O2 /MT /utf-8 /DUNICODE /D_UNICODE /Fogenerated\hello.obj /Fegenerated\hello.exe hello.cpp windowsapp.lib user32.lib
 exit /b %errorlevel%
