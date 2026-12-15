@@ -159,27 +159,31 @@ function run(options={}){
         const get=async(op,args={})=>{checkScope(id,epoch);const r=await transport(A.request(op,args),p.token,sig);checkScope(id,epoch);if(r.status===429){const e=Error('Tasky rate limit');e.retryAfter=Math.max(30,Math.min(3600,Number(r.retryAfter)||60));throw e;}if(r.status!==200){let fields='';try{fields=Object.keys(JSON.parse(r.text)?.error?.fields||{}).filter(k=>/^[a-zA-Z0-9_\[\].-]{1,60}$/.test(k)).slice(0,8).join(', ');}catch{}const e=Error('Tasky HTTP '+r.status+' ('+op+(args.query?.category?' '+args.query.category:'')+(fields?'; поля: '+fields:'')+')');e.status=r.status;if(r.status===401||r.status===403)e.retryAfter=900;throw e;}return JSON.parse(r.text);};
         try{const identity=await get('getMe');if(!P.validMe(identity)||!P.sameIdentity(p,identity))throw Error('Connection identity changed; open the app to verify the key');if(!identity.apikey.scopes.includes('notifications:read')){const e=Error('Missing notifications:read');e.retryAfter=900;throw e;}
             const old=structuredClone(p.feed||{}),schedule=require('./schedule.cjs');
-            const verifyPending=cfg.unreadOnly&&schedule.allowed(cfg.schedule);
+            const verifyPending=schedule.allowed(cfg.schedule);
             const recheck=verifyPending?F.unannouncedEvents(old):[];
             const scan=await F.scanFeed(get,old,recheck);
-            if(stillCurrent()&&scan.fresh.length)signal('feedArrived',{profile:id,events:scan.fresh.map(({id,type,date,owner_id,readed})=>({id,type,date,owner_id,readed}))});
-            const events=await F.enrichFeed(get,identity,scan,cfg);
+            if(!stillCurrent())return;
+            const previouslyRead=new Set(vault.get(id).feed?.localReads||[]);
+            scan.fresh=scan.fresh.filter(e=>!previouslyRead.has(e.id));
+            if(scan.fresh.length)signal('feedArrived',{profile:id,events:scan.fresh.map(({id,type,date,owner_id,readed})=>({id,type,date,owner_id,readed}))});
+            const events=await F.enrichFeed(get,identity,scan,{...cfg,unreadOnly:true});
             if(!stillCurrent())return;
             vault.transaction(()=>{
                 const f=vault.get(id).feed||={};f.alertedSequence??=f.sequence||0;
                 if(verifyPending)F.discardReadPending(f,scan);
-                F.mergeFeed(f,scan,events);f.lastPoll=new Date().toLocaleString('ru-RU');f.error='';
+                const read=new Set(f.localReads||[]);
+                F.mergeFeed(f,scan,events.filter(e=>!read.has(e.id)));f.lastPoll=new Date().toLocaleString('ru-RU');f.error='';
             });
             syncTray();
-            if((!cfg.unreadOnly||verifyPending)&&schedule.hasUnannounced(vault.get(id).feed))publishNotice(id);}
+            if(verifyPending&&schedule.hasUnannounced(vault.get(id).feed))publishNotice(id);}
         catch(e){if(stillCurrent()){if(e.retryAfter)nextPoll=Math.max(nextPoll,Date.now()+e.retryAfter*1000);try{vault.transaction(()=>{const f=vault.get(id).feed||={};f.error=publicError(e);});}catch{}}}finally{polling=false;}
     }
     function acknowledge(id,through){if(!vault.get(id))return;vault.transaction(()=>{P.acknowledge(vault.get(id).feed,through);});if(vault.active()?.id===id){syncTray();if(!vault.get(id).feed.pending.length&&!vault.get(id).feed.overflow)closeNotice();}}
     function publishNotice(id){const p=vault.get(id),f=p?.feed;if(!p||!f||vault.active()?.id!==id||!Notification.isSupported())return;
         const cfg=P.settings(f.settings);
         if(!cfg.enabled||!require('./schedule.cjs').allowed(cfg.schedule))return;
-        const pending=cfg.unreadOnly?F.unannouncedEvents(f):f.pending||[];
-        const overflow=cfg.unreadOnly?0:f.overflow||0,count=pending.length+overflow;if(!count)return;
+        const pending=F.unannouncedEvents(f);
+        const overflow=0,count=pending.length;if(!count)return;
         closeNotice();const through=f.sequence||0;const object=new Notification({title:'\u0423 \u0432\u0430\u0441 '+count+' \u0443\u0432\u0435\u0434\u043e\u043c\u043b\u0435\u043d\u0438\u0439',body:P.groupSummary(pending,overflow).slice(0,3500),icon:nativeImage.createFromBuffer(iconPng(64)),timeoutType:'never',urgency:'normal'});const record={object,superseded:false};notification=record;
         object.on('click',()=>{if(vault.active()?.id!==id)return;notificationInbox=true;ensureWindow();signal('notification');});
         object.on('close',details=>{if(notification===record)notification=null;if(record.superseded||vault.active()?.id!==id)return;/* Linux and timed-out toasts must not acknowledge unseen events. */if(process.platform==='win32'&&details?.reason==='userCanceled'){try{acknowledge(id,through);}catch{}}});
@@ -498,7 +502,21 @@ function run(options={}){
         case 'desktopSettings':{if(p.action==='read')return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning,updateProgress};if(p.action!=='write')throw Error('Invalid settings action');const previous=appPrefs();if(p.autoStart!==undefined&&!!p.autoStart!==previous.autoStart)setAutostart(!!p.autoStart);const result=vault.transaction(()=>{vault.state.appSettings={closeToTray:p.closeToTray===undefined?previous.closeToTray:p.closeToTray!==false,autoStart:p.autoStart===undefined?previous.autoStart:!!p.autoStart,autoCheckUpdates:p.autoCheckUpdates===undefined?previous.autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===undefined?previous.autoDownloadUpdates:p.autoDownloadUpdates===true,autoInstallUpdates:p.autoInstallUpdates===undefined?previous.autoInstallUpdates:p.autoInstallUpdates===true};return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning};});return result;}
         case 'networkDiagnostics':return networkDiagnostics();
         case 'retryNetwork':retryNetwork();return {done:true};
-        case 'deviceNotifications':{if(!profile)throw Error('No connection');if(p.action==='acknowledge'){const through=profile.feed?.sequence||0;acknowledge(id,through);return deviceSnapshot(vault.get(id));}if(p.action==='write'){vault.transaction(()=>{const f=vault.get(id).feed||={},before=P.settings(f.settings),cfg=P.settings(p.settings);f.settings=cfg;f.configVersion=(f.configVersion||0)+1;if(!before.enabled&&cfg.enabled){f.baseline=false;f.watermark='';f.atWatermark=[];}});syncShared(id);nextPoll=0;if(!P.settings(vault.get(id).feed.settings).enabled)closeNotice();else void poll();syncTray();}else if(p.action==='check'){nextPoll=0;await poll();checkScope(id,epoch);}else if(p.action==='test'){if(!Notification.isSupported())throw Error('System notification unavailable');const object=new Notification({title:'mwTasky',body:'Проверка системных уведомлений',icon:nativeImage.createFromBuffer(iconPng(64))});testNotice=object;object.on('failed',()=>{if(vault.get(id))try{vault.transaction(()=>{(vault.get(id).feed||={}).error='Системное уведомление не доставлено';});}catch{}});object.show();}else if(p.action!=='read')throw Error('Invalid action');return deviceSnapshot(vault.get(id));}
+        case 'deviceNotifications':{if(!profile)throw Error('No connection');
+            if(p.action==='localReads')return {ids:profile.feed?.localReads||[]};
+            if(p.action==='markRead'){
+                if(!Array.isArray(p.ids)||p.ids.length>500||p.ids.some(v=>typeof v!=='string'||!v||v.length>128))throw Error('Invalid event IDs');
+                vault.transaction(()=>{
+                    const f=vault.get(id).feed||={};
+                    const read=new Set([...(f.localReads||[]),...p.ids]);
+                    f.localReads=[...read];
+                    f.pending=(f.pending||[]).filter(e=>!read.has(e.id));
+                });
+                syncTray();
+                if(!vault.get(id).feed.pending.length)closeNotice();
+                return {ok:true};
+            }
+            if(p.action==='acknowledge'){const through=profile.feed?.sequence||0;acknowledge(id,through);return deviceSnapshot(vault.get(id));}if(p.action==='write'){vault.transaction(()=>{const f=vault.get(id).feed||={},before=P.settings(f.settings),cfg=P.settings(p.settings);f.settings=cfg;f.configVersion=(f.configVersion||0)+1;if(!before.enabled&&cfg.enabled){f.baseline=false;f.watermark='';f.atWatermark=[];}});syncShared(id);nextPoll=0;if(!P.settings(vault.get(id).feed.settings).enabled)closeNotice();else void poll();syncTray();}else if(p.action==='check'){nextPoll=0;await poll();checkScope(id,epoch);}else if(p.action==='test'){if(!Notification.isSupported())throw Error('System notification unavailable');const object=new Notification({title:'mwTasky',body:'Проверка системных уведомлений',icon:nativeImage.createFromBuffer(iconPng(64))});testNotice=object;object.on('failed',()=>{if(vault.get(id))try{vault.transaction(()=>{(vault.get(id).feed||={}).error='Системное уведомление не доставлено';});}catch{}});object.show();}else if(p.action!=='read')throw Error('Invalid action');return deviceSnapshot(vault.get(id));}
         case 'pick':{if(dialogBusy)throw Error('File dialog already open');dialogBusy=true;try{const result=await dialog.showOpenDialog(win,{title:'Выбрать файлы',properties:['openFile',...(p.multiple?['multiSelections']:[])],filters:p.photo?[{name:'Изображения',extensions:['jpg','jpeg','png']}]:undefined});checkScope(id,epoch);if(result.canceled)return [];if(result.filePaths.length>10||files.size+imports.size+result.filePaths.length>50)throw Error('File selection limit');const selected=[];for(const raw of result.filePaths){const real=await fsp.realpath(raw),st=await fsp.stat(real),mime=N.mimeFor(real);if(!st.isFile()||st.size>N.fileLimit(mime)||p.photo&&!['image/png','image/jpeg'].includes(mime))throw Error('Unsupported file or file too large');selected.push({id:crypto.randomUUID(),path:real,name:P.safeName(path.basename(real)),mime,size:st.size,mtimeMs:st.mtimeMs});}checkScope(id,epoch);for(const file of selected)files.set(file.id,file);return selected.map(({id,name,mime,size})=>({id,name,mime,size}));}finally{dialogBusy=false;}}
         case 'importFile':if(p.action==='taskImage'){
             if(!P.pos(p.task_id)||!P.pos(p.file_id))throw Error('Invalid attachment ID');

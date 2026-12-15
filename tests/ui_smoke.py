@@ -461,6 +461,12 @@ with sync_playwright() as pw:
     button('Старт').wait_for()
     assert request_body('taskTimer') == {'action': 'pause'}
 
+    page.evaluate('''window.__fixtureExtraNotifications=[{
+        id:'thread-notice',task_id:5513,readed:0,type:'task_comment_created',
+        date:'2026-12-01 09:00:00',data:{comment_id:'66f1c0a2b3e4d5f6a7b8c9d0'}
+    },{id:'other-task-notice',task_id:5516,readed:0,type:'task_comment_created',date:'2026-12-01 09:00:00'},
+       {id:'server-read',task_id:5513,readed:1,type:'task_comment_created',date:'2026-12-01 09:00:00'}]''')
+    assert not page.evaluate("window.__taskyFixture.readIds().includes('thread-notice')")
     # Comments retain Markdown and two multipart attachments; task files retain
     # the native download flow.
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
@@ -469,6 +475,26 @@ with sync_playwright() as pw:
     comment_list = page.locator('.comment-list')
     comment_list.get_by_text('Согласовала первый вариант.', exact=False).wait_for()
     avatar_loaded(comment_list, 17)
+    new_line = page.locator('.thread-new-divider')
+    expect(new_line).to_have_text('Новые')
+    page.wait_for_function("()=>window.__taskyFixture.readIds().includes('thread-notice')")
+    assert not {'other-task-notice','server-read'}.intersection(page.evaluate('window.__taskyFixture.readIds()'))
+    page.evaluate('window.__fixtureExtraNotifications=[]')
+    thread = page.locator('.task-thread-scroll')
+    latest = page.locator('#app > .scroll-jump.to-latest')
+    thread.evaluate("""el=>{
+        const pad=document.createElement('div')
+        pad.id='thread-pad'
+        pad.style.cssText='height:1200px;flex:none'
+        el.prepend(pad)
+        el.scrollTop=el.scrollHeight-el.clientHeight-240
+    }""")
+    expect(latest).to_be_visible()
+    expect(new_line).to_have_count(0)
+    latest.click()
+    expect(latest).to_be_hidden()
+    assert thread.evaluate("el=>el.scrollHeight-el.clientHeight-el.scrollTop<=2")
+    thread.evaluate("el=>{el.querySelector('#thread-pad').remove();el.scrollTop=el.scrollHeight}")
     expect(comment_list.locator('.markdown a.md-link').filter(has_text='Инструкция')).to_have_attribute('href','https://example.test/guide_(new)')
     expect(comment_list.locator('.markdown [data-attachment-id="9033"]')).to_have_count(1)
     inline_comment = comment_list.get_by_role('button', name='Просмотр Скриншот', exact=True)
@@ -1061,7 +1087,7 @@ with sync_playwright() as pw:
     expect(page.locator('.filter-panel')).to_be_hidden()
 
     page.evaluate('''window.__fixtureExtraNotifications=[
-        {id:'active',type:'status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:10:00',data:{old_val:'deferred',new_val:'open'}},
+        {id:'active',readed:0,type:'status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:10:00',data:{old_val:'deferred',new_val:'open'}},
         {id:'active-feed',type:'task_status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:05:00',data:{old_val:'deferred',new_val:'open'}},
         {id:'resp',type:'task_resp_changed',owner_id:10,task_id:5513,date:'2026-12-05 11:00:00',data:{old_id:10,new_id:17}},
         {id:'attach',type:'task_coworker_attach',owner_id:17,task_id:5513,date:'2026-12-05 10:01:00',data:{users:[4647,179,161,6102,10981,62,4854,4647],coworker_id:4647}},
@@ -1126,9 +1152,8 @@ with sync_playwright() as pw:
     page.get_by_text('Сигналы по событиям',exact=True).click()
     page.get_by_label('Звук · Ответ ИИ',exact=True).select_option('5')
     page.get_by_label('График уведомлений', exact=True).select_option('week')
-    unread_only = page.get_by_label('Только непрочитанные', exact=True)
-    expect(unread_only).not_to_be_checked()
-    unread_only.check()
+    unread_only = page.get_by_text('Только непрочитанные в Tasky и на этом устройстве.', exact=False)
+    expect(unread_only).to_be_visible()
     page.get_by_label('Начало рабочего времени', exact=True).fill('08:00')
     page.get_by_label('Конец рабочего времени', exact=True).fill('15:00')
     page.get_by_label('Сб', exact=True).check()
@@ -1138,7 +1163,7 @@ with sync_playwright() as pw:
     button('Сохранить настройки').click()
     expect(page.locator('.schedule-editor[data-old-editor]')).to_have_count(0)
     expect(page.get_by_label('График уведомлений', exact=True)).to_have_value('week')
-    expect(unread_only).to_be_checked()
+    expect(unread_only).to_be_visible()
     expect(sounds).to_be_checked()
     page.get_by_text('Сигналы по событиям',exact=True).click()
     expect(page.get_by_label('Звук · Ответ ИИ',exact=True)).to_have_value('5')

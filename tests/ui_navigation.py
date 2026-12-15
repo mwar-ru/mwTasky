@@ -84,6 +84,21 @@ with sync_playwright() as pw:
     expect(page.locator('.filter-lookup')).to_have_count(0)
     task_link.fill('')
     task_link.blur()
+    # Force overflow independently of the size of the task fixture.
+    viewport = page.locator('.page-scroll')
+    jump = page.locator('#app > .scroll-jump[aria-label="В начало списка"]')
+    viewport.evaluate("""el=>{
+        const pad=document.createElement('div')
+        pad.id='jump-pad'
+        pad.style.cssText='height:1200px;flex:none'
+        el.querySelector('.content').append(pad)
+        el.scrollTop=370
+    }""")
+    expect(jump).to_be_visible()
+    jump.click()
+    expect(jump).to_be_hidden()
+    assert viewport.evaluate("el=>el.scrollTop<=2")
+    page.locator('#jump-pad').evaluate('el=>el.remove()')
     expect(page.get_by_role('button',name='Показать ещё',exact=True)).to_have_count(0)
     page.evaluate('document.querySelector(".page-scroll").scrollTo(0,0)')
     swipe(page.locator('.topbar h1'),64,track=True,cancel=True)

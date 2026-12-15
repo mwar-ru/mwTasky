@@ -35,7 +35,7 @@ final class DeviceNotifications {
         JSONArray old=input.optJSONArray("types"),types=new JSONArray();
         for(String t:TYPES){boolean selected=old==null; if(old!=null)for(int i=0;i<old.length();i++)if(t.equals(old.optString(i)))selected=true;if(selected)types.put(t);}
         return out.put("enabled",input.optBoolean("enabled",false)).put("fast",input.optBoolean("fast",false))
-            .put("unreadOnly",input.optBoolean("unreadOnly",false))
+            .put("unreadOnly",true)
             .put("seconds",Math.max(30,Math.min(3600,input.optInt("seconds",900)))).put("types",types).put("schedule",schedule(input.optJSONObject("schedule")));
     }
     private static int bounded(JSONObject input,String name,int min,int max,int fallback){int n=input.optInt(name,fallback);return n>=min&&n<=max?n:fallback;}
@@ -69,6 +69,28 @@ final class DeviceNotifications {
     static JSONObject command(Context c,String id,JSONObject request)throws Exception{
         synchronized(LOCK){if(id==null||!id.equals(active(c)))throw new IllegalArgumentException();
             JSONObject data=state(c,id);String action=request.optString("action");
+            if("localReads".equals(action))return new JSONObject().put("ids",new JSONArray(readIds(c,id)));
+            if("markRead".equals(action)){
+                JSONArray ids=request.getJSONArray("ids");
+                if(ids.length()>500)throw new IllegalArgumentException();
+                Set<String> read=new HashSet<>(readIds(c,id));
+                for(int i=0;i<ids.length();i++){
+                    String eventId=ids.getString(i);
+                    if(eventId.isEmpty()||eventId.length()>128)throw new IllegalArgumentException();
+                    read.add(eventId);
+                }
+                if(!readStore(c).edit().putStringSet(id,read).commit())throw new IOException("Cannot save read status");
+                JSONArray pending=data.optJSONArray("pending");
+                if(pending!=null){
+                    int before=pending.length();
+                    for(int i=before-1;i>=0;i--)if(read.contains(pending.getJSONObject(i).optString("id")))pending.remove(i);
+                    if(before!=pending.length()){
+                        save(c,id,data);
+                        if(pending.length()==0)c.getSystemService(NotificationManager.class).cancel(NOTICE_ID);
+                    }
+                }
+                return new JSONObject().put("ok",true);
+            }
             if("write".equals(action)){
                 JSONObject input=request.getJSONObject("settings"),config=settings(new JSONObject().put("settings",input));
                 JSONObject before=settings(data);boolean wasEnabled=before.optBoolean("enabled");data.put("settings",config);
@@ -100,7 +122,16 @@ final class DeviceNotifications {
     }
     private static void stop(Context c){c.stopService(new Intent(c,FeedPollingService.class));c.getSystemService(JobScheduler.class).cancel(JOB_ID);scheduledKey="";c.getSystemService(NotificationManager.class).cancel(NOTICE_ID);}
     static void profileChanged(Context c){Context app=c.getApplicationContext();TimerNotifications.profileChanged(app);new Handler(Looper.getMainLooper()).post(()->{app.getSystemService(NotificationManager.class).cancel(NOTICE_ID);app.getSystemService(JobScheduler.class).cancel(JOB_ID);scheduledKey="";nextAllowed=0;resume(app);});}
-    static void remove(Context c,String id){} // Vault deletion also deletes all per-profile feed data.
+    static void remove(Context c,String id){
+        synchronized(LOCK){readStore(c).edit().remove(id).apply();}
+    }
+    // Only opaque notification IDs, scoped to this installation and profile.
+    private static SharedPreferences readStore(Context c){
+        return c.getSharedPreferences("tasky_local_read_ids",Context.MODE_PRIVATE);
+    }
+    private static Set<String> readIds(Context c,String id){
+        return readStore(c).getStringSet(id,Collections.emptySet());
+    }
     private static JSONObject get(String token,String path,HttpUrl url)throws Exception{
         if(url==null)url=HttpUrl.get("https://api.tasky.online/v2"+path);
         if(!"api.tasky.online".equals(url.host())||!"https".equals(url.scheme())||url.port()!=443||!url.encodedPath().startsWith("/v2/"))throw new IOException();
@@ -184,9 +215,14 @@ final class DeviceNotifications {
             JSONArray scopes=identity.getJSONObject("apikey").optJSONArray("scopes");boolean allowed=false,usersAllowed=false,commentsAllowed=false,tasksAllowed=false;
             if(scopes!=null)for(int i=0;i<scopes.length();i++){String scope=scopes.optString(i);if("notifications:read".equals(scope))allowed=true;if("account:read".equals(scope))usersAllowed=true;if("comments:read".equals(scope))commentsAllowed=true;if("tasks:read".equals(scope))tasksAllowed=true;}
             if(!allowed){nextAllowed=System.currentTimeMillis()+900000;throw new IOException("Ключу не хватает notifications:read");}
-            boolean unreadOnly=cfg.optBoolean("unreadOnly"),verifyPending=unreadOnly&&allowed(cfg);
+            boolean verifyPending=allowed(cfg);
             Feed feed=scan(c,id,token,old,verifyPending);Map<Long,String> people=new HashMap<>();JSONObject self=identity.optJSONObject("user");if(self!=null)people.put(self.optLong("id"),self.optString("name"));
-            List<JSONObject> selected=new ArrayList<>();for(JSONObject e:feed.fresh.values())if(accepted(cfg,e)&&(!unreadOnly||Boolean.TRUE.equals(feed.unread.get(e.optString("id")))))selected.add(e);
+            Set<String> localRead=readIds(c,id);
+            List<JSONObject> selected=new ArrayList<>();
+            for(JSONObject e:feed.fresh.values()){
+                String eventId=e.optString("id");
+                if(accepted(cfg,e)&&!localRead.contains(eventId)&&Boolean.TRUE.equals(feed.unread.get(eventId)))selected.add(e);
+            }
             if(usersAllowed&&!selected.isEmpty())try{JSONArray users=get(token,"/account/users",null).optJSONArray("users");if(users!=null)for(int i=0;i<users.length();i++){JSONObject u=users.optJSONObject(i);if(u!=null)people.put(u.optLong("id"),limit(u.optString("name"),160));}}catch(Exception ignored){}
             // Resolve comment text if the notification contains a comment ID and the key permits reading comments.
             Map<Long,Map<String,String>> comments=new HashMap<>();int lookups=0;
@@ -205,7 +241,7 @@ final class DeviceNotifications {
                         if(event.optLong("seq")>through&&!Boolean.TRUE.equals(feed.unread.get(event.optString("id"))))pending.remove(i);
                     }
                 }
-                Set<String> pendingIds=new HashSet<>();for(int i=0;i<pending.length();i++)pendingIds.add(pending.getJSONObject(i).optString("id"));
+                Set<String> pendingIds=new HashSet<>(readIds(c,id));for(int i=0;i<pending.length();i++)pendingIds.add(pending.getJSONObject(i).optString("id"));
                 long seq=latest.optLong("sequence");if(!latest.has("alertedSequence"))latest.put("alertedSequence",seq);int added=0;
                 for(JSONObject e:selected){String eid=e.optString("id");if(!pendingIds.add(eid))continue;long tid=e.optLong("task_id"),actor=e.optLong("owner_id");String text=comment(e);if(text.isEmpty()&&comments.containsKey(tid))text=comments.get(tid).getOrDefault(commentId(e),"");
                     JSONObject item=new JSONObject().put("id",eid).put("seq",++seq).put("date",e.optString("date")).put("type",limit(e.optString("type"),100)).put("title",limit(title(e),300))
@@ -217,7 +253,7 @@ final class DeviceNotifications {
                 while(pending.length()>200||pending.toString().getBytes(StandardCharsets.UTF_8).length>145*1024){JSONObject removed=pending.getJSONObject(0);overflowThrough=removed.optLong("seq");pending.remove(0);overflow++;}
                 latest.put("sequence",seq).put("pending",pending).put("overflow",overflow).put("overflowThrough",overflowThrough).put("baseline",true).put("watermark",feed.watermark).put("atWatermark",new JSONArray(feed.atWatermark));
                 latest.put("lastPoll",new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.ROOT).format(new Date()));latest.remove("error");
-                save(c,id,latest);if((!unreadOnly||verifyPending)&&unannounced(latest)&&allowed(settings(latest)))publish(c,id,latest,true);
+                save(c,id,latest);if(verifyPending&&unannounced(latest)&&allowed(settings(latest)))publish(c,id,latest,true);
             }
         }catch(Exception error){try{synchronized(LOCK){if(id!=null&&id.equals(active(c))){JSONObject data=state(c,id);if(data.optLong("configVersion")==version){String message=error instanceof IOException?error.getMessage():"Не удалось обновить ленту";data.put("error",limit(message==null?"Не удалось обновить ленту":message,200));save(c,id,data);}}}}catch(Exception ignored){}}
         finally{POLLING.set(false);}
@@ -238,7 +274,7 @@ final class DeviceNotifications {
         try{
             JSONObject cfg=settings(data);
             if(!id.equals(active(c))||!cfg.optBoolean("enabled")||!allowed(cfg)||!permitted(c))return;
-            if(cfg.optBoolean("unreadOnly")){
+            {
                 // The poll has already checked these events against the latest feed.
                 long through=data.optLong("alertedSequence",data.optLong("sequence"));
                 JSONArray verified=new JSONArray();
@@ -272,7 +308,7 @@ final class DeviceNotifications {
             JSONObject cfg=settings(data);
             if(!id.equals(active(c))||!cfg.optBoolean("enabled"))return;
             if(next.length()==0&&data.optInt("overflow")==0)c.getSystemService(NotificationManager.class).cancel(NOTICE_ID);
-            else if(!cfg.optBoolean("unreadOnly"))publish(c,id,data,unannounced(data));
+            // Deferred alerts are rechecked by the next poll.
         }}catch(Exception ignored){}
     }
 }

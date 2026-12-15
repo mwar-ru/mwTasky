@@ -2078,8 +2078,8 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .filter-lookup>.muted,.workspace-lookup>.muted {margin:4px 6px 6px}
 .workspace-lookup {min-width:0}
 
-.filter-results {display:flex;align-items:center;gap:6px;min-width:0;flex:none}
-.filter-results > :first-child {min-width:0;margin:0;font-size:12px;line-height:1.25;overflow-wrap:anywhere}
+.filter-results {display:flex;align-items:center;gap:6px;min-width:0;flex:none;padding-inline:8px 4px;background:var(--surface2);border-radius:9px;box-shadow:inset 0 0 0 1px var(--element-line,var(--line))}
+.filter-results > :first-child {color:var(--text);min-width:0;margin:0;font-size:12px;line-height:1.25;overflow-wrap:anywhere}
 .filter-results > .filter-reset {display:inline-flex;align-items:center;justify-content:center;flex:none;margin-left:auto;gap:3px;min-height:32px;padding:3px 4px;white-space:nowrap;font-size:12px;line-height:1.2;color:var(--text)}
 .filter-results .filter-reset .icon-svg {width:17px;height:17px;flex:none;color:#ef4444}
 .filter-results .filter-reset .icon-svg path {stroke-width:2.6}
@@ -2107,3 +2107,17 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   .topbar-main:not(:has(.task-header-slot)) .header-task-link,#app.in-ai .chat-lookup {flex-basis:32%;gap:1px}
   .topbar-main .header-task-link button,#app.in-ai .chat-lookup button {width:24px;padding:2px}
 }
+
+#app > .scroll-jump {
+  position:absolute;z-index:15;display:grid;place-items:center;
+  width:36px;height:36px;min-width:36px;min-height:36px;padding:0;
+  border-radius:50%;border:1px solid var(--element-line,var(--line));
+  background:var(--surface2);color:var(--accent-ink);box-shadow:0 2px 9px #0003;
+}
+#app > .scroll-jump .icon-svg {width:23px;height:23px}
+#app > .scroll-jump .icon-svg path {stroke-width:2.4}
+#app > .scroll-jump:hover {background:var(--surface);color:var(--text)}
+#app.in-ai > .scroll-jump,#app > .scroll-jump[hidden] {display:none}
+
+.thread-new-divider {display:flex;align-items:center;gap:10px;flex:none;color:var(--text);font-size:12px;font-weight:600;line-height:20px}
+.thread-new-divider::before,.thread-new-divider::after {content:"";flex:1;height:1px;background:var(--accent);opacity:.75}
