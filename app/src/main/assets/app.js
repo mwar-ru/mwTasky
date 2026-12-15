@@ -1139,6 +1139,14 @@ function syncLayout(){
     const side=sideLayout(),compact=compactSidebar();
     const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
+    // Reserve the task-page container's 800px breakpoint plus a scrollbar.
+    // The compact navigation and the temporary overlay both occupy the narrow rail.
+    const taskWithList=side&&route.name==='task'&&!!app.querySelector(':scope > .desktop-companion');
+    const navWidth=taskWithList?parseFloat(getComputedStyle(app).getPropertyValue('--desktop-nav')):0;
+    const room=app.clientWidth-navWidth-832;
+    app.classList.toggle('task-priority',taskWithList&&!(room>=260));
+    if(taskWithList&&room>=260)app.style.setProperty('--desktop-list',Math.min(room,288)+'px');
+    else app.style.removeProperty('--desktop-list');
 
     const navRoot=app.querySelector('.bottom-nav');
     if(navRoot){
@@ -6084,8 +6092,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
             row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),p(dateText(comment.created_at),'muted'))),
             comment.reply_id?composer.quote(comment.reply_id):null,
             markdown(comment.text,true,task),
-            Object.keys(comment.reactions||{}).length?div('tags',Object.entries(comment.reactions).filter(([,v])=>v?.length)
-                .map(([key,users])=>div('reaction-users',chip(key+' '+users.length),users.map(id=>userAvatar(id,{size:'small'}))))):null,
+            commentReactions(comment.reactions),
             row(writable?replyButton(comment):null,
                 String(comment.owner_id)===String(me?.user?.id)?b('Копировать текст',()=>native('copy',{text:markdown(comment.text||'',false).textContent||''}).then(()=>toast('Текст скопирован')).catch(error=>toast(errText(error))),'quiet'):null,
                 can('comments:delete')?b('Удалить',()=>confirmAction('Удалить комментарий?','Текст комментария нельзя восстановить.',
@@ -6326,7 +6333,56 @@ function fieldEventChange(event,rich){
     const title=eventLabel(type);
     return rich?h('span',{class:'event-change'},h('span',{text:title}),': ',parts):title+': '+parts.join('');
 }
+const reactionIcons=new Map(Object.entries({
+    like:'👍',thumbsup:'👍',thumbs_up:'👍','+1':'👍',dislike:'👎',thumbsdown:'👎',thumbs_down:'👎','-1':'👎',
+    heart:'❤️',love:'❤️',fire:'🔥',clap:'👏',laugh:'😂',haha:'😂',smile:'😊',wow:'😮',sad:'😢',
+    angry:'😡',eyes:'👀',rocket:'🚀',ok:'👌',pray:'🙏',check:'✅',party:'🎉'
+}));
+function reactionIcon(value){
+    if(typeof value!=='string')return '';
+    const raw=value.trim(),key=raw.toLowerCase().replace(/^:|:$/g,'');
+    return reactionIcons.get(key)||raw;
+}
+function commentReactions(reactions){
+    const groups=[];
+    for(const [key,values] of Object.entries(reactions||{})){
+        if(!Array.isArray(values))continue;
+        const ids=[...new Set(values.map(Number).filter(id=>Number.isSafeInteger(id)&&id>0))];
+        if(!ids.length)continue;
+        const icon=reactionIcon(key);
+        const label=icon+' '+ids.length;
+        groups.push(div('reaction-users',
+            h('span',{class:'reaction-count',text:label,title:ids.map(id=>userName(id)).join(', ')}),
+            ids.map(id=>{
+                const avatar=userAvatar(id,{size:'small'});
+                avatar.title=userName(id);
+                return avatar;
+            })));
+    }
+    return groups.length?div('tags comment-reactions',groups):null;
+}
+// The API documents the reactions map, but event payloads can vary.
+// Never infer a reaction event just because a comment contains reactions.
+function reactionEvent(event){
+    const d=event.data||{},type=String(event.type||'').toLowerCase().replace(/[.:-]/g,'_');
+    const like=/(?:^|_)comment_(?:like|liked|unlike|unliked)(?:_|$)/.test(type);
+    if(!like&&!/(?:^|_)(?:reaction|reactions|reacted|unreacted)(?:_|$)/.test(type))return null;
+    const action=type+'_'+String(d.action||'').toLowerCase();
+    const removed=/(?:^|_)(?:remove|removed|delete|deleted|detach|detached|unlike|unliked|unreacted|unset)(?:_|$)/.test(action)
+        ||d.removed===true||(d.old_val!=null&&Object.hasOwn(d,'new_val')&&d.new_val==null);
+    const value=removed?d.old_val:d.new_val;
+    const raw=[d.emoji,d.reaction?.emoji,d.reaction?.type,d.reaction?.name,d.reaction,d.reaction_type,
+        value?.emoji,value?.type,value,like?'like':null].find(v=>typeof v==='string'&&v.trim());
+    const icon=reactionIcon(raw)||String(event.title||'').match(/\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*/u)?.[0]||'';
+    const actor=[event.owner_id,d.actor_id,d.user_id,d.reaction?.user_id].map(Number).find(n=>Number.isSafeInteger(n)&&n>0);
+    const verb=removed?'снял реакцию':'поставил реакцию';
+    const suffix=icon?' '+icon:'';
+    return {actor,title:(actor?verb[0].toUpperCase()+verb.slice(1):removed?'Снята реакция':'Добавлена реакция')+suffix,
+        phrase:verb+suffix};
+}
 function eventChangeTitle(event,rich=false){
+    const reaction=reactionEvent(event);
+    if(reaction)return reaction.title;
     const timer=timerEventTitle(event);
     if(timer)return timer;
     const changes=projectEventChanges(event);
@@ -6359,11 +6415,11 @@ function taskEventCard(event,task){
         toggle.setAttribute('aria-label',payload.hidden?'Показать данные события':'Скрыть данные события');
         toggle.title=toggle.getAttribute('aria-label');
     },'event-disclosure',{'aria-expanded':'false','aria-controls':payload.id,'aria-label':'Показать данные события',title:'Показать данные события'});
-    const body=notificationEventBody(event);
+    const body=notificationEventBody(event),actor=reactionEvent(event)?.actor||event.owner_id;
     return div('card task-history-event',
         div('event-copy',h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
             body?eventBodyView(event,body,task):null,
-            div('event-byline',userAvatar(event.owner_id,{size:'small'}),userLabel(event.owner_id),h('time',{text:dateText(event.created_at)}))),
+            div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor),h('time',{text:dateText(event.created_at)}))),
         toggle,payload);
 }
 function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card');}
@@ -6602,13 +6658,14 @@ function eventBodyView(event,text,task=timerTasks.get(String(event.task_id))){
     return markdown(text,isCommentEvent(event)?true:'event',task);
 }
 function notificationEventBody(event){
+    if(reactionEvent(event))return '';
     const data=event.data&&typeof event.data==='object'?event.data:{},comment=data.comment&&typeof data.comment==='object'?data.comment:null;
     const preferred=[comment?.body_markdown,comment?.text,data.body_markdown,data.comment_text,data.text,typeof data.comment==='string'&&!/^[a-f0-9]{24}$/i.test(data.comment)?data.comment:null,data.body,data.message].find(v=>typeof v==='string'&&v.trim());
     if(preferred)return preferred;
     if(eventChangeTitle(event))return '';
     return [...new Set(Object.entries(data).filter(([k,v])=>!/(?:^id$|_id$)/.test(k)&&typeof v==='string'&&v.trim()).map(([,v])=>v))].join('\n\n');
 }
-const isCommentEvent=event=>/(?:^|_)(?:comment|mention)(?:_|$)/i.test(String(event.type||''));
+const isCommentEvent=event=>!reactionEvent(event)&&/(?:^|_)(?:comment|mention)(?:_|$)/i.test(String(event.type||''));
 function notificationCommentId(event){const d=event.data||{};return [event.comment_id,d.comment_id,d.comment?.id,typeof d.comment==='string'?d.comment:null].find(v=>typeof v==='string'&&/^[a-f0-9]{24}$/i.test(v))||null;}
 function commentPrefix(text){return String(text||'').replace(/\[mention=(\d+)\|([^\]\r\n]+)\]/gi,'@$2').replace(/\[@?([^\]\n]+)\]\(user:\d+\)/gi,'@$1').replace(/\s+/g,' ').trim().replace(/(?:\.{3}|…)+$/,'').trim();}
 const fullCommentQueue=[];let fullCommentRunning=0,fullCommentWaitUntil=0,fullCommentTimer=null;
@@ -6705,9 +6762,14 @@ function notificationsScreen(host,alive){
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
         const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,feedId:e.id,fromFeed:true});else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
-        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),div('grow',row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
+        const reaction=reactionEvent(e),owner=reaction?.actor||e.owner_id;
+        const heading=reaction?[
+            row(h('strong',{class:'reaction-event'},reaction.actor?[userBadge(reaction.actor),' '+reaction.phrase]:reaction.title)),
+            h('time',{class:'muted',text:dateText(e.date)})
+        ]:[row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)}))];
+        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),div('grow',heading,e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
         const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
-        node.feedEntry={id:e.task_id,feedId:e.id,owner:e.owner_id,readed:e.readed,title,
+        node.feedEntry={id:e.task_id,feedId:e.id,owner,readed:e.readed,title,
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;

@@ -475,6 +475,9 @@ with sync_playwright() as pw:
     comment_list = page.locator('.comment-list')
     comment_list.get_by_text('Согласовала первый вариант.', exact=False).wait_for()
     avatar_loaded(comment_list, 17)
+    reaction=comment_list.locator('.reaction-users').filter(has_text='👍 1').first
+    expect(reaction).to_be_visible()
+    expect(reaction.locator('[data-user-id="10"]')).to_have_count(1)
     new_line = page.locator('.thread-new-divider')
     expect(new_line).to_have_text('Новые')
     page.wait_for_function("()=>window.__taskyFixture.readIds().includes('thread-notice')")
@@ -1087,6 +1090,8 @@ with sync_playwright() as pw:
     expect(page.locator('.filter-panel')).to_be_hidden()
 
     page.evaluate('''window.__fixtureExtraNotifications=[
+        {id:'like-event',type:'task_comment_reaction_added',owner_id:10,task_id:5513,date:'2026-12-05 11:20:00',data:{reaction:'like'}},
+        {id:'removed-event',type:'task_comment_reaction_removed',owner_id:17,task_id:5513,date:'2026-12-05 11:19:00',data:{reaction:{emoji:'🔥'}}},
         {id:'active',readed:0,type:'status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:10:00',data:{old_val:'deferred',new_val:'open'}},
         {id:'thread-notice',readed:'0',type:'task_status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:05:00',data:{old_val:'deferred',new_val:'open'}},
         {id:'resp',readed:1,type:'task_resp_changed',owner_id:10,task_id:5513,date:'2026-12-05 11:00:00',data:{old_id:10,new_id:17}},
@@ -1096,6 +1101,10 @@ with sync_playwright() as pw:
     nav('Лента')
     activated=page.locator('.content .notification-card').filter(has_text='Статус задачи изменен: В работе')
     expect(activated).to_have_count(2)
+    added=page.locator('.notification-card .reaction-event').filter(has_text='поставил реакцию 👍')
+    expect(added.locator('.user-name')).to_have_text('Иван Петров')
+    removed=page.locator('.notification-card .reaction-event').filter(has_text='снял реакцию 🔥')
+    expect(removed.locator('.user-name')).to_have_text('Анна Смирнова')
     expect(activated.locator('.notification-dot.unread')).to_have_count(1)
     local_dot=activated.locator('.notification-dot.local-read')
     expect(local_dot).to_be_visible()

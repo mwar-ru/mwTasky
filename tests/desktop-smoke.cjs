@@ -252,9 +252,14 @@ const deadline=Date.now()+60000;
  console.log('Appearance layout and fixed save action passed');
  await js(`document.querySelector('.appearance-editor .sheet-actions .quiet').click()`);
  await wait('!document.querySelector(".appearance-editor")');await navigate('Задачи');await wait('!!document.querySelector(".task-row-main")');
- await js('document.querySelector(".task-row-main").click()');await wait('!!document.querySelector(".task-detail-grid")');await wait('!!document.querySelector(".desktop-companion [data-desktop-task-id]")');assert.equal(await js('window.innerWidth<1100||document.querySelector(".desktop-companion").getBoundingClientRect().width>0'),true);
+ await js('document.querySelector(".task-row-main").click()');await wait('!!document.querySelector(".task-detail-grid")');await wait('!!document.querySelector(".desktop-companion [data-desktop-task-id]")');
+ win.setContentSize(1120,760);
+ await wait('Math.abs(window.innerWidth-1120)<=32 && !document.querySelector(".desktop-companion").offsetWidth && document.querySelector(".task-details-pane").offsetWidth>0 && document.querySelector(".task-thread-pane").offsetWidth>0');
+ assert.equal(await js('getComputedStyle(document.querySelector(".task-panel-switch")).display'), 'none');
  await narrowWidths('Task details');
  win.setContentSize(1380,840);await delay(400);
+ await wait('document.querySelector(".desktop-companion").offsetWidth>0');
+ assert.equal(await js('parseFloat(getComputedStyle(document.querySelector(".desktop-companion .desktop-task-name")).fontSize)<=12'),true);
  assert.equal(await js('document.querySelector(".task-description .rich-editor")?.isContentEditable'),true);
  const layout=await js(`(()=>{
     const rect=selector=>document.querySelector(selector).getBoundingClientRect();
