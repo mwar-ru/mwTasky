@@ -1231,7 +1231,7 @@ function feedCompanion(){
             const selected=route.feedId?route.feedId===e.feedId:e.id&&Number(e.id)===Number(route.id);
             const item=b([
                 div('rail-byline',e.owner?userAvatar(e.owner,{size:'small'}):null,e.owner?userLabel(e.owner):'Tasky',
-                    h('time',{text:e.date}),e.unread?div('notification-dot unread'):null),
+                    h('time',{text:e.date}),noticeDot(notificationState({id:e.feedId,readed:e.readed}))),
                 h('strong',{text:e.id?notificationTaskText(e.id):e.title}),
                 p(e.summary||e.title,'feed-rail-summary')
             ],()=>{
@@ -3827,7 +3827,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
             related.push([project?.name,project?.color,project?.icon,stage?.name,stage?.color]);
         }
         for(const id of [item.resp_id,item.owner_id,item.created_by])if(id!=null){const user=users.get(String(id));related.push([id,user?.name,user?.photo]);}
-        return JSON.stringify([item,related,id==='listNotifications'&&unreadHere(item)]);
+        return JSON.stringify([item,related,id==='listNotifications'&&notificationState(item)]);
     }
     function show(confirmServer=true){
         const seen=new Set(), entries=[];
@@ -6685,7 +6685,7 @@ function notificationsScreen(host,alive){
     const mode=div('chips feed-display-switch');
     const setMode=value=>{preferences.feedDisplay=value;host.classList.toggle('feed-compact',value!=='full');for(const btn of mode.querySelectorAll('button')){const selected=btn.dataset.feedMode===value;btn.classList.toggle('selected',selected);btn.setAttribute('aria-pressed',String(selected));}if(currentView?.node===host)currentView.key=viewKey();persistPreferences(true);if(value==='full')for(const node of host.querySelectorAll('.notification-card'))node._loadFullComment?.();schedulePageLoad();};
     for(const [value,title] of [['compact','Компактно'],['full','Полный текст']])mode.append(b(title,()=>setMode(value),'filter-chip '+(preferences.feedDisplay===value?'selected':''),{'aria-label':title,'data-feed-mode':value,'aria-pressed':String(preferences.feedDisplay===value)}));
-    add(host,quickAccess(newTaskAction()),mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary open-filter-form'),stateSwitch(f.category,v=>{f.category=v;runFilter();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);runFilter();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),info('При просмотре комментариев уведомления задачи отмечаются прочитанными только на этом устройстве.'));
+    add(host,quickAccess(newTaskAction()),mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary open-filter-form'),stateSwitch(f.category,v=>{f.category=v;runFilter();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);runFilter();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),noticeLegend());
     const selection=feedSelection(f,alive);
     const skipped=p('','muted');
     if(selection.prepare){skipped.hidden=true;host.append(skipped);}
@@ -6705,9 +6705,9 @@ function notificationsScreen(host,alive){
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
         const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,feedId:e.id,fromFeed:true});else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
-        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},unreadHere(e)?h('span',{class:'notification-dot unread',role:'img','aria-label':'Непрочитанное уведомление'}):div('notification-dot'),div('grow',row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
+        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),div('grow',row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)})),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
         const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
-        node.feedEntry={id:e.task_id,feedId:e.id,owner:e.owner_id,unread:unreadHere(e),title,
+        node.feedEntry={id:e.task_id,feedId:e.id,owner:e.owner_id,readed:e.readed,title,
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
@@ -6785,8 +6785,20 @@ function soundSettings(cfg){
     return box;
 }
 let feedWatch=null;
-function unreadHere(e){
-    return (e.readed===0||e.readed==='0')&&!feedWatch?.local.has(String(e.id));
+function notificationState(e){
+    if(e.readed!==0&&e.readed!=='0')return 'server-read';
+    return feedWatch?.local.has(String(e.id))?'local-read':'unread';
+}
+function unreadHere(e){return notificationState(e)==='unread';}
+function noticeDot(state){
+    const label=state==='unread'?'Непрочитанное уведомление':
+        state==='local-read'?'Прочитано на этом устройстве, в Tasky ещё не прочитано':'Прочитано в Tasky';
+    return h('span',{class:'notification-dot '+state,role:'img','aria-label':label,title:label});
+}
+function noticeLegend(){
+    return div('notice-legend',...[
+        ['unread','Не прочитано'],['local-read','Прочитано только здесь'],['server-read','Прочитано в Tasky']
+    ].map(([state,label])=>h('span',{},noticeDot(state),label)));
 }
 // Tasky has no task_id filter for notifications. Share a scan between concurrent
 // readers and reuse older pages only while their server cursor is unchanged.
@@ -6824,8 +6836,9 @@ function updateReadViews(w,ids){
     if(w.counted)w.count=w.counted.size;
     if(w.truncated){w.countAt=0;w.next=0;void scanNotifications();}
     for(const node of app.querySelectorAll('.feed-count'))node.replaceWith(unreadBadge());
-    for(const entry of history)for(const e of entry.feedEvents||[])if(w.local.has(String(e.feedId)))e.unread=false;
-    for(const item of app.querySelectorAll('.rail-notice'))if(w.local.has(item.dataset.noticeId))item.querySelector('.notification-dot')?.remove();
+    for(const item of app.querySelectorAll('.rail-notice')){
+        if(w.local.has(item.dataset.noticeId))item.querySelector('.notification-dot.unread')?.replaceWith(noticeDot('local-read'));
+    }
     for(const view of allViews())if(view.route.name==='notifications'&&view.valid)view.repaintRead?.();
 }
 function threadReadTracker(thread,taskId){

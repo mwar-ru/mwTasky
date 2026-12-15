@@ -1088,14 +1088,20 @@ with sync_playwright() as pw:
 
     page.evaluate('''window.__fixtureExtraNotifications=[
         {id:'active',readed:0,type:'status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:10:00',data:{old_val:'deferred',new_val:'open'}},
-        {id:'active-feed',type:'task_status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:05:00',data:{old_val:'deferred',new_val:'open'}},
-        {id:'resp',type:'task_resp_changed',owner_id:10,task_id:5513,date:'2026-12-05 11:00:00',data:{old_id:10,new_id:17}},
+        {id:'thread-notice',readed:'0',type:'task_status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:05:00',data:{old_val:'deferred',new_val:'open'}},
+        {id:'resp',readed:1,type:'task_resp_changed',owner_id:10,task_id:5513,date:'2026-12-05 11:00:00',data:{old_id:10,new_id:17}},
         {id:'attach',type:'task_coworker_attach',owner_id:17,task_id:5513,date:'2026-12-05 10:01:00',data:{users:[4647,179,161,6102,10981,62,4854,4647],coworker_id:4647}},
         {id:'members',type:'task_coworkers_added',owner_id:17,task_id:5513,date:'2026-12-05 10:00:00',data:{user_ids:[17,10,'17']}}
     ]''')
     nav('Лента')
     activated=page.locator('.content .notification-card').filter(has_text='Статус задачи изменен: В работе')
     expect(activated).to_have_count(2)
+    expect(activated.locator('.notification-dot.unread')).to_have_count(1)
+    local_dot=activated.locator('.notification-dot.local-read')
+    expect(local_dot).to_be_visible()
+    expect(local_dot).to_have_attribute('aria-label','Прочитано на этом устройстве, в Tasky ещё не прочитано')
+    assert local_dot.evaluate("el=>getComputedStyle(el).borderTopWidth==='2px'")
+    expect(page.locator('.notification-card').filter(has_text='Ответственный изменён').locator('.notification-dot.server-read')).to_be_visible()
     expect(page.locator('.content .notification-card .notification-dot.unread').first).to_be_visible()
     expect(page.locator('.content .notification-card').get_by_text('Новое',exact=True)).to_have_count(0)
     expect(activated.locator('.feed-event-body')).to_have_count(0)

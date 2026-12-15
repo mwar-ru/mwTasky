@@ -407,6 +407,11 @@ a { color: var(--accent-ink); overflow-wrap: anywhere; }
 .board-task > .row button { min-height: 44px; min-width: 44px; font-size: 12px; padding: 8px; }
 .notification-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--line); }
 .notification-dot.unread { background: var(--accent-alt, var(--accent)); }
+.notification-dot.server-read {background:#90959d}
+.notification-dot.local-read {box-sizing:border-box;background:transparent;border:2px solid var(--amber)}
+.notice-legend {display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;color:var(--muted);font-size:12px}
+.notice-legend > span {display:inline-flex;align-items:center;gap:5px}
+
 .notification-task { color: var(--accent-ink); font-size: 12px; }
 .notification-card { align-items: flex-start; }
 .notification-card .row { gap: 6px; }
