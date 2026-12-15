@@ -482,6 +482,7 @@ function run(options={}){
         case 'takeNotificationInbox':{const show=notificationInbox;notificationInbox=false;return {show};}
         case 'updates':
             if(p.action==='status')return updateState;
+            if(p.action==='releaseDates')return U.releaseDates(p.page);
             if(p.action==='history')return {markdown:await fsp.readFile(path.join(__dirname,'../CHANGELOG.md'),'utf8')};
             if(p.action==='historySeen'){markUpdateHistorySeen();return {};}
             if(p.action==='settings')return appPrefs();

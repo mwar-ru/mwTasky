@@ -131,6 +131,8 @@ with sync_playwright() as pw:
     expect(page.get_by_role('heading', name='История обновлений')).to_be_visible()
     expect(page.locator('.update-history .markdown strong')).to_have_text('Новые функции')
     expect(page.locator('.update-history details[open]')).to_have_count(2)
+    expect(page.locator('.update-history summary time[datetime]')).to_have_count(2)
+    expect(page.locator('.update-history summary time').first).to_have_attribute('datetime','2026-12-10T12:15:00Z')
     expect(page.locator('.update-history')).to_contain_text('Исправления')
     button('Готово').click()
     expect(page.locator('.timer-dock')).to_have_attribute('data-task-id','5516')

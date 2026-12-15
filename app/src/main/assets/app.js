@@ -335,7 +335,8 @@ function paintUpdateControls(){
         const setText=(selector,value)=>{const target=node.querySelector(selector);if(target.textContent!==value)target.textContent=value;};
         node.dataset.phase=phase;
         const installed=node.querySelector('.update-installed');
-        if(installed){installed.textContent=appVersion||'—';node.querySelector('.update-check').title=title+' · '+result;}
+        if(installed){const found=state.version&&['available','downloading','verifying','ready','installing'].includes(phase);
+            setText('.update-installed',found?String(version).replace(/^v/,''):appVersion||'—');node.querySelector('.update-check').title=title+' · '+result;}
         setText('.update-title',title);setText('.update-details',result);
         const bar=node.querySelector('progress');bar.hidden=phase!=='downloading'&&phase!=='verifying';bar.value=phase==='verifying'?100:percent;
         const transfer=node.querySelector('.update-transfer');transfer.hidden=phase!=='downloading';
@@ -1043,24 +1044,7 @@ async function paintSidebarProjects(box){
             {'aria-current':route.name==='board'&&String(route.id)===String(project.id)?'page':undefined,'aria-label':'Проект: '+project.name,title:project.name}
         )));
         box.hidden=!favorites.size;
-        if(!favorites.size)return;
-        const scroll=direction=>{
-            const first=box.firstElementChild,third=box.children[2];
-            const step=third?third.offsetTop-first.offsetTop:first.offsetHeight*2;
-            const end=Math.max(0,box.scrollHeight-box.clientHeight);
-            box.scrollTo({top:Math.max(0,Math.min(end,box.scrollTop+direction*step)),behavior:'smooth'});
-        };
-        const arrow=(direction,label)=>b(ico(direction<0?'up':'down'),()=>scroll(direction),'sidebar-scroll-next '+(direction<0?'up':'down'),{'aria-label':label});
-        const up=arrow(-1,'Прокрутить избранные проекты вверх'),down=arrow(1,'Прокрутить избранные проекты вниз');
-        box.before(up);box.after(down);
-        const sync=()=>{
-            const available=box.clientHeight+(up.hidden?0:up.offsetHeight+down.offsetHeight+8);
-            up.hidden=down.hidden=box.scrollHeight<=available+1;
-            up.disabled=box.scrollTop<=1;down.disabled=box.scrollTop+box.clientHeight>=box.scrollHeight-1;
-        };
-        box.addEventListener('scroll',sync,{passive:true});
-        const observer=new ResizeObserver(()=>{if(box.isConnected)sync();else observer.disconnect();});
-        observer.observe(box);sync();
+        box.closest('.sidebar-range')?.measureSidebar?.();
     }catch{}
 }
 document.addEventListener('pointerdown',event=>{
@@ -1069,6 +1053,75 @@ document.addEventListener('pointerdown',event=>{
         syncLayout();
     }
 },true);
+function setupSidebarRange(range){
+    const sections=range.querySelector('.nav-sections'),box=sections.querySelector('.sidebar-projects');
+    let target=null;
+    const move=direction=>{
+        if(!target)return;
+        const buttons=[...target.querySelectorAll('.nav-btn')].filter(el=>el.offsetHeight);
+        const start=target.getBoundingClientRect().top;
+        const items=buttons.filter(el=>el.getBoundingClientRect().bottom>start);
+        const step=items.length>2?items[2].getBoundingClientRect().top-items[0].getBoundingClientRect().top:
+            2*(items[0]?.offsetHeight||44);
+        target.scrollBy({top:direction*step,behavior:'smooth'});
+    };
+    const up=b(ico('up'),()=>move(-1),'sidebar-scroll-next up');
+    const down=b(ico('down'),()=>move(1),'sidebar-scroll-next down');
+    function edges(){
+        if(!target)return;
+        up.disabled=target.scrollTop<=0.5;
+        down.disabled=target.scrollHeight-target.clientHeight-target.scrollTop<=0.5;
+        target.classList.toggle('fade-top',!up.disabled);
+        target.classList.toggle('fade-bottom',!down.disabled);
+    }
+    function measure(){
+        if(!range.isConnected)return;
+        if(!sideLayout()){
+            if(target){
+                target.removeEventListener('scroll',edges);
+                target.classList.remove('fade-top','fade-bottom');
+                sections.classList.remove('scroll-all');
+                up.remove();down.remove();target=null;
+            }
+            return;
+        }
+        const main=[...sections.children].filter(el=>el.classList.contains('nav-btn')&&el.offsetHeight);
+        const projects=box&&!box.hidden?[...box.children]:[];
+        const gap=parseFloat(getComputedStyle(sections).rowGap)||0;
+        const height=main.reduce((sum,el)=>sum+el.offsetHeight,0)+gap*Math.max(0,main.length-1);
+        const room=range.clientHeight-height;
+        const needed=projects.reduce((sum,el)=>sum+el.offsetHeight,0)+(projects.length?gap+5:0);
+        const overflow=needed>room+1;
+        const shared=overflow&&(!projects.length||room<projects[0].offsetHeight+5+gap*3+14);
+        const next=overflow?(shared?sections:box):null;
+        if(next!==target){
+            if(target){
+                target.removeEventListener('scroll',edges);
+                target.classList.remove('fade-top','fade-bottom');
+                target.scrollTop=0;
+            }
+            up.remove();down.remove();
+            sections.classList.toggle('scroll-all',shared);
+            target=next;
+            if(target){
+                target.before(up);target.after(down);
+                const what=shared?'меню':'избранные проекты';
+                up.setAttribute('aria-label','Прокрутить '+what+' вверх');
+                down.setAttribute('aria-label','Прокрутить '+what+' вниз');
+                target.addEventListener('scroll',edges,{passive:true});
+            }
+        }
+        edges();
+    }
+    const observer=new ResizeObserver(()=>{
+        if(!range.isConnected){observer.disconnect();return;}
+        measure();
+    });
+    observer.observe(range);
+    for(const item of sections.children)observer.observe(item);
+    range.measureSidebar=()=>{if(box)for(const project of box.children)observer.observe(project);measure();};
+    range.measureSidebar();
+}
 function syncLayout(){
     if(innerWidth>900||!sideLayout())sidebarOverlay=false;
     app.classList.toggle('sidebar-overlay',sidebarOverlay);
@@ -1087,6 +1140,11 @@ function syncLayout(){
         }
     }
     paintSidebarToggle();
+    const range=navRoot?.querySelector('.sidebar-range');
+    if(range&&(side||range.measureSidebar)){
+        if(!range.measureSidebar)setupSidebarRange(range);
+        else range.measureSidebar();
+    }
     const favorites=app.querySelector('.sidebar-projects');
     if(side&&favorites&&!favorites.dataset.requested){
         favorites.dataset.requested='true';
@@ -1108,8 +1166,8 @@ function nav(){
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
         },'desktop-brand sidebar-toggle'),
-        div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'||k==='recent'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
-            can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null),
+        div('sidebar-range',div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'||k==='recent'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
+            can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null)),
         div('sidebar-bottom',div('sidebar-timer-slot'),sidebarAccount()));
 }
 function identityId(entity,kind){
@@ -4247,7 +4305,7 @@ function refreshTimerDock() {
         wideDockCollapsed=!collapsed;
         try{localStorage.setItem('sidebar-wide-timer:'+activeProfileId,wideDockCollapsed?'collapsed':'expanded');}catch{}
     }else changeDock(collapsed?null:signature);refreshTimerDock();};
-    const toggle=b(ico(compact?(collapsed?'chevron':'back'):(collapsed?'up':'down')),toggleAction,'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер','aria-expanded':String(!collapsed)});
+    const toggle=b(ico(compact?(collapsed?'down':'up'):(collapsed?'up':'down')),toggleAction,'icon-btn dock-toggle',{'aria-label':collapsed?'Развернуть таймер':'Свернуть таймер','aria-expanded':String(!collapsed)});
     const close=b(ico('close'),()=>{changeDock({...signature,hidden:true});refreshTimerDock();app.querySelector('.header-timer')?.focus({preventScroll:true});},'icon-btn dock-close',{'aria-label':'Скрыть плашку таймера',title:'Показать название в верхней панели'});
     const mini=b([ico('clock'),h('strong',{class:'dock-mini-title',text:model.title,title:model.title}),side?timerCounter(model,'timer-dock-time timer-digits'):null],toggleAction,'dock-mini',{'aria-label':collapsed?'Развернуть плашку таймера':'Свернуть плашку таймера'});
     const dock=h('section',{class:'timer-dock '+(model.running?'is-running':'is-paused')+(collapsed?' collapsed':'')+(side?' sidebar-dock':'')+(compact?' sidebar-dock-compact':'')+(compact&&!collapsed?' sidebar-dock-expanded':''),'aria-label':'Таймер задачи','data-task-id':String(model.id),'data-timer-status':model.running?'running':'paused'},
@@ -6751,6 +6809,48 @@ function compareRelease(a,b){
     if(!left||!right)return NaN;
     return left[0]-right[0]||left[1]-right[1]||left[2]-right[2];
 }
+// The bundled notes are available offline. Fetch only public release metadata
+// and cache publication times independently from profiles and update checks.
+let releaseDateRequest=null;
+async function fillReleaseDates(content){
+    const key='mwTasky.releaseDates';
+    let cache={};
+    try{cache=JSON.parse(localStorage.getItem(key))||{};}catch{}
+    const dates={...cache.dates};
+    const labels=[...content.querySelectorAll('time[data-release]')];
+    const format=new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+    function paint(){
+        for(const label of labels){
+            const iso=dates[label.dataset.release];
+            if(!iso||!Number.isFinite(Date.parse(iso)))continue;
+            label.dateTime=iso;
+            label.textContent=format.format(new Date(iso));
+        }
+    }
+    paint();
+    if(!labels.length||labels.every(label=>label.dateTime))return;
+    if(releaseDateRequest){
+        await releaseDateRequest;
+        if(content.isConnected)void fillReleaseDates(content);
+        return;
+    }
+    const newest=labels[0].dataset.release;
+    if(cache.newest===newest&&Date.now()-cache.checked<(cache.complete?86400000:900000))return;
+    const save=complete=>{
+        try{localStorage.setItem(key,JSON.stringify({newest,dates,checked:Date.now(),complete}));}catch{}
+    };
+    releaseDateRequest=(async()=>{
+        for(let page=1;page<=6;page++){
+            const result=await native('updates',{action:'releaseDates',page});
+            Object.assign(dates,result.dates);
+            paint();
+            if(!result.more||labels.every(label=>label.dateTime)||cache.complete&&Object.keys(result.dates).some(v=>cache.dates?.[v])){save(true);return;}
+            save(false);
+            if(!content.isConnected)return;
+        }
+    })().catch(()=>save(false)).finally(()=>{releaseDateRequest=null;});
+    await releaseDateRequest;
+}
 async function updateHistory(back){
     const content=div('stack update-history',busyBox());
     const actions=back?[b('К настройкам обновлений',back,'quiet')]:[b('Готово',()=>closeModal(),'primary')];
@@ -6767,13 +6867,14 @@ async function updateHistory(back){
             const body=line<0?'':release.slice(line+1);
             const version=heading.match(/\bv(\d+\.\d+\.\d+)\b/)?.[1];
             const open=index===0||version&&historyFrom&&compareRelease(version,historyFrom)>0&&compareRelease(version,appVersion)<=0;
-            const section=h('details',{open},h('summary',{},heading));
+            const section=h('details',{open},h('summary',{},heading,version?h('time',{'data-release':version}):null));
             const render=()=>{
                 if(section.open&&section.childElementCount===1)section.append(markdown(body,true,{aiOutput:true}));
             };
             section.ontoggle=render;render();
             return section;
         }));
+        void fillReleaseDates(content);
         historyFrom='';
         void native('updates',{action:'historySeen'}).catch(()=>{});
     }catch(e){if(content.isConnected)replace(content,div('error',errText(e)),b('Повторить',()=>updateHistory(back),'secondary'));}

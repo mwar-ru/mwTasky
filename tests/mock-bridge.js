@@ -391,6 +391,7 @@ function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
         window.__mockUpdatePrefs={autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===true,autoInstallUpdates:p.autoInstallUpdates===true};
         return window.__mockUpdatePrefs;
     }
+    if(p.action==='releaseDates')return {dates:{'9.8.7':'2026-12-10T12:15:00Z','9.8.6':'2026-12-09T12:20:00Z'},more:false};
     if(p.action==='history')return {markdown:'# mwTasky v9.8.7\n\n- **Новые функции**\n\n# mwTasky v9.8.6\n\n- Исправления'};
     if(p.action==='historySeen'){window.__fixtureJustUpdated=false;return {};}
     if(p.action==='status')return {...mockUpdateState};

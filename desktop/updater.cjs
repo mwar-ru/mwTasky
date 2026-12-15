@@ -48,6 +48,19 @@ async function getRelease(current,platform,appImage,{request=N.chromiumRequest}=
     }
     throw Error('GitHub HTTP 404');
 }
+async function releaseDates(page,request=N.chromiumRequest){
+    if(!Number.isInteger(page)||page<1||page>6)throw Error('Invalid release page');
+    const url=releaseUrl('https://api.github.com/repos/mwar-ru/mwTasky/releases?per_page=50&page='+page);
+    const r=await request(url,{Accept:'application/vnd.github+json','User-Agent':'mwTasky-updater'},undefined,{timeout:15000});
+    if(r.status!==200){await N.discard(r.body);throw Error('GitHub HTTP '+r.status);}
+    const releases=JSON.parse((await N.readLimited(r.body,8*1024*1024)).toString('utf8'));
+    const dates={};
+    for(const release of releases){
+        const tag=/^v?([0-9]+[.][0-9]+[.][0-9]+)$/.exec(release.tag_name);
+        if(tag&&!release.draft&&!release.prerelease&&release.published_at)dates[tag[1]]=release.published_at;
+    }
+    return {dates,more:releases.length===50};
+}
 async function verify(file,asset){
     const st=await fsp.lstat(file);if(!st.isFile()||st.size!==asset.size)throw Error('Invalid update file size');
     const h=crypto.createHash('sha256');for await(const chunk of fs.createReadStream(file))h.update(chunk);
@@ -185,4 +198,4 @@ function installOnDownload(manual,autoInstall){return manual===true||autoInstall
 function installOnStartup(firstLaunch,installerStarted){return firstLaunch===true&&installerStarted!==true;}
 function windowsUpdateArgs(){return ['--updated','/S','--force-run'];}
 async function launchWindowsUpdate(file,asset,{spawn=require('node:child_process').spawn}={}){await verify(file,asset);if(!file.toLowerCase().endsWith('.exe'))throw Error('Invalid update installer');const child=spawn(file,windowsUpdateArgs(),{detached:true,stdio:'ignore',windowsHide:true,shell:false});await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject);});child.unref();}
-module.exports={partialSize,TransferMeter,assetNames,releasePage,releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate,installOnDownload,installOnStartup};
+module.exports={releaseDates,partialSize,TransferMeter,assetNames,releasePage,releaseInfo,releaseUrl,getRelease,verify,cachedFile,download,replaceAppImage,windowsUpdateArgs,launchWindowsUpdate,installOnDownload,installOnStartup};

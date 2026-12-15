@@ -1181,6 +1181,7 @@ with sync_playwright() as pw:
     expect(button('Скачать и установить обновление')).to_be_hidden()
     button('Проверить обновления').click()
     expect(page.locator('.update-control .update-details')).to_have_text('Доступна версия 9.8.8')
+    expect(page.locator('.settings-update-row .update-installed')).to_have_text('9.8.8')
     expect(button('Скачать и установить обновление').locator('svg')).to_be_visible()
     button('Скачать и установить обновление').click()
     page.wait_for_function('window.__updateInstalls === 2')

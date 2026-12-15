@@ -197,6 +197,7 @@ with sync_playwright() as pw:
     expect(state_action).to_have_count(0)
     dock.locator('.dock-toggle').click()
     expect(dock.locator('.sidebar-dock-popover')).to_be_visible()
+    assert dock.locator('.dock-toggle').bounding_box()['width']<=7
     expect(dock.locator('.dock-toggle')).to_have_attribute('aria-expanded','true')
     expect(dock.locator('.sidebar-dock-popover .dock-state-action')).to_be_visible()
     finish_and_restart()
@@ -217,6 +218,20 @@ with sync_playwright() as pw:
     expect(state_action).to_have_count(0)
     page.set_viewport_size({'width':1200,'height':720})
     expect(page.locator('#app')).not_to_have_class(re.compile('side-compact'))
+    assert dock.locator('.dock-toggle').bounding_box()['height']<=5
+    page.set_viewport_size({'width':1200,'height':350})
+    shared=page.locator('.sidebar-range > .nav-sections.scroll-all')
+    down=page.locator('.sidebar-range > .sidebar-scroll-next.down')
+    up=page.locator('.sidebar-range > .sidebar-scroll-next.up')
+    expect(shared).to_be_visible()
+    expect(down).to_be_enabled()
+    assert down.bounding_box()['height']==7
+    down.click()
+    expect(up).to_be_enabled()
+    up.click()
+    expect(up).to_be_disabled()
+    page.set_viewport_size({'width':1200,'height':720})
+    expect(shared).to_have_count(0)
     check_account_layout()
     expect(account.locator('.identity-id')).to_have_text(['ID 10','ID 2118'])
     expect(page.locator('.nav-sections .sidebar-recent,.nav-sections .settings-link')).to_have_count(0)

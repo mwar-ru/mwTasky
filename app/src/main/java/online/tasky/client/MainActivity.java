@@ -446,6 +446,13 @@ public final class MainActivity extends Activity {
         final JSONObject values;
         try{values=new JSONObject(payload);}catch(JSONException error){reply(id,false,"Некорректный запрос обновления");return;}
         String action=values.optString("action","check");
+        if("releaseDates".equals(action)){
+            try{pool.execute(()->{
+                try{reply(id,true,updater.releaseDates(values.optInt("page",0)));}
+                catch(Exception error){reply(id,false,"Даты публикации недоступны");}
+            });}catch(RejectedExecutionException error){reply(id,false,"Даты публикации недоступны");}
+            return;
+        }
         if("history".equals(action)){
             try{pool.execute(()->{
                 try(InputStream input=getAssets().open("CHANGELOG.md")){

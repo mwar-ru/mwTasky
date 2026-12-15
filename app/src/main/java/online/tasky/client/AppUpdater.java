@@ -381,9 +381,25 @@ final class AppUpdater {
         if(sig==null||sig.length!=1)throw new IOException("Нужен APK с одним сертификатом подписи.");
         return UpdatePolicy.hex(MessageDigest.getInstance("SHA-256").digest(sig[0].toByteArray()));
     }
+    JSONObject releaseDates(int page)throws Exception{
+        if(page<1||page>6)throw new IllegalArgumentException();
+        String url="https://api.github.com/repos/"+REPO+"/releases?per_page=50&page="+page;
+        JSONArray releases=new JSONArray(githubText(url,8*1024*1024,"application/vnd.github+json"));
+        JSONObject dates=new JSONObject();
+        for(int i=0;i<releases.length();i++){
+            JSONObject row=releases.getJSONObject(i);
+            String tag=row.optString("tag_name","");
+            if(tag.matches("v?[0-9]+[.][0-9]+[.][0-9]+")&&!row.optBoolean("draft")&&!row.optBoolean("prerelease")&&!row.isNull("published_at"))
+                dates.put(tag.replaceFirst("^v",""),row.getString("published_at"));
+        }
+        return new JSONObject().put("dates",dates).put("more",releases.length()==50);
+    }
     private JSONObject json(String url,int limit,String accept)throws Exception{
+        return new JSONObject(githubText(url,limit,accept));
+    }
+    private String githubText(String url,int limit,String accept)throws Exception{
         try(Response r=get(url,accept);InputStream in=r.body().byteStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("Слишком большой ответ GitHub.");out.write(buf,0,n);}return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+            byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("Слишком большой ответ GitHub.");out.write(buf,0,n);}return new String(out.toByteArray(),StandardCharsets.UTF_8);
         }
     }
     private Response get(String raw,String accept)throws IOException{return get(raw,accept,-1);}
