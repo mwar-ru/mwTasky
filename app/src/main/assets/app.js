@@ -1435,7 +1435,7 @@ function syncFilterHeader(host=currentView?.node){
     if(!summary||!toggle)return;
     const text=host.dataset.filterSummary||currentFilterSummary();summary.textContent=text;summary.title=text;
     const open=filtersOpen();toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',open?'Свернуть фильтры':'Развернуть фильтры');replace(toggle,ico(open?'up':'down'));
-    toggle.hidden=!filterRoutes.has(route.name);
+    toggle.hidden=open||!filterRoutes.has(route.name);
     const save=head.querySelector('.save-filter');
     if(save)save.hidden=!open;
     if(open)refreshFilterShelf();
@@ -1507,11 +1507,13 @@ function filterResultRow(counter,reset=resetCurrentFilters){
     return div('filter-results',counter,b([ico('close'),'Сбросить фильтр'],reset,'quiet filter-reset'));
 }
 function mountFilters(host,...controls){
-    const actions=host.querySelector(':scope > .header-actions');
-    const panel=div('filter-panel',div('filter-controls',...controls),b(ico('up'),()=>setFilters(false),'filter-handle',{'aria-label':'Свернуть панель фильтров'}));
+    const panel=div('filter-panel',div('filter-controls',...controls),b(ico('up'),event=>{
+        setFilters(false);
+        if(event.detail===0)app.querySelector('.filter-toggle')?.focus({preventScroll:true});
+    },'filter-handle',{'aria-label':'Свернуть фильтры'}));
     panel.id='page-filters';const open=filtersOpen();panel.hidden=!open;panel.inert=!open;
     mountFilterShelf(panel);
-    if(actions)actions.after(panel);else host.prepend(panel);
+    host.prepend(panel);
     host.append(filterResultRow(div('list-summary')));
     if(host.isConnected)syncFilterHeader(host);
     return panel;
@@ -1545,8 +1547,10 @@ function mountTaskHeader(main){
 }
 function header(){
     const hasFilters=filterRoutes.has(route.name),open=filtersOpen();
-    const toggle=b(ico(open?'up':'down'),event=>{event.stopPropagation();setFilters(!filtersOpen());},'filter-toggle',{'aria-label':open?'Свернуть фильтры':'Развернуть фильтры','aria-expanded':String(open),'aria-controls':'page-filters'});
-    toggle.hidden=!hasFilters;
+    const toggle=b(ico(open?'up':'down'),event=>{event.stopPropagation();setFilters(!filtersOpen());
+        if(event.detail===0)currentView?.node.querySelector('.filter-handle')?.focus({preventScroll:true});
+    },'filter-toggle',{'aria-label':open?'Свернуть фильтры':'Развернуть фильтры','aria-expanded':String(open),'aria-controls':'page-filters'});
+    toggle.hidden=open||!hasFilters;
     const task=route.name==='task';
     const head=div(task?'topbar task-topbar':hasFilters?'topbar has-filters':'topbar',div(history.length?'topbar-main has-back':'topbar-main',history.length?b(ico('back'),back,'icon-btn',{'aria-label':'Назад'}):div('brand-mark',ico('tasks')),task?div('grow task-header-slot'):div('grow',div('top-account',me?.account?.name||'Tasky'),h('h1',{text:titles[route.name]||'Tasky'}),hasFilters?h('p',{class:'current-filter',text:currentFilterSummary(),title:currentFilterSummary()}):null),toggle));
     // The entire header is the touch/mouse disclosure area. Keep the native
@@ -1570,7 +1574,8 @@ function header(){
         head.append(headerSearch());
         head.append(actions);
         if(create)watchCreationWidth(head,create);
-    }
+    }else if(hasFilters)head.append(headerSearch());
+    else if(!task)head.querySelector('.topbar-main').append(headerSearch());
     head.append(b(aiGlyph(),()=>aiToggle().catch(e=>toast(errText(e))),'ai-toggle',{'aria-label':'AI-анализ'}));
     aiMarkRunning(head);
     void aiRestoreUnread();
@@ -1961,6 +1966,7 @@ function searchRank(doc,needle,global){
     })))?0.5:0;
 }
 function openSearchResult(doc){
+    if(aiPanel)aiClose();
     const {field,item:t}=doc;
     if(field==='users')return personDetail(t);
     if(field==='projects')return go('board',{id:t.id});
@@ -1970,7 +1976,7 @@ function openSearchResult(doc){
 }
 let dismissSearch=null;
 function runHeaderSearch(input,global){
-    const text=input.value.trim(),needle=searchFold(text),epoch=session,view=currentView;
+    const text=input.value.trim(),needle=searchFold(text),epoch=session,view=currentView,chat=aiPanel;
     dismissSearch?.();
     if(!needle||!input.isConnected||!view)return;
     const results=div('lookup-results'),status=p('Ищем…','muted'),panel=div(global?'workspace-lookup':'filter-lookup',status,results);
@@ -1995,7 +2001,7 @@ function runHeaderSearch(input,global){
             panel.style.maxHeight=Math.max(55,innerHeight-r.bottom-20)+'px';
         };
         document.body.append(panel);place();input.setAttribute('aria-expanded','true');
-        const observer=new MutationObserver(()=>{if(!input.isConnected||aiPanel)stop();});
+        const observer=new MutationObserver(()=>{if(!input.isConnected||aiPanel!==chat)stop();});
         observer.observe(app,{childList:true,attributes:true,attributeFilter:['class']});
         signal.addEventListener('abort',()=>observer.disconnect());
         window.addEventListener('resize',place,{signal});
@@ -2056,6 +2062,11 @@ function runHeaderSearch(input,global){
             source('tasks:read','listTasks','tasks',{limit:30});
             for(const category of ['active','archive'])source('notifications:read','listNotifications','events',{category,limit:30});
         }else{
+            if(chat||!['tasks','projects','notifications','board'].includes(route.name)){
+                if(!can('tasks:read'))throw Error('Нет права чтения задач.');
+                await scanSearchPages({id:'listTasks',key:'tasks'},{},[],{'resp_id[]':[me.user.id],limit:30},null,live,emit);
+                finished=true;render();return;
+            }
             // Directory / board data may still be loading while the user types.
             if(view.searchReady)await view.searchReady;
             if(!live())return;
@@ -2077,14 +2088,14 @@ function headerSearch(){
     let timer;
     function open(){
         clearTimeout(timer);dismissSearch?.();
-        if(parseTaskLink(input.value))queueTaskLink(input.value);
+        if(parseTaskLink(input.value)){if(aiPanel)aiClose();queueTaskLink(input.value);}
         else if(input.value.trim())runHeaderSearch(input,true);
         else input.focus();
     }
     input.addEventListener('input',()=>{
         clearTimeout(timer);dismissSearch?.();
         if(input.value.trim()&&!parseTaskLink(input.value))timer=setTimeout(()=>{
-            if(input===document.activeElement&&!activeModal&&!aiPanel)runHeaderSearch(input,false);
+            if(input===document.activeElement&&!activeModal)runHeaderSearch(input,false);
         },260);
     });
     input.addEventListener('focus',()=>{
@@ -4597,6 +4608,23 @@ async function loadTaskFilterDirectory(){
 }
 function recentDoneLabel(hours){return hours===0?'скрывать сразу':hours===24?'24 часа':hours%24===0?hours/24+' дн.':hours+' ч.';}
 function appearanceSettings(){
+    const scale=h('input',{type:'range',min:75,max:150,step:5,value:100,'aria-label':'Масштаб интерфейса'});
+    const scaleValue=h('output',{class:'appearance-intensity-value',text:'100%'});
+    let scaleChanged=false;
+    let scaleLimit=150;
+    const showScale=value=>{
+        scaleValue.textContent=value+'%';
+        scaleField.querySelector('p').textContent=Number(value)>scaleLimit&&!desktop?
+            'При текущей ширине будет применено '+scaleLimit+'%. На более широком экране масштаб увеличится до выбранного.':
+            'Для этого устройства · применяется после сохранения';
+    };
+    scale.oninput=()=>{scaleChanged=true;showScale(scale.value);};
+    const scaleField=div('field appearance-intensity',row(label('Масштаб интерфейса'),scaleValue),scale,
+        p('Для этого устройства · применяется после сохранения','muted'));
+    native('interfaceScale').then(state=>{
+        if(state?.maxPercent)scaleLimit=state.maxPercent;
+        if(!scaleChanged&&state?.percent){scale.value=state.percent;showScale(state.percent);}
+    }).catch(()=>{});
     const original=P.normalizeAppearance(preferences.appearance), epoch=session;
     const modes=[['system','Адаптивная (как в системе)'],['light','Светлая'],['dark','Тёмная']];
     const colorFields={};let modeControl=null;
@@ -4661,15 +4689,19 @@ function appearanceSettings(){
     minimap.addEventListener('change',preview);
     brightness.addEventListener('input',preview);brightness.addEventListener('change',preview);
     spread.addEventListener('input',preview);spread.addEventListener('change',preview);gradient.addEventListener('change',preview);intensity.addEventListener('input',preview);intensity.addEventListener('change',preview);noiseIntensity.addEventListener('input',preview);noiseIntensity.addEventListener('change',preview);pattern.addEventListener('change',preview);patternElements.addEventListener('change',preview);
-    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;minimap.checked=true;smallImages.checked=false;descriptionImages.checked=false;brightness.value=40;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;spread.value=appearanceDefaults.cardSpread;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
+    const reset=b('Вернуть стандартное оформление',()=>{if(busy)return;scale.value=100;scale.oninput();minimap.checked=true;smallImages.checked=false;descriptionImages.checked=false;brightness.value=40;modeControl.value=appearanceDefaults.mode;for(const key of ['first','second'])colorFields[key].swatch.value=colorFields[key].hex.value=appearanceDefaults[key];gradient.checked=appearanceDefaults.gradient;intensity.value=appearanceDefaults.intensity;spread.value=appearanceDefaults.cardSpread;noiseIntensity.value=appearanceDefaults.noiseIntensity;pattern.value=appearanceDefaults.pattern;patternElements.checked=appearanceDefaults.patternElements;preview();},'quiet full');
     const editor=form('Оформление',[selectField('mode','Тема',modes,original.mode,{required:true})],async values=>{
         const value={...current(),mode:values.mode};if(!validColor(value.first)||!validColor(value.second))throw Error('Введите оба цвета в формате #RRGGBB.');
         if(epoch!==session)return false;const previous=preferences.appearance;preferences.appearance=P.normalizeAppearance(value);
         const saved=persistPreferences(true)&&await P.flush();
         if(epoch!==session)return false;
         if(!saved){preferences.appearance=previous;persistPreferences(true);throw Error('Не удалось сохранить оформление. Повторите попытку.');}
+        if(scaleChanged){
+            await native('interfaceScale',{percent:Number(scale.value)});
+            if(desktopBridge)try{localStorage.setItem('mwTaskyScale',scale.value);}catch{}
+        }
         appearancePreview=null;applyAppearance();draw();toast('Оформление сохранено');
-    },{extra:stack(div('appearance-fields',first,second),label('Общая палитра'),palette,h('label',{class:'row'},descriptionImages,'Маленькие превью в описании задачи'),h('label',{class:'row'},smallImages,'Маленькие превью в комментариях'),h('label',{class:'row'},minimap,'Миникарта доски проекта'),gradientField,intensityField,spreadField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
+    },{extra:stack(scaleField,div('appearance-fields',first,second),label('Общая палитра'),palette,h('label',{class:'row'},descriptionImages,'Маленькие превью в описании задачи'),h('label',{class:'row'},smallImages,'Маленькие превью в комментариях'),h('label',{class:'row'},minimap,'Миникарта доски проекта'),gradientField,intensityField,spreadField,effectsField,label('Предпросмотр обеих тем'),previews,p('Цвета общие для обеих тем. Интенсивность меняет фоны и панели, не заменяя светлый или тёмный режим. Контраст надписей подбирается автоматически. Настройка хранится отдельно для подключения.','muted'),reset),submit:'Сохранить',cleanup:()=>{appearancePreview=null;applyAppearance();}});
     editor.content.closest('.sheet')?.classList.add('appearance-editor');
     modeControl=editor.controls[0][1].node.querySelector('select');modeControl.addEventListener('change',preview);preview();
 }
@@ -5545,7 +5577,7 @@ async function taskScreen(host, alive, currentRoute) {
     const titleNode=draft?draft.title():h('h2',{class:'task-name grow',text:task.title||'Без названия'});
     const taskHeader=div('task-header',
         div('task-control-row',writable?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>changeState(target),'task-state-control',{'aria-label':completeLabel,title:completeLabel,'aria-pressed':String(target==='open')}):null,inlineTaskTimer(task)),
-        div('task-title-row row',titleNode),
+        div('task-title-row row',titleNode,headerSearch()),
         h('span',{class:'muted task-number',text:'#'+task.id}));
     host._taskLink=b(ico('link'),()=>copyTaskLink(task),'task-edit-control task-copy-link',{'aria-label':'Копировать ссылку на задачу',title:'Копировать ссылку на задачу'});
     host._taskMenu=b(ico('more'),()=>taskActions(task,true,historyToggle),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'});
@@ -7755,6 +7787,11 @@ function aiMarkRunning(host=app){
 }
 function aiClose(){
     const wasOpen=!!aiPanel;
+    if(wasOpen){
+        dismissSearch?.();
+        aiPanel.search?.remove();
+        aiPanel.previousSearch?.removeAttribute('hidden');
+    }
     aiOpening++;aiView?.header?.remove();aiView?.menu?.remove();aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');aiMarkRunning();schedulePageLoad();
     if(wasOpen&&route.name==='aiSettings')void currentView?.aiHistoryRefresh?.();
 }
@@ -7836,6 +7873,11 @@ async function aiOpen(key,initial){
     }
     aiClose();
     const panel=div('ai-panel stack');app.querySelector('.topbar').after(panel);aiPanel=panel;app.classList.add('in-ai');
+    dismissSearch?.();
+    panel.previousSearch=app.querySelector('.topbar .header-task-link');
+    if(panel.previousSearch)panel.previousSearch.hidden=true;
+    panel.search=headerSearch();panel.search.classList.add('chat-lookup');
+    app.querySelector('.topbar > .ai-toggle').before(panel.search);
     aiView={record,panel};aiMarkRunning();aiRender();return record;
 }
 const aiCloud={
@@ -9130,7 +9172,7 @@ function aiRender(){
         view.autoTop=scroll.scrollTop;
     },'ai-chat-header',{'aria-label':'Состояние анализа','aria-expanded':String(!!view.statsExpanded)});
     const head=app.querySelector('.topbar');
-    head.insertBefore(view.header,view.menu||head.querySelector('.ai-toggle'));
+    head.insertBefore(view.header,panel.search);
     replace(panel,view.menu?null:controls,view.menu||plain?null:enrichment,
         scroll,div('ai-composer',composer,send));
     function positionLatest(streamUpdate=false){
@@ -9173,5 +9215,9 @@ function aiRender(){
 }
 
 aiStore().catch(()=>{});
+if(desktopBridge)try{
+    const percent=Number(localStorage.getItem('mwTaskyScale'));
+    if(percent>=75&&percent<=150)void native('interfaceScale',{percent}).catch(()=>{});
+}catch{}
 boot();
 })();

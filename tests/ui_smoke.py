@@ -776,6 +776,8 @@ with sync_playwright() as pw:
     # gradient toggling, contrast across the full fill, migration/persistence and cancel.
     nav('Настройки')
     page.get_by_text('Оформление',exact=True).click()
+    scale=page.get_by_role('slider',name='Масштаб интерфейса',exact=True)
+    expect(scale).to_have_value('100')
     mode=page.get_by_label('Тема',exact=True)
     first=page.get_by_label('Цвет №1 — HEX',exact=True)
     second=page.get_by_label('Цвет №2 — HEX',exact=True)
@@ -949,6 +951,7 @@ with sync_playwright() as pw:
     brightness.fill('85')
     assert all(v.count('data:image/svg+xml')==2 for v in page.evaluate(background_images))
     assert page.evaluate(contrast_test)
+    scale.fill('115')
     snapshot('appearance-both-themes')
     mode.select_option('system')
     button('Сохранить').click()
@@ -962,6 +965,7 @@ with sync_playwright() as pw:
     page.wait_for_function("document.documentElement.dataset.theme==='light'")
     assert page.evaluate(contrast_test)
     page.get_by_text('Оформление',exact=True).click()
+    expect(scale).to_have_value('115')
     expect(first).to_have_value('#9d174d')
     expect(second).to_have_value('#84cc16')
     expect(gradient).to_be_checked()
@@ -1046,10 +1050,11 @@ with sync_playwright() as pw:
     snapshot('report')
     wait_req('getProjectReport')
     # The shared header also expands project report filters from the title.
+    if page.locator('.filter-toggle').get_attribute('aria-expanded')=='true':
+        page.locator('.filter-handle').click()
+        expect(page.locator('.filter-panel')).to_be_hidden()
     geometry = page.locator('.filter-toggle').evaluate("el=>{const h=el.closest('.topbar'),a=h.getBoundingClientRect(),r=el.querySelector('svg').getBoundingClientRect(),s=h.querySelector('.current-filter').getBoundingClientRect(),b=el.getBoundingClientRect(),grid=getComputedStyle(el.parentElement),style=getComputedStyle(el);const hidden=el.hidden,layout={rows:grid.gridTemplateRows,columns:grid.gridTemplateColumns,position:style.position,display:style.display};let without;try{el.hidden=true;without=h.getBoundingClientRect().height;}finally{el.hidden=hidden;}const xError=Math.abs(a.left+a.width/2-r.left-r.width/2),yError=Math.abs(s.top+s.height/2-r.top-r.height/2),overlap=Math.max(0,s.right-b.left),heightDelta=Math.abs(a.height-without);return {ok:!hidden&&b.width>0&&b.height>0&&r.width>0&&r.height>0&&xError<=1&&yError<=1&&overlap<=1&&heightDelta<=.5&&a.height<=68,xError,yError,overlap,heightDelta,headerHeight:a.height,heightWithoutToggle:without,header:a.toJSON(),arrow:r.toJSON(),summary:s.toJSON(),button:b.toJSON(),layout,viewport:innerWidth};}")
     assert geometry['ok'], geometry
-    if page.locator('.filter-toggle').get_attribute('aria-expanded')=='true':
-        page.locator('.filter-toggle').click()
     page.locator('.topbar h1').tap()
     expect(page.locator('.filter-panel')).to_be_visible()
     page.locator('.current-filter').tap()

@@ -371,6 +371,14 @@ function run(options={}){
             // only the native bar once the renderer's own menu is available.
             if(!win||win.isDestroyed())throw Error('Window unavailable');
             win.setAutoHideMenuBar(false);win.setMenuBarVisibility(false);return {ready:true};}
+        case 'interfaceScale':{
+            if(!win||win.isDestroyed())throw Error('Window unavailable');
+            if(p.percent!==undefined){
+                if(!Number.isInteger(p.percent)||p.percent<75||p.percent>150)throw Error('Invalid zoom');
+                win.webContents.setZoomFactor(p.percent/100);
+            }
+            return {percent:Math.round(win.webContents.getZoomFactor()*100)};
+        }
         case 'desktopMenuAction':{
             if(!win||win.isDestroyed())throw Error('Window unavailable');const wc=win.webContents;
             switch(p.action){

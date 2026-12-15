@@ -754,9 +754,10 @@ html { overscroll-behavior-y: contain; }
 .filter-toggle,.filter-handle { display:flex; justify-content:center; align-items:center; background:transparent; color:var(--muted); padding:0; touch-action:pan-x; border-radius:5px; }
 .filter-toggle { position:static; grid-column:3 / 4; grid-row:3 / 4; width:28px; height:14px; min-height:0; align-self:center; justify-self:center; line-height:1; }
 @media (hover:hover) { .topbar.has-filters:hover .filter-toggle { color:var(--accent-ink); } }
-.filter-handle { width:100%; min-height:24px; height:24px; }
+.filter-handle { width:100%; min-height:10px; height:10px; position:relative; }
+.filter-handle::after {content:"";position:absolute;inset:-3px 0}
 .filter-toggle .icon-svg { width:14px; height:14px; }
-.filter-handle .icon-svg { width:18px; height:18px; }
+.filter-handle .icon-svg { width:14px; height:14px; transform:scaleY(.5);flex:none; }
 .filter-panel { display:flex; flex-direction:column; gap:2px; min-width:0; padding:7px 8px 0; background:var(--surface2); border:1px solid var(--line); border-radius:var(--radius); }
 .filter-controls { display:flex; flex-direction:column; gap:6px; min-width:0; }
 .filter-controls > * { min-width:0; max-width:100%; }
@@ -1708,25 +1709,25 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   grid-template-columns:auto minmax(0,1fr) minmax(0,clamp(180px,34%,210px)) auto auto auto auto;
   grid-template-rows:12px minmax(18px,1fr) 14px;gap:0;align-items:center;
 }
-#app:not(.in-ai) .topbar:has(.header-task-link) .topbar-main {display:contents}
-#app:not(.in-ai) .topbar:has(.header-task-link) .topbar-main > :is(.icon-btn,.brand-mark) {grid-area:1/1/4/2}
-#app:not(.in-ai) .topbar:has(.header-task-link) :is(.top-account,h1,.board-identity) {grid-column:2;margin-inline:3px;min-width:0}
-#app:not(.in-ai) .topbar:has(.header-task-link) .current-filter {
+#app:not(.in-ai) .topbar:has(> .header-task-link) .topbar-main {display:contents}
+#app:not(.in-ai) .topbar:has(> .header-task-link) .topbar-main > :is(.icon-btn,.brand-mark) {grid-area:1/1/4/2}
+#app:not(.in-ai) .topbar:has(> .header-task-link) :is(.top-account,h1,.board-identity) {grid-column:2;margin-inline:3px;min-width:0}
+#app:not(.in-ai) .topbar:has(> .header-task-link) .current-filter {
   grid-area:auto;position:absolute;bottom:0;left:48px;right:calc(50% + 14px);margin:0;
 }
-#app:not(.in-ai) .topbar:has(.header-task-link) .filter-toggle {
+#app:not(.in-ai) .topbar:has(> .header-task-link) .filter-toggle {
   grid-area:auto;position:absolute;justify-self:start;bottom:2px;left:50%;transform:translateX(-50%);margin:0;
 }
-#app:not(.in-ai) .topbar:has(.header-task-link) > :is(.header-task-link,.header-timer,.wide-page-actions,.board-menu,.ai-toggle) {
+#app:not(.in-ai) .topbar:has(> .header-task-link) > :is(.header-task-link,.header-timer,.wide-page-actions,.board-menu,.ai-toggle) {
   position:static;inset:auto;transform:none;grid-row:1/-1;align-self:center;margin:0;
 }
 #app:not(.in-ai) .topbar > .header-task-link {grid-column:3;min-width:0;max-width:100%;margin-right:3px}
 .header-task-link input {flex:1 1 0;box-sizing:border-box}
 .header-task-link input::placeholder {font-size:clamp(9px,1.3vw,13px);text-overflow:ellipsis}
-#app:not(.in-ai) .topbar:has(.header-task-link) > .header-timer {grid-column:4;width:clamp(42px,8vw,95px)}
-#app:not(.in-ai) .topbar:has(.header-task-link) > .wide-page-actions {grid-column:5}
-#app:not(.in-ai) .topbar:has(.header-task-link) > .board-menu {grid-column:6}
-#app:not(.in-ai) .topbar:has(.header-task-link) > .ai-toggle {grid-column:7;width:40px}
+#app:not(.in-ai) .topbar:has(> .header-task-link) > .header-timer {grid-column:4;width:clamp(42px,8vw,95px)}
+#app:not(.in-ai) .topbar:has(> .header-task-link) > .wide-page-actions {grid-column:5}
+#app:not(.in-ai) .topbar:has(> .header-task-link) > .board-menu {grid-column:6}
+#app:not(.in-ai) .topbar:has(> .header-task-link) > .ai-toggle {grid-column:7;width:40px}
 /* On phones the title keeps a readable share and the URL field can
    grow to its useful width before the title takes the surplus. */
 #app.page-shell:not(.side-layout):not(.in-ai) > .topbar:has(> .header-task-link) {
@@ -2083,3 +2084,26 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .filter-results .filter-reset .icon-svg {width:17px;height:17px;flex:none;color:#ef4444}
 .filter-results .filter-reset .icon-svg path {stroke-width:2.6}
 @media(max-width:359px){.filter-results > :first-child,.filter-results > .filter-reset {font-size:11px}}
+
+#app.side-compact .sidebar-dock-compact.collapsed > .timer-dock-action {order:-1}
+#app.page-shell .page-scroll > .content:has(> .filter-panel) {--section-gap:4px;padding-top:4px}
+#app.page-shell .page-scroll > .content:has(> .filter-panel:not([hidden])) {padding-top:0}
+#app.page-shell .page-scroll > .content:has(> .kanban-viewport) {padding-top:0;gap:0}
+.filter-panel:not([hidden]) {border-top-left-radius:0;border-top-right-radius:0}
+.filter-panel .filter-handle {margin-top:2px}
+.topbar-main .header-task-link,#app.in-ai .topbar > .chat-lookup {
+  display:flex;position:relative;inset:auto;min-width:0;flex:0 1 clamp(92px,28vw,210px);align-items:center;
+}
+#app.in-ai .topbar > .chat-lookup {order:1}
+#app.in-ai .topbar > .ai-chat-options {order:2}
+#app.in-ai .topbar > .ai-toggle {order:3}
+#app .task-title-row .header-task-link {flex:0 1 min(40%,210px);gap:1px}
+#app .task-title-row .header-task-link :is(input,button) {min-height:0;height:21px;padding:1px 3px;font-size:12px}
+#app .task-title-row .header-task-link button {width:22px}
+#app .task-title-row .header-task-link svg {width:15px;height:15px}
+#app .task-title-row .header-task-link:focus-within {flex-basis:min(85%,260px)}
+#app .task-title-row:has(.task-inline-title:focus) .header-task-link {display:none}
+@media(max-width:480px){
+  .topbar-main:not(:has(.task-header-slot)) .header-task-link,#app.in-ai .chat-lookup {flex-basis:32%;gap:1px}
+  .topbar-main .header-task-link button,#app.in-ai .chat-lookup button {width:24px;padding:2px}
+}

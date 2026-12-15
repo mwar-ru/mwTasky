@@ -300,6 +300,9 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
 
 function handleNative(command,p,capturedProfileId,capturedLegacyFixture=null){
  switch(command){
+ case 'interfaceScale':
+    if(p.percent!==undefined)window.__interfaceScale=p.percent;
+    return {percent:window.__interfaceScale||100};
  case 'boot':return {...profileSnapshot(),appVersion:'9.8.7',historyFrom:'9.8.5',openUpdateHistory:window.__fixtureJustUpdated===true};
  case 'connectionNotice':
   if(p.action==='device')return {os:'Android',version:'15',architecture:'arm64-v8a',model:'Fixture',persistent:true,savedUrl:window.__fixtureEndpoint};

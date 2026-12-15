@@ -95,6 +95,9 @@ with sync_playwright() as pw:
     page.wait_for_timeout(400)
     assert panel.locator('.filter-controls').evaluate("el=>[...el.querySelectorAll('button,select,input[type=search]')].every(c=>parseFloat(getComputedStyle(c).minHeight)<=38)")
     assert panel.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+    expect(toggle).to_be_hidden()
+    assert panel.locator('.filter-handle').bounding_box()['height']<=10
+    assert abs(panel.bounding_box()['y']-page.locator('.page-scroll').bounding_box()['y'])<=1
     swipe(panel.locator('.filter-handle'),-85,track=True)
     expect(panel).to_be_hidden()
     page.wait_for_timeout(400)
@@ -105,7 +108,8 @@ with sync_playwright() as pw:
     page.locator('.current-filter').tap();expect(panel).to_be_hidden()
     expect(toggle).to_have_attribute('aria-expanded','false')
     toggle.locator('svg').click();expect(panel).to_be_visible()
-    toggle.locator('svg').click();expect(panel).to_be_hidden()
+    expect(toggle).to_be_hidden()
+    panel.locator('.filter-handle').click();expect(panel).to_be_hidden()
     toggle.focus();page.keyboard.press('Space');expect(panel).to_be_visible()
     page.keyboard.press('Enter');expect(panel).to_be_hidden()
     # Changes are animated without losing an unchanged row; both touch refresh
@@ -207,6 +211,11 @@ with sync_playwright() as pw:
     expect(dock.locator('.sidebar-dock-popover')).to_have_count(0)
     expect(dock.locator('.dock-mini-title')).to_be_visible()
     expect(dock.locator('[data-timer-control]')).to_be_visible()
+    assert dock.evaluate('''d=>{
+        const rect=s=>d.querySelector(s).getBoundingClientRect();
+        return rect('[data-timer-control]').bottom<=rect('.dock-mini-title').top &&
+            rect('.dock-mini-title').bottom<=rect('.compact-dock-time').top;
+    }''')
     sidebar_toggle=page.locator('.sidebar-toggle')
     content_left=page.locator('.page-scroll').bounding_box()['x']
     sidebar_toggle.click()
@@ -286,7 +295,7 @@ with sync_playwright() as pw:
         if toggle.get_attribute('aria-expanded')=='false':toggle.click()
         expect(panel).to_be_visible()
     def reset_panel():
-        if toggle.get_attribute('aria-expanded')=='true':toggle.click()
+        if toggle.get_attribute('aria-expanded')=='true':panel.locator('.filter-handle').click()
         expect(panel).to_be_hidden()
         expect(panel.locator('.filter-reset:visible')).to_have_count(0)
         results=page.locator('.content > .filter-results')
@@ -301,7 +310,7 @@ with sync_playwright() as pw:
         reset.click()
     def check_header():
         # Exercise the shared header for each route, including those with Back.
-        if toggle.get_attribute('aria-expanded')=='true':toggle.click()
+        if toggle.get_attribute('aria-expanded')=='true':panel.locator('.filter-handle').click()
         expect(panel).to_be_hidden()
         page.locator('.topbar h1').tap();expect(panel).to_be_visible()
         page.locator('.current-filter').tap();expect(panel).to_be_hidden()
@@ -450,6 +459,11 @@ with sync_playwright() as pw:
     expect(page.locator('.topbar h1')).to_have_text('Проекты')
     nav('Настройки')
     expect(page.locator('.settings-identity .identity-id')).to_have_text(['ID 10','ID 2118'])
+    task_link.fill('5513')
+    expect(page.locator('.filter-lookup [data-result="tasks:5513"]')).to_be_visible()
+    assert any(q.get('resp_id[]')==['10'] and 'state[]' not in q for q in requests('listTasks'))
+    task_link.press('Escape')
+    task_link.fill('')
     page.get_by_text('Рабочие пространства',exact=True).click()
     expect(page.locator('.topbar .filter-toggle')).to_be_hidden()
     page.get_by_role('button',name='Фильтры сотрудников',exact=True).click()

@@ -27,6 +27,23 @@ public final class MainActivity extends Activity {
     private static final int JSON_LIMIT = 16 * 1024 * 1024;
     private static final long FILE_LIMIT = 100L * 1024 * 1024, IMAGE_LIMIT = 15L * 1024 * 1024;
     private WebView web;
+    private int interfacePercent;
+    // Measure the viewport in logical pixels so layout, touch and IME insets
+    // use the same scale, including after rotating or resizing the window.
+    private final class InterfaceFrame extends FrameLayout {
+        InterfaceFrame(){super(MainActivity.this);}
+        @Override protected void onMeasure(int widthSpec,int heightSpec){
+            super.onMeasure(widthSpec,heightSpec);
+            int w=getMeasuredWidth()-getPaddingLeft()-getPaddingRight();
+            int h=getMeasuredHeight()-getPaddingTop()-getPaddingBottom();
+            if(w<=0||h<=0||web==null)return;
+            float zoom=Math.min(interfacePercent/100f,Math.max(0.75f,w/(320f*getResources().getDisplayMetrics().density)));
+            web.setPivotX(0);web.setPivotY(0);
+            web.setScaleX(zoom);web.setScaleY(zoom);
+            web.measure(MeasureSpec.makeMeasureSpec((int)Math.ceil(w/zoom),MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec((int)Math.ceil(h/zoom),MeasureSpec.EXACTLY));
+        }
+    }
     private final java.util.concurrent.atomic.AtomicReference<String> pendingTaskLink = new java.util.concurrent.atomic.AtomicReference<>();
     private TokenVault vault;
     private AppUpdater updater;
@@ -94,7 +111,8 @@ public final class MainActivity extends Activity {
         int bg=dark?Color.rgb(18,21,30):Color.rgb(244,246,250);
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         getWindow().getDecorView().setSystemUiVisibility(dark?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        FrameLayout root=new FrameLayout(this);root.setBackgroundColor(bg);web=new WebView(this);web.setBackgroundColor(bg);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
+        interfacePercent=getSharedPreferences("appearance",MODE_PRIVATE).getInt("scale",100);
+        FrameLayout root=new InterfaceFrame();root.setBackgroundColor(bg);web=new WebView(this);web.setBackgroundColor(bg);root.addView(web,new FrameLayout.LayoutParams(-1,-1));setContentView(root);
         if(android.os.Build.VERSION.SDK_INT>=35)root.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(i.left,i.top,i.right,i.bottom);return WindowInsets.CONSUMED;});
         WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setMediaPlaybackRequiresUserGesture(false);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);WebView.setWebContentsDebuggingEnabled(false);
         WebViewAssetLoader loader=new WebViewAssetLoader.Builder().addPathHandler("/assets/",new WebViewAssetLoader.AssetsPathHandler(this)).build();
@@ -222,6 +240,23 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void call(String id,String command,String payload){
             if(id==null||!id.matches("[0-9]{1,12}")||payload==null||destroyed)return;
             if(payload.length()>2*1024*1024){reply(id,false,"Слишком большой запрос");return;}
+            if("interfaceScale".equals(command)){
+                runOnUiThread(()->{
+                    try{
+                        JSONObject data=new JSONObject(payload);
+                        if(data.has("percent")){
+                            int value=data.getInt("percent");
+                            if(value<75||value>150)throw new IllegalArgumentException();
+                            interfacePercent=value;
+                            getSharedPreferences("appearance",MODE_PRIVATE).edit().putInt("scale",value).apply();
+                            web.requestLayout();
+                        }
+                        int maxPercent=(int)Math.floor(web.getWidth()*web.getScaleX()/(320f*getResources().getDisplayMetrics().density)*100+0.5f);
+                        reply(id,true,obj("percent",interfacePercent).put("maxPercent",Math.max(75,Math.min(150,maxPercent))));
+                    }catch(Exception e){reply(id,false,"Не удалось изменить масштаб");}
+                });
+                return;
+            }
             if("takeNotificationInbox".equals(command)){runOnUiThread(()->{boolean show=notificationInboxRequested;notificationInboxRequested=false;reply(id,true,obj("show",show));});return;}
             if("takeTaskLink".equals(command)){
                 String url=pendingTaskLink.getAndSet(null);reply(id,true,obj("url",url==null?JSONObject.NULL:url));return;

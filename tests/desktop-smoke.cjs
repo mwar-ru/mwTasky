@@ -201,7 +201,7 @@ const deadline=Date.now()+60000;
  await wait('!document.querySelector(".filter-panel").hidden');
  await js(`(()=>{const sel=document.querySelector('.task-preset-select');sel.value='all';sel.dispatchEvent(new Event('change',{bubbles:true}));})()`);
  await wait('document.querySelector(".current-filter").textContent==="Все задачи"');
- await js('document.querySelector(".filter-toggle").click()');
+ await js('document.querySelector(".filter-handle").click()');
  await wait('document.querySelector(".filter-panel").hidden');
  await js('document.querySelector(".filter-results .filter-reset").click()');
  await wait('document.querySelector(".current-filter").textContent==="Мои активные"');
