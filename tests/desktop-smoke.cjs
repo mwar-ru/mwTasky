@@ -159,6 +159,16 @@ const deadline=Date.now()+60000;
         assert.ok(Math.abs(scrollBounds.top-scrollBounds.expectedTop)<=1&&Math.abs(scrollBounds.bottom-scrollBounds.expectedBottom)<=1,
             'Page scroll area overlaps navigation: '+JSON.stringify(scrollBounds));
         if(await js(`!!document.querySelector('.topbar.has-filters')`))await assertFilterGeometry(label+' filter arrow geometry at width '+width);
+        if(label==='Task list'){
+            const spacing=await js(`(()=>{
+                const list=document.querySelector('.page-scroll .content > .tasks-list');
+                const area=list.parentElement.getBoundingClientRect();
+                const box=list.getBoundingClientRect();
+                return {left:box.left-area.left,right:area.right-box.right,border:getComputedStyle(list).borderTopWidth};
+            })()`);
+            assert.ok(spacing.left>0&&Math.abs(spacing.left-spacing.right)<=1&&spacing.border==='0px',
+                'Task list margins and top edge at width '+width+': '+JSON.stringify(spacing));
+        }
         if(createLabel)await assertHeaderActions(label+' header actions at width '+width,createLabel);
     }
  }

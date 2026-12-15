@@ -983,6 +983,7 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
 }
 function tab(name){go(name,{},true,undefined,true);}
 function back() {
+    if(linkMenu){dismissLinkMenu();return true;}
     if(dismissSearch){dismissSearch();return true;}
     if(sidebarOverlay&&!activeModal&&!activeImageScreen){sidebarOverlay=false;syncLayout();return true;}
     const choices=app.querySelector('.project-choices');
@@ -2285,6 +2286,73 @@ function markdownUrl(value){
     if(raw.startsWith('//'))return safeWebLink('https:'+raw);
     return safeWebLink(raw);
 }
+let linkMenu=null,linkPress=null,heldLink=null;
+function dismissLinkMenu(){
+    linkMenu?.remove();
+    linkMenu=null;
+}
+function cancelLinkPress(){
+    clearTimeout(linkPress?.timer);
+    linkPress=null;
+}
+function copyableLink(target){
+    if(target.closest?.('[data-attachment-menu]'))return;
+    const node=target.closest?.('a[href],[data-copy-url]');
+    if(!node)return;
+    const url=markdownUrl(node.getAttribute('href')||node.dataset.copyUrl);
+    if(url)return {node,url};
+}
+function showLinkMenu({node,url},x,y){
+    cancelLinkPress();
+    if(!node.isConnected)return;
+    dismissLinkMenu();
+    heldLink=node;
+    const menu=linkMenu=div('link-copy-menu',b('Копировать ссылку',async()=>{
+        dismissLinkMenu();
+        try{await native('copy',{text:url});toast('Ссылка скопирована');}
+        catch(error){toast(errText(error));}
+    },'quiet'),node._openTask?b('Открыть задачу',()=>{dismissLinkMenu();node._openTask();},'quiet'):null);
+    menu.addEventListener('mousedown',event=>event.preventDefault());
+    document.body.append(menu);
+    if(menu.showPopover){menu.popover='manual';menu.showPopover();}
+    if(!x&&!y){const rect=node.getBoundingClientRect();x=rect.left;y=rect.bottom;}
+    const {width,height}=menu.getBoundingClientRect();
+    menu.style.left=Math.max(6,Math.min(x,innerWidth-width-6))+'px';
+    menu.style.top=Math.max(6,Math.min(y+10+height<=innerHeight-6?y+10:y-height-10,innerHeight-height-6))+'px';
+}
+document.addEventListener('contextmenu',event=>{
+    const link=copyableLink(event.target);
+    if(!link)return;
+    event.preventDefault();event.stopPropagation();
+    if(linkMenu&&heldLink===link.node)return;
+    showLinkMenu(link,event.clientX,event.clientY);
+},true);
+document.addEventListener('pointerdown',event=>{
+    cancelLinkPress();
+    heldLink=null;
+    if(linkMenu?.contains(event.target))return;
+    dismissLinkMenu();
+    if(!event.isPrimary||event.pointerType==='mouse')return;
+    const link=copyableLink(event.target);
+    if(!link)return;
+    const {pointerId,clientX:x,clientY:y}=event;
+    linkPress={pointerId,x,y,timer:setTimeout(()=>showLinkMenu(link,x,y),500)};
+},true);
+document.addEventListener('pointermove',event=>{
+    if(linkPress&&linkPress.pointerId===event.pointerId&&Math.hypot(event.clientX-linkPress.x,event.clientY-linkPress.y)>9)cancelLinkPress();
+},true);
+for(const type of ['pointerup','pointercancel'])document.addEventListener(type,cancelLinkPress,true);
+window.addEventListener('click',event=>{
+    if(heldLink?.contains(event.target)){event.preventDefault();event.stopImmediatePropagation();heldLink=null;}
+},true);
+window.addEventListener('keydown',event=>{
+    heldLink=null;
+    if(linkMenu&&event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();dismissLinkMenu();}
+},true);
+for(const type of ['resize','blur'])window.addEventListener(type,()=>{cancelLinkPress();dismissLinkMenu();});
+document.addEventListener('scroll',event=>{
+    if(!linkMenu?.contains(event.target)){cancelLinkPress();dismissLinkMenu();}
+},true);
 function openMarkdownLink(value){const url=markdownUrl(value);if(!url)return;if(parseTaskLink(url)){queueTaskLink(url);return;}native('openWeb',{url}).catch(e=>toast(errText(e)));}
 // Never insert untrusted HTML. Recognized HTTPS images are loaded through the native bounded media bridge.
 function fileIsImage(file){return /^image\/(?:jpeg|png|gif|webp|bmp|heic|heif|avif|x-ms-bmp)(?:;|$)/i.test(file?.mime||file?.type||'')||/\.(?:png|jpe?g|jfif|gif|webp|bmp|heic|heif|avif)$/i.test(file?.name||'');}
@@ -2566,7 +2634,7 @@ if(!desktop){
         dismiss();
         consumed=null;
         if(!event.isPrimary||event.pointerType!=='touch')return;
-        if(event.target.closest('a,[data-attachment-menu],[data-person-details],[data-tasky-avatar]'))return;
+        if(event.target.closest('a,[data-copy-url],[data-attachment-menu],[data-person-details],[data-tasky-avatar]'))return;
         const clipped=clippedHeaderText(event.target);
         const button=clipped||event.target.closest('button,[role="button"]');
         const label=clipped?.textContent.trim()||button?.dataset.formatHint||button?.title||button?.getAttribute('aria-label');
@@ -2730,7 +2798,7 @@ function mdLinkNode(link,links,depth,task){
     if(edit&&url)return h('a',{class:'md-link',href:url,'data-md-url':raw},mdInline(title||url,false,depth+1,task));
     if(links&&url)return h('a',{class:'md-link',href:url,onclick:e=>{e.preventDefault();e.stopPropagation();openMarkdownLink(url);}},mdInline(title||url,false,depth+1,task));
     // Preserve unsupported/protected Markdown links in editable content as opaque atoms.
-    return atom(h('span',{class:'md-link',text:title||raw}));
+    return atom(h('span',{class:'md-link','data-copy-url':url,text:title||raw}));
 }
 function mdInline(value,links=true,depth=0,task=null){
     const text=String(value),out=document.createDocumentFragment();if(depth>12){out.append(text);return out;}
@@ -8638,28 +8706,10 @@ function aiTaskLinkNode(raw,url,label,tasks,openTask){
         else toast('У этого подключения нет права чтения задач.');
     };
     if(!href)return b(title,open,'md-link quiet');
-    let pressTimer,start,suppressClick=false;
-    function showMenu(){
-        clearTimeout(pressTimer);
-        suppressClick=true;
-        if(activeModal)return;
-        modal('Ссылка на задачу',stack(p(title),p(href,'muted'),
-            b('Копировать ссылку',()=>{closeModal();aiCopy(href);},'primary'),
-            b('Открыть задачу',()=>{closeModal();open();},'secondary')));
-    }
     const node=h('a',{class:'md-link',href,onclick:e=>{
-        e.preventDefault();e.stopPropagation();
-        if(suppressClick){suppressClick=false;return;}
-        open();
-    },oncontextmenu:e=>{e.preventDefault();showMenu();}},title);
-    node.addEventListener('pointerdown',e=>{
-        suppressClick=false;
-        if(e.pointerType==='mouse'||!e.isPrimary)return;
-        start={x:e.clientX,y:e.clientY};
-        pressTimer=setTimeout(()=>{if(node.isConnected)showMenu();},500);
-    });
-    node.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>10)clearTimeout(pressTimer);});
-    for(const event of ['pointerup','pointercancel','pointerleave'])node.addEventListener(event,()=>{clearTimeout(pressTimer);start=null;});
+        e.preventDefault();e.stopPropagation();open();
+    }},title);
+    node._openTask=open;
     return node;
 }
 function aiCode(text,json,copyLabel='Копировать код',original=text){
@@ -8743,7 +8793,7 @@ function aiMessage(msg,tasks){
         function taskRow(task){
             const id=Number(task.id);
             return b([h('code',{text:'#'+id}), ' ',task.title||'Открыть задачу'],
-                ()=>openVerifiedTask(id,()=>aiView?.record===conversation),'quiet md-link');
+                ()=>openVerifiedTask(id,()=>aiView?.record===conversation),'quiet md-link',{'data-copy-url':workspaceDomain(me?.account?.domain)?currentTaskUrl(id):null});
         }
         list.append(...msg.tasks.slice(0,5).map(taskRow));
         if(msg.tasks.length>5){

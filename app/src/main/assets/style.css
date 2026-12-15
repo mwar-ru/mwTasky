@@ -250,7 +250,6 @@ a { color: var(--accent-ink); overflow-wrap: anywhere; }
 .task-meta .row > span { min-width: 0; overflow-wrap: anywhere; }
 .task-meta .icon-svg { width: 14px; height: 14px; }
 .task-card > .timer-chip { align-self: flex-start; }
-.tasks-list { gap: 0; margin-inline: -16px; border-top: 1px solid var(--line); }
 .task-row {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
@@ -537,7 +536,6 @@ summary { min-height: 44px; padding: 12px 0; color: var(--accent-ink); font-size
 @media (max-width: 359px) {
   .topbar { gap: 7px; padding-inline: 8px; }
   .content { --section-gap: 12px; padding-inline: 12px; }
-  .tasks-list { margin-inline: -12px; }
   .task-row { padding-inline: 0; }
   .task-row-main.task-card { padding-inline: 1px; }
   .search-bar { padding-left: 9px; gap: 5px; }
@@ -923,7 +921,6 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 .notification-card, .menu-item, .method-card, .board-task, .filter-panel,
 .timer-dock, #app .sidebar-dock-popover, .appearance-preview-task,
 .appearance-preview-header, .appearance-preview-nav { border-color:var(--element-line,var(--line)); }
-.tasks-list { border-top-color:var(--element-line,var(--line)); }
 .appearance-intensity input[type=range]:disabled { opacity:.45; }
 @media (min-width:700px) { .sheet-actions > .primary { flex:0 1 auto; min-width:150px; } }
 
@@ -2146,3 +2143,12 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .compose-stage summary > .icon-svg {width:15px;height:15px;flex:none}
 .compose-stage summary .stage-label > span:last-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .compose-stage .project-choice {min-height:32px}
+
+.link-copy-menu {
+    position:fixed; inset:auto; margin:0; z-index:2147483646;
+    box-sizing:border-box; max-width:calc(100vw - 12px); max-height:calc(100vh - 12px);
+    overflow:auto; padding:4px; background:var(--surface); color:var(--text);
+    border:1px solid var(--line); border-radius:12px; box-shadow:0 6px 24px #0004;
+}
+.link-copy-menu > button {display:block;width:100%;text-align:left;color:inherit}
+.md-link {-webkit-touch-callout:none}
