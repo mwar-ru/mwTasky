@@ -5117,7 +5117,51 @@ async function copyDescriptionImages(source,destination,body){
     }
     return parts.join('')+body.slice(last);
 }
-function layoutTaskForm(content,controls,{relevant,existingProjects,presetProject,presetStage},err){
+// The draft owns these selections. Project IDs alone go into TaskCreate.
+function draftStageRow(id,selectedStages){
+    const name=projectName(id),epoch=session;
+    const project=projects.get(String(id));
+    const host=div('compose-stage-row',h('span',{class:'compose-stage-project',title:name},
+        projectIcon(project,true),h('span',{text:name})));
+    const slot=div('compose-stage-slot');host.append(slot);
+    function paint(stages){
+        const options=stages.filter(s=>Number(s.id)>0).sort((a,b)=>(a.sort||0)-(b.sort||0));
+        const preferred=selectedStages.get(id);
+        if(preferred&&!options.some(s=>Number(s.id)===Number(preferred.id)))options.unshift(preferred);
+        if(!options.length){
+            replace(slot,p('Первый этап проекта','muted'));
+            return;
+        }
+        let current=options.find(s=>Number(s.id)===Number(preferred?.id))||options[0];
+        const summary=h('summary',{'aria-label':'Этап проекта '+name});
+        const details=h('details',{class:'compose-select compose-stage'},summary);
+        const choices=options.map(stage=>b(stageLabel(stage),()=>{
+            if(busy)return;
+            current=stage;
+            selectedStages.set(id,stage);
+            update();details.open=false;summary.focus({preventScroll:true});
+        },'project-choice',{'data-choice':stage.id}));
+        function update(){
+            replace(summary,stageLabel(current),ico('down'));
+            choices.forEach((button,index)=>button.setAttribute('aria-pressed',String(options[index]===current)));
+        }
+        update();details.append(...choices);dropdownDetails(details);replace(slot,details);
+    }
+    async function load(){
+        replace(slot,p('Загрузка этапов…','muted'));
+        try{
+            const data=await call('listProjects',{query:{id,limit:1}},true);
+            if(epoch!==session||!host.isConnected)return;
+            paint(data.projects?.find(p=>Number(p.id)===id)?.stages||[]);
+        }catch{
+            if(epoch===session&&host.isConnected)replace(slot,b('Повторить загрузку этапов',load,'quiet'));
+        }
+    }
+    if(project?.stages?.length||!can('projects:read'))paint(project?.stages||[]);
+    else void load();
+    return host;
+}
+function layoutTaskForm(content,controls,{relevant,existingProjects,selectedStages},err){
     content.classList.add('task-compose');
     const map=new Map(controls.map(([f,c])=>[f.key,c]));
     const field=key=>map.get(key)?.node;
@@ -5129,9 +5173,21 @@ function layoutTaskForm(content,controls,{relevant,existingProjects,presetProjec
         parent.addEventListener('click',e=>{if(e.target.closest('.linked-button,.quiet'))details.open=false;});
     }
     const project=map.get('projects');
+    const stageList=div('compose-stages');
+    const stageRows=new Map();
     const extras=div('compose-custom',relevant.map(f=>field('cf:'+f.id)));
     function refresh(){
         const selected=project?.read()||existingProjects;
+        if(project){
+            for(const [id,node] of stageRows)if(!selected.includes(id)){
+                node.remove();stageRows.delete(id);selectedStages.delete(id);
+            }
+            for(const id of selected)if(!stageRows.has(id)){
+                const node=draftStageRow(id,selectedStages);
+                stageRows.set(id,node);stageList.append(node);
+            }
+        }
+        stageList.hidden=!stageRows.size;
         for(const f of relevant)field('cf:'+f.id).hidden=!appliesToProjects(f,selected);
         extras.hidden=!relevant.some(f=>!field('cf:'+f.id).hidden);
     }
@@ -5144,16 +5200,18 @@ function layoutTaskForm(content,controls,{relevant,existingProjects,presetProjec
         dropdownDetails(details);
         function update(){
             const chosen=[...multi.querySelectorAll('input[type=checkbox]:checked')];
-            replace(summary,...chosen.map(el=>key==='projects'?h('span',{class:'compose-project',text:el.getAttribute('aria-label')}):
-                el.closest('.choice')?.querySelector('.avatar')?.cloneNode(true)||el.getAttribute('aria-label')),h('span',{class:'compose-plus',text:'+'}));
-            if(key==='projects')refresh();
+            const plus=h('span',{class:'compose-plus',text:'+'});
+            if(key==='projects'){
+                replace(summary,plus,chosen.length?'Изменить выбор · '+chosen.length:'Выбрать проекты');
+                refresh();
+            }else replace(summary,chosen.map(el=>el.closest('.choice')?.querySelector('.avatar')?.cloneNode(true)||el.getAttribute('aria-label')),plus);
         }
         node.addEventListener('change',update);update();
     }
     refresh();
     replace(content,field('title'),div('card compose-description',
         div('compose-owner',field('resp_id'),field('complete_at')),field('body')),
-        div('card compose-details',H('Детали',3),field('projects'),presetStage?p(projectName(presetProject)+' · '+presetStage.name,'muted'):null,
+        div('card compose-details',H('Детали',3),field('projects'),stageList,
             field('coworkers'),field('complete_from'),field('state'),field('delay_at'),field('verifiable'),field('parent_id'),extras),err);
 }
 async function taskForm(task = null, parent = null, presetProject = null, presetStage = null, copyId = null) {
@@ -5169,6 +5227,12 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
         const pick=picker({multiple:true,accumulate:true});
         const existingCoworkers = source.coworkers || [];
         const existingProjects = (source.projects || []).map(link => link.project_id);
+        const selectedStages=new Map();
+        if(presetStage)selectedStages.set(Number(presetProject),presetStage);
+        for(const link of copy?.projects||[]){
+            const stage=projects.get(String(link.project_id))?.stages?.find(s=>Number(s.id)===Number(link.stage_id));
+            if(stage)selectedStages.set(Number(link.project_id),stage);
+        }
         const relevant=customFields.filter(field=>!edit||appliesToProjects(field,existingProjects));
         const pinned=source.resp_id||me.user.id;const people = [...(edit ? [['0','Не назначен']] : []), ...userOpts()];
         const fields = [
@@ -5233,18 +5297,33 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
                 if (!values.coworkers?.length) delete values.coworkers;
                 if(presetStage&&!values.projects?.includes(presetProject))throw Error('Для создания в выбранном этапе оставьте его проект в списке.');
                 if (!values.projects?.length) delete values.projects;
+                const targets=(values.projects||[]).filter(id=>selectedStages.has(id)).map(id=>({
+                    project_id:id,stage_id:Number(selectedStages.get(id).id),name:selectedStages.get(id).name
+                }));
                 if (Object.keys(customValues).length) values.cfields = customValues;
                 const result = await call(parent ? 'createSubtask' : 'createTask', {
                     path:parent ? {task_id:parent} : undefined,
                     body:values
                 });
                 savedId=result.task?.id;
-                if(presetStage&&epoch===session){
-                    const link=result.task?.projects?.find(item=>Number(item.project_id)===Number(presetProject));
+                if(targets.length&&epoch===session){
+                    const moves=targets.filter(t=>!result.task?.projects?.some(link=>
+                        Number(link.project_id)===t.project_id&&Number(link.stage_id)===t.stage_id));
                     if(!savedId)stageError='Сервис не вернул номер созданной задачи.';
-                    else if(Number(link?.stage_id)!==Number(presetStage.id)){
-                        try{await call('moveTaskStage',{path:{task_id:savedId},body:{project_id:presetProject,stage_id:presetStage.id,position:'bottom'}});}
-                        catch(error){stageError='Задача #'+savedId+' создана. Не удалось поместить её в этап «'+presetStage.name+'»: '+errText(error);}
+                    else if(moves.length){
+                        const path={task_id:savedId};
+                        try{
+                            if(moves.length===1&&presetStage&&moves[0].project_id===Number(presetProject)){
+                                const {project_id,stage_id}=moves[0];
+                                await call('moveTaskStage',{path,body:{project_id,stage_id,position:'bottom'}});
+                            }else{
+                                const add=moves.map(({project_id,stage_id})=>({project_id,stage_id}));
+                                await call('changeTaskProjects',{path,body:{add}});
+                            }
+                        }catch(error){
+                            const names=moves.map(t=>projectName(t.project_id)+' → '+t.name).join(', ');
+                            stageError='Задача #'+savedId+' создана. Не удалось установить этапы: '+names+'. '+errText(error);
+                        }
                     }
                 }
                 if(epoch!==session)return;
@@ -5258,9 +5337,13 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
                             await call('updateTask',{path:{task_id:savedId},body:{body:attachmentBody(rewritten,pendingFiles,()=>'',false)}});
                             template=rewritten;
                         }
-                    }catch(error){stageError='Задача #'+savedId+' создана. Не удалось перенести все изображения: '+errText(error);}
+                    }catch(error){stageError=[stageError,'Задача #'+savedId+' создана. Не удалось перенести все изображения: '+errText(error)].filter(Boolean).join('\n');}
                 }
-                if(!pendingFiles.length){toast(stageError||'Задача создана');if (can('tasks:read') && savedId)return ()=>go('task', {id:savedId});else draw();}
+                if(!pendingFiles.length)return ()=>{
+                    if(can('tasks:read')&&savedId)go('task',{id:savedId});else draw();
+                    if(stageError)modal('Частичное сохранение',stack(p(stageError),b('Понятно',()=>closeModal(),'primary full')));
+                    else toast('Задача создана');
+                };
             }
             if(pendingFiles.length){
                 if(epoch!==session)return;
@@ -5271,7 +5354,7 @@ async function taskForm(task = null, parent = null, presetProject = null, preset
                 if(epoch!==session)return;return ()=>{if(can('tasks:read'))go('task',{id:Number(savedId)},edit);else draw();loadTimer(true);
                 if(failed.length||linkError||stageError){const detail=[stageError,'Задача #'+savedId+' сохранена. Загружено файлов: '+links.length+'.',linkError?'Не удалось сохранить итоговое описание: '+linkError:'',...failed,ambiguous?'Проверьте раздел вложений перед повторной загрузкой. Неотправленные файлы выберите заново.':''].filter(Boolean).join('\n');modal('Частичное сохранение',stack(p(detail,'attachment-result'),b('Понятно',()=>closeModal(),'primary full')));}else toast('Задача сохранена. Вложений: '+links.length);};
             }
-        }, {cleanup:pick.cleanup,submit:'Сохранить',taskFields:{relevant,existingProjects,presetStage,presetProject}});
+        }, {cleanup:pick.cleanup,submit:'Сохранить',taskFields:{relevant,existingProjects,selectedStages}});
         const text=editor.content.querySelector('textarea');if(text){const area=text.closest('.markdown-editor');area.before(pick.node);area.querySelector('[aria-label="Вставить картинку по ссылке"]').before(pick.choose);bindEditorAttachments(text,pick);}
     } catch (error) { if (epoch === session) toast(errText(error)); }
 }

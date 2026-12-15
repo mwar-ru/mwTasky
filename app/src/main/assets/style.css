@@ -2135,3 +2135,14 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 
 .thread-new-divider {display:flex;align-items:center;gap:10px;flex:none;color:var(--text);font-size:12px;font-weight:600;line-height:20px}
 .thread-new-divider::before,.thread-new-divider::after {content:"";flex:1;height:1px;background:var(--accent);opacity:.75}
+
+.compose-stages {display:grid;gap:5px;min-width:0}
+.compose-stages[hidden] {display:none}
+.compose-stage-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:6px;min-width:0}
+.compose-stage-project {display:flex;align-items:center;gap:4px;min-width:0;font-size:13px}
+.compose-stage-project > span:last-child {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.compose-stage-slot,.compose-stage {min-width:0}
+.task-compose .compose-stage summary {flex-wrap:nowrap;justify-content:space-between;padding:5px 7px;min-height:32px;font-size:13px}
+.compose-stage summary > .icon-svg {width:15px;height:15px;flex:none}
+.compose-stage summary .stage-label > span:last-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.compose-stage .project-choice {min-height:32px}
