@@ -1088,11 +1088,15 @@ function setupSidebarRange(range){
         const main=[...sections.children].filter(el=>el.classList.contains('nav-btn')&&el.offsetHeight);
         const projects=box&&!box.hidden?[...box.children]:[];
         const gap=parseFloat(getComputedStyle(sections).rowGap)||0;
-        const height=main.reduce((sum,el)=>sum+el.offsetHeight,0)+gap*Math.max(0,main.length-1);
-        const room=range.clientHeight-height;
-        const needed=projects.reduce((sum,el)=>sum+el.offsetHeight,0)+(projects.length?gap+5:0);
-        const overflow=needed>room+1;
-        const shared=overflow&&(!projects.length||room<projects[0].offsetHeight+5+gap*3+14);
+        // Measure the first seven actual rows, including wrapped project names.
+        // The range excludes the timer and account, and is stable when arrows move.
+        const mainHeight=main.reduce((sum,el)=>sum+el.offsetHeight,0)+gap*Math.max(0,main.length-1);
+        const style=projects.length?getComputedStyle(box):null;
+        const divider=style?gap+parseFloat(style.marginTop)+parseFloat(style.borderTopWidth)+parseFloat(style.paddingTop):0;
+        const projectHeight=projects.reduce((sum,el)=>sum+el.offsetHeight,0);
+        const overflow=mainHeight+divider+projectHeight>range.clientHeight;
+        const firstSeven=mainHeight+divider+projects.slice(0,Math.max(0,7-main.length)).reduce((sum,el)=>sum+el.offsetHeight,0);
+        const shared=overflow&&firstSeven>range.clientHeight;
         const next=overflow?(shared?sections:box):null;
         if(next!==target){
             if(target){
@@ -1131,11 +1135,18 @@ function syncLayout(){
 
     const navRoot=app.querySelector('.bottom-nav');
     if(navRoot){
+        if(['reports','reportProject'].includes(route.name)){
+            for(const link of navRoot.querySelectorAll('.reports-link,.settings-link')){
+                const selected=link.classList.contains('reports-link')===side;
+                link.classList.toggle('active',selected);
+                if(selected)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
+            }
+        }
         const target=navRoot.querySelector(side?'.sidebar-account-actions':'.nav-sections');
         for(const selector of ['.sidebar-recent','.settings-link']){
             const button=navRoot.querySelector(selector);
             if(!button||!target||button.parentNode===target)continue;
-            const before=selector==='.sidebar-recent'?'.desktop-extra-nav,.sidebar-projects':'.sidebar-projects';
+            const before=selector==='.sidebar-recent'?'.reports-link,.sidebar-projects':'.sidebar-projects';
             target.insertBefore(button,side?null:target.querySelector(before));
         }
     }
@@ -1156,9 +1167,9 @@ function syncLayout(){
 function nav(){
     const items=[['tasks','Задачи','tasks:read','tasks'],['projects','Проекты','projects:read','projects'],['notifications','Лента','notifications:read','notifications']];
     items.push(['recent','Недавние','tasks:read','clock']);
-    if(desktop)items.push(['reports','Отчёты','reports:read','reports']);
+    items.push(['reports','Отчёты','reports:read','reports']);
     items.push(['more','Настройки',null,'gear']);
-    const active=desktop&&route.name==='reports'?route.name:rootTab();
+    const active=sideLayout()&&['reports','reportProject'].includes(route.name)?'reports':rootTab();
     return h('nav',{class:'bottom-nav','aria-label':'Разделы'},
         b([div('brand-mark',ico('tasks')),div('grow',h('strong',{text:'mwTasky'})),div('sidebar-chevron',ico('chevron'))],()=>{
             if(innerWidth<=900){sidebarOverlay=!sidebarOverlay;syncLayout();return;}
@@ -1166,7 +1177,7 @@ function nav(){
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
         },'desktop-brand sidebar-toggle'),
-        div('sidebar-range',div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'desktop-extra-nav ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'||k==='recent'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
+        div('sidebar-range',div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'reports-link ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'||k==='recent'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
             can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null)),
         div('sidebar-bottom',div('sidebar-timer-slot'),sidebarAccount()));
 }

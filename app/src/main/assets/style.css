@@ -790,7 +790,7 @@ html { overscroll-behavior-y: contain; }
 .nav-sections { display:flex; flex:1 1 auto; min-width:0; min-height:0; justify-content:center; }
 .sidebar-bottom,.desktop-brand { display:none; }
 #app:not(.side-layout) .desktop-brand,#app:not(.side-layout) .sidebar-bottom { display:none; }
-#app:not(.side-layout) .nav-sections .desktop-extra-nav { display:none; }
+#app:not(.side-layout) .nav-sections .reports-link { display:none; }
 #app.side-layout { --desktop-nav:228px; --side-nav:var(--desktop-nav); padding-left:var(--side-nav); min-height:100vh; }
 #app.side-layout.side-compact { --desktop-nav:76px; }
 #app.side-layout .content { padding-bottom:24px; }

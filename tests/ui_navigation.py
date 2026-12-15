@@ -157,6 +157,7 @@ with sync_playwright() as pw:
         dock.locator('[data-timer-control="start"]').click()
         expect(dock).to_have_attribute('data-timer-status','running')
     page.set_viewport_size({'width':320,'height':720})
+    expect(page.locator('.bottom-nav .reports-link')).to_be_hidden()
     assert_dock_action_geometry()
     dock.locator('.dock-toggle').click()
     expect(state_action).to_have_count(0)
@@ -165,6 +166,7 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':393,'height':852})
     page.set_viewport_size({'width':852,'height':393})
     expect(page.locator('#app')).to_have_class(re.compile('side-compact'))
+    expect(page.locator('.nav-sections .reports-link')).to_be_visible()
     account=page.locator('.sidebar-account-row')
     def check_account_layout():
         copy=account.locator('.desktop-account-copy')
@@ -219,6 +221,15 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':1200,'height':720})
     expect(page.locator('#app')).not_to_have_class(re.compile('side-compact'))
     assert dock.locator('.dock-toggle').bounding_box()['height']<=5
+    # Give the fixture enough favourites for overflow with either scroll target.
+    favourites=page.locator('.sidebar-projects')
+    expect(favourites.locator('.sidebar-project').first).to_be_visible()
+    favourites.evaluate("""box=>{
+        while(box.children.length<9){
+            const item=box.firstElementChild.cloneNode(true);
+            item.dataset.testCopy='1';box.append(item);
+        }
+    }""")
     page.set_viewport_size({'width':1200,'height':350})
     shared=page.locator('.sidebar-range > .nav-sections.scroll-all')
     down=page.locator('.sidebar-range > .sidebar-scroll-next.down')
@@ -231,6 +242,21 @@ with sync_playwright() as pw:
     up.click()
     expect(up).to_be_disabled()
     page.set_viewport_size({'width':1200,'height':720})
+    expect(shared).to_have_count(0)
+    sidebar=page.locator('.sidebar-range')
+    sidebar.evaluate("""range=>{
+        const buttons=range.querySelectorAll('.nav-btn');
+        const main=range.querySelectorAll('.nav-sections > .nav-btn').length;
+        const seventh=[...buttons].slice(0,7).reduce((sum,item)=>sum+item.offsetHeight,0)+main+5;
+        range.style.flex='0 0 '+seventh+'px';
+    }""")
+    expect(page.locator('.nav-sections > .sidebar-scroll-next.down')).to_be_visible()
+    sidebar.evaluate("range=>range.style.flexBasis=(range.clientHeight-2)+'px'")
+    expect(shared).to_be_visible()
+    sidebar.evaluate("""range=>{
+        range.querySelectorAll('[data-test-copy]').forEach(item=>item.remove());
+        range.style.removeProperty('flex');
+    }""")
     expect(shared).to_have_count(0)
     check_account_layout()
     expect(account.locator('.identity-id')).to_have_text(['ID 10','ID 2118'])
@@ -432,6 +458,12 @@ with sync_playwright() as pw:
         nav('Настройки');page.locator('.content .menu-item').filter(has_text=menu).click()
         expect(page.locator('.topbar h1')).to_have_text(title)
         panel.wait_for(state='attached');check_header()
+    expect(page.locator('.bottom-nav .reports-link')).to_be_hidden()
+    page.set_viewport_size({'width':852,'height':393})
+    nav('Задачи')
+    nav('Отчёты')
+    expect(page.locator('.topbar h1')).to_have_text('Отчёты')
+    expect(page.locator('.bottom-nav .reports-link')).to_have_attribute('aria-current','page')
     assert not errors,errors
     browser.close()
     print('Adaptive navigation, touch refresh, auto paging and timer dock smoke passed.')
