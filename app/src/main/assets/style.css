@@ -2234,3 +2234,35 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   .content:not(.feed-compact) .notification-card .feed-common {padding-bottom:3px}
   .notification-card .notification-task {margin-block:0}
 }
+
+/* Author, action and time share one wrapping line. */
+.notification-card .notice-meta > .notice-byline {display:contents}
+.notice-meta > .notice-byline > .person-inline {order:-1;max-width:100%;font-weight:550;color:var(--text)}
+.notice-meta .notice-time {margin-inline-start:auto}
+.notice-meta .notice-action {flex:0 1 auto}
+#app.page-shell.side-layout.rail-visible {padding-left:calc(var(--side-nav) + var(--desktop-list))}
+#app.page-shell.side-layout.rail-visible > .desktop-companion {
+  position:fixed;left:var(--side-nav);width:var(--desktop-list);z-index:12;
+  top:var(--desktop-menu-height,0px);bottom:0;display:flex;flex-direction:column;
+  background:var(--surface);border-right:1px solid var(--line);box-sizing:border-box;
+}
+#app.page-shell:not(.rail-visible) > .desktop-companion {display:none}
+#app.page-shell.side-layout:not(.rail-visible) {padding-left:var(--side-nav)}
+#app .desktop-companion .desktop-companion-list {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#app .desktop-companion .desktop-task-link {flex:none}
+#app .desktop-companion .desktop-task-link > .row {display:flex;justify-content:space-between}
+#app .desktop-companion .desktop-task-link .person-inline {min-width:0;overflow:hidden}
+#app .desktop-companion.rail-wide .desktop-task-link {padding:8px 10px;gap:5px}
+#app .desktop-companion.rail-wide :is(.desktop-task-link > strong,.desktop-task-name) {font-size:14px;-webkit-line-clamp:3}
+#app .desktop-companion.rail-wide .feed-rail-summary {font-size:13px;line-height:1.4;-webkit-line-clamp:5}
+#app .desktop-companion.rail-wide :is(.rail-byline,.task-last-activity) {font-size:12px}
+#app .desktop-companion.rail-wide .avatar {width:24px;min-width:24px;height:24px}
+.rail-resize {
+  position:absolute;right:-5px;top:0;bottom:0;width:10px;cursor:col-resize;
+  touch-action:none;user-select:none;z-index:2;
+}
+.rail-resize::after {
+  content:"";position:absolute;inset:calc(50% - 24px) 3px;border-radius:4px;
+  background:var(--muted);opacity:.45;
+}
+.rail-resize:is(:hover,:active,:focus-visible)::after {opacity:1;background:var(--accent);inset-block:0}

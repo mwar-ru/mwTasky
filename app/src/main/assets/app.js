@@ -737,7 +737,47 @@ function login(error = '', stored = false) {
         desktopStorageWarning?info('Защищённое хранилище недоступно: подключения сохраняются только до выхода. '+desktopStorageWarning):p('Ключи хранятся зашифрованно на этом устройстве. Текст токена обратно в интерфейс не передаётся.', 'footnote'),
         b('Настройки обновлений',updateSettings,'secondary full')));
 }
-async function startSession(data, profileId) {
+// Device-local navigation only. Never persist a form, query text or history snapshot.
+const resumeScopes=new Map(Object.entries({
+    tasks:'tasks:read',task:'tasks:read',projects:'projects:read',board:'projects:read',
+    notifications:'notifications:read',reports:'reports:read',reportProject:'reports:read',
+    people:'account:read',custom:'tasks:read',timer:'tasks:read',more:null,
+    connections:null,account:null,deviceFeed:null,aiSettings:null
+}));
+function resumeKey(){
+    return 'mwTasky.lastScreen:'+JSON.stringify([activeProfileId,me.account.id,me.user.id]);
+}
+function safeScreen(value){
+    const name=value?.name;
+    if(!resumeScopes.has(name)||!can(resumeScopes.get(name)))return null;
+    const screen={name};
+    if(['task','board','reportProject'].includes(name)){
+        const id=Number(value.id);
+        if(!Number.isSafeInteger(id)||id<1)return null;
+        screen.id=id;
+    }
+    if(name==='task'&&['comments','feed'].includes(value.panel))screen.panel='comments';
+    return screen;
+}
+function rememberScreen(){
+    if(!me||!activeProfileId)return;
+    const screen=safeScreen(route);
+    try{if(screen)localStorage.setItem(resumeKey(),JSON.stringify(screen));}catch{}
+}
+function resumeScreen(){
+    if(!activeProfileId)return false;
+    try{
+        const saved=safeScreen(JSON.parse(localStorage.getItem(resumeKey())));
+        if(!saved)return false;
+        const parent={task:'tasks',board:'projects',reportProject:'reports',account:'more',
+            aiSettings:'more',deviceFeed:'more',connections:'more',custom:'more',people:'more'}[saved.name];
+        const target=normalizedRoute(saved.name,saved);
+        if(parent)history.push({route:{name:parent},context:filterContext(),scroll:0});
+        route=target;
+        return true;
+    }catch{return false;}
+}
+async function startSession(data, profileId, resume=false) {
     clearSession();
     me = data;
     activeProfileId = profileId || null;
@@ -766,7 +806,8 @@ async function startSession(data, profileId) {
             feedWatch.local=new Set(saved.ids||[]);
         }catch{if(epoch!==session)return;toast('Не удалось загрузить локальные отметки прочтения.');}
     }
-    draw();
+    const resuming=resume&&resumeScreen();
+    draw({resuming});
     if(can('notifications:read')&&!window.__fixtureDisableAutoRefresh){
         void scanNotifications();
     }
@@ -825,7 +866,7 @@ async function boot() {
         const result = await native('send', A.request('getMe'));
         if (epoch !== session) return;
         const data = validMe(normalizeResponse(result));
-        const started=startSession(data,result.profileId||activeProfileId);
+        const started=startSession(data,result.profileId||activeProfileId,true);
         historyEpoch=session;
         await started;
     } catch (error) { if (epoch === session) login(errText(error), true); }
@@ -1134,21 +1175,68 @@ function setupSidebarRange(range){
     range.measureSidebar=()=>{if(box)for(const project of box.children)observer.observe(project);measure();};
     range.measureSidebar();
 }
+let preferredRailWidth=0;
+try{preferredRailWidth=Number(localStorage.getItem('mwTasky.railWidth'))||0;}catch{}
+function sizeRail(panel){
+    const side=sideLayout();
+    const navWidth=side?parseFloat(getComputedStyle(app).getPropertyValue('--desktop-nav'))||0:0;
+    const reserve=route.name==='task'?832:route.name==='board'?1080:route.name==='notifications'?640:860;
+    const max=Math.min(800,Math.floor(app.clientWidth-navWidth-reserve));
+    const show=!!panel&&side&&max>=260&&(desktop||innerWidth>=1100&&innerWidth>innerHeight);
+    app.classList.toggle('rail-visible',show);
+    app.classList.toggle('task-priority',!!panel&&!show);
+    if(!show){app.style.removeProperty('--desktop-list');return;}
+    const width=Math.min(max,Math.max(260,preferredRailWidth||(route.name==='task'?288:320)));
+    app.style.setProperty('--desktop-list',width+'px');
+    panel.classList.toggle('rail-wide',width>=420);
+    if(panel.loadWhenVisible){
+        const load=panel.loadWhenVisible;
+        panel.loadWhenVisible=null;
+        void load();
+    }
+    const handle=panel.querySelector('.rail-resize');
+    if(handle){
+        handle.setAttribute('aria-valuemax',String(max));
+        handle.setAttribute('aria-valuenow',String(width));
+    }
+}
+function resizableRail(panel){
+    if(!panel||!desktop)return panel;
+    const grip=h('div',{class:'rail-resize',role:'separator',tabindex:0,'aria-label':'Ширина бокового списка',
+        'aria-orientation':'vertical','aria-valuemin':'260',title:'Потяните для изменения ширины. Двойной щелчок — исходная ширина'});
+    panel.append(grip);
+    const resize=value=>{
+        preferredRailWidth=value?Math.max(260,Math.min(Number(grip.getAttribute('aria-valuemax')),Math.round(value))):0;
+        sizeRail(panel);
+    };
+    const save=()=>{try{localStorage.setItem('mwTasky.railWidth',String(preferredRailWidth));}catch{}};
+    let drag;
+    grip.addEventListener('pointerdown',event=>{
+        if(event.button!==0||drag)return;
+        event.preventDefault();
+        grip.setPointerCapture(event.pointerId);
+        drag={id:event.pointerId,x:event.clientX,width:panel.offsetWidth};
+    });
+    grip.addEventListener('pointermove',event=>{
+        if(drag?.id===event.pointerId)resize(drag.width+event.clientX-drag.x);
+    });
+    grip.addEventListener('lostpointercapture',()=>{drag=null;save();});
+    grip.addEventListener('dblclick',()=>{resize(0);save();});
+    grip.addEventListener('keydown',event=>{
+        if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+        event.preventDefault();event.stopPropagation();
+        resize(event.key==='Home'?260:event.key==='End'?800:panel.offsetWidth+(event.key==='ArrowRight'?16:-16));
+        save();
+    });
+    return panel;
+}
 function syncLayout(){
     if(innerWidth>900||!sideLayout())sidebarOverlay=false;
     app.classList.toggle('sidebar-overlay',sidebarOverlay);
     const side=sideLayout(),compact=compactSidebar();
     const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
-    // Reserve the task-page container's 800px breakpoint plus a scrollbar.
-    // The compact navigation and the temporary overlay both occupy the narrow rail.
-    const taskWithList=side&&route.name==='task'&&!!app.querySelector(':scope > .desktop-companion');
-    const navWidth=taskWithList?parseFloat(getComputedStyle(app).getPropertyValue('--desktop-nav')):0;
-    const room=app.clientWidth-navWidth-832;
-    app.classList.toggle('task-priority',taskWithList&&!(room>=260));
-    if(taskWithList&&room>=260)app.style.setProperty('--desktop-list',Math.min(room,288)+'px');
-    else app.style.removeProperty('--desktop-list');
-
+    sizeRail(app.querySelector(':scope > .desktop-companion'));
     const navRoot=app.querySelector('.bottom-nav');
     if(navRoot){
         if(['reports','reportProject'].includes(route.name)){
@@ -1259,27 +1347,33 @@ function groupFeedRows(rows){
         start=end;
     }
 }
-function feedCompanion(){
-    const recent=route.name==='notifications';
+function feedCompanion(recent=route.name!=='task'){
     const list=div('desktop-companion-list');
     const panel=h('aside',{class:'desktop-companion feed-companion','aria-label':recent?'Недавние задачи':'Лента'},
         div('desktop-companion-head',H(recent?'Недавние задачи':'Лента'),recent?null:b('К ленте',back,'quiet')),list);
-    const open=(id,replace,feedId)=>go('task',{id,fromFeed:true,feedId},replace);
+    const open=(id,replace,feedId)=>go('task',{id,fromFeed:!recent||route.name==='notifications',feedId},replace);
     if(recent){
         const ids=[...preferences.recentTaskIds],epoch=session;
-        const show=tasks=>replace(list,...(tasks.length?tasks.map(task=>b([h('strong',{text:task.title}),status(task.state)],
-            ()=>open(task.id,false),'desktop-task-link')):[empty('Недавних задач нет.')]));
+        const show=tasks=>replace(list,...(tasks.length?tasks.map(task=>b([h('strong',{text:task.title||'Задача #'+task.id}),
+            row(task.resp_id?userBadge(task.resp_id):null,status(task.state))],
+            ()=>{if(route.name!=='task'||Number(task.id)!==Number(route.id))open(task.id,route.name==='task');},
+            'desktop-task-link'+(route.name==='task'&&Number(task.id)===Number(route.id)?' active':''))):[empty(ids.length?'Недавних задач нет.':'Нет активных задач.')]));
         const cached=ids.map(id=>timerTasks.get(String(id))).filter(Boolean);
-        show(cached);
-        if(cached.length<ids.length){
-            const load=()=>loadRecentTasks(ids,()=>epoch===session&&panel.isConnected)
+        panel.loadWhenVisible=()=>show(cached);
+        if(!ids.length||cached.length<ids.length){
+            if(!ids.length){
+                panel.querySelector('h2').textContent='Мои активные задачи';
+                panel.setAttribute('aria-label','Мои активные задачи');
+            }
+            const load=()=> (ids.length?loadRecentTasks(ids,()=>epoch===session&&panel.isConnected):
+                call('listTasks',{query:{'resp_id[]':[me.user.id],'state[]':['open'],limit:12}}).then(result=>result.tasks||[]))
                 .then(tasks=>{if(epoch===session&&panel.isConnected)show(tasks);})
                 .catch(error=>{if(panel.isConnected)replace(list,p(errText(error),'error'),b('Повторить',load,'quiet'));});
-            // Only hydrate a visible rail, including after rotating the device.
-            const observer=new IntersectionObserver(entries=>{
-                if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();void load();}
-            });
-            observer.observe(panel);
+            // Defer all requests until the pane actually fits on screen.
+            panel.loadWhenVisible=()=>{
+                if(cached.length)show(cached);else list.append(busyBox());
+                return load();
+            };
         }
     }else{
         const source=history.at(-1),events=source?.feedEvents||[];
@@ -1312,8 +1406,11 @@ function feedCompanion(){
 }
 function desktopCompanion(){
     if(can('tasks:read')&&(route.name==='notifications'||(route.name==='task'&&route.fromFeed&&history.at(-1)?.feedEvents)))return feedCompanion();
-    if(!desktop||route.name!=='task'||!can('tasks:read'))return null;
-    const previous=desktopPreviousList(),ids=previous?[...previous.snapshot.node.querySelectorAll('[data-task-row-id]')].map(n=>Number(n.dataset.taskRowId)):preferences.recentTaskIds;
+    if(!can('tasks:read'))return null;
+    if(route.name!=='task')return feedCompanion();
+    const previous=desktopPreviousList();
+    if(!desktop||!previous)return feedCompanion(true);
+    const ids=[...previous.snapshot.node.querySelectorAll('[data-task-row-id]')].map(n=>Number(n.dataset.taskRowId));
     const selected=[...new Set(ids)].filter(id=>timerTasks.has(String(id))).slice(0,300);
     if(timerTasks.has(String(route.id))&&!selected.includes(Number(route.id)))selected.unshift(Number(route.id));
     const title=previous?.previous.route.name==='board'?'Задачи проекта':previous?taskPresets.find(x=>x[0]===taskFilters.preset)?.[1]||'Задачи':'Недавние задачи';
@@ -1327,7 +1424,7 @@ function desktopCompanion(){
     if(!selected.length)add(list,empty('Откройте список задач, чтобы переключаться между ними здесь.'));
     return panel;
 }
-function refreshDesktopCompanion(){if(!desktop||route.name!=='task'||app.querySelector('.feed-companion'))return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;if(old)old.replaceWith(next);else app.append(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
+function refreshDesktopCompanion(){if(!desktop||route.name!=='task'||app.querySelector('.feed-companion,.rail-resize:active'))return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;resizableRail(next);if(old)old.replaceWith(next);else app.append(next);sizeRail(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
 // Navigation belongs to the scrolling pane, not to an individual list page.
 // Keep controls outside the scrollable content so they never extend its height.
 let releaseScrollControls=()=>{};
@@ -1412,11 +1509,12 @@ function attachScrollControls(page){
     return release;
 }
 function renderShell(main){
+    rememberScreen();
     releaseScrollControls();
     taskHeaderResize?.disconnect();
     aiClose();
     const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;
-    const companion=desktopCompanion();
+    const companion=resizableRail(desktopCompanion());
     app.classList.add('page-shell');
     if(desktop){app.classList.add('desktop-session');app.classList.toggle('desktop-companion-open',!!companion);}
     const scroll=div('page-scroll',main);
@@ -1934,6 +2032,9 @@ function draw(options = {}) {
         view.stageFailed=true;
         if(!alive())return;
         const entity=view.route.name==='task'?'Задача':(['board','reportProject'].includes(view.route.name)?'Проект':null);
+        if(options.resuming&&entity&&currentView===view&&[403,404].includes(error.status)){
+            if(back()){toast('Не удалось восстановить экран. '+entity+' #'+view.route.id+' — нет доступа или запись удалена.');return;}
+        }
         if(error.status===404&&entity&&currentView===view&&!smooth&&history.length){
             const message=entity+' #'+view.route.id+(entity==='Задача'?' не найдена.':' не найден.');
             if(back()){toast(message);return;}
@@ -5867,7 +5968,7 @@ async function taskScreen(host, alive, currentRoute) {
     const result = await call('getTask', {path:{task_id:currentRoute.id}});
     if (!alive()) return;
     const task = result.task;
-    if (!task) throw Error('Карточка задачи отсутствует в ответе');
+    if (!task) throw Object.assign(Error('Карточка задачи отсутствует в ответе'),{status:404});
     if(desktop&&currentView?.node===host&&host.isConnected)refreshDesktopCompanion();
     const owner=currentView;if(owner&&owner.node===host)owner.watches.push({id:'getTask',args:{path:{task_id:currentRoute.id}},value:JSON.stringify(result)});
     rememberRecentTask(task.id);
@@ -5906,7 +6007,7 @@ async function taskScreen(host, alive, currentRoute) {
         }
         if(reset){
             currentRoute.panel=panel;
-            if(currentView===owner)route.panel=panel;
+            if(currentView===owner){route.panel=panel;rememberScreen();}
             if(panel==='comments')thread.scrollTop=thread.scrollHeight;
             const scroll=pageScroller();
             if(scroll&&getComputedStyle(thread).overflowY!=='auto')scroll.scrollTo(0,panel==='comments'?scroll.scrollHeight:0);
@@ -6774,7 +6875,7 @@ async function boardScreen(host, alive, currentRoute) {
     if (!alive()) return;
     if(currentView?.node===host)currentView.watches.push({id:'listProjects',args:{query:{id:currentRoute.id,limit:1}},value:JSON.stringify(result)});
     const project = result.projects?.[0];
-    if (!project) throw Error('Проект не найден');
+    if (!project) throw Object.assign(Error('Проект не найден'),{status:404});
     const columns = (project.stages || []).slice().sort((a, b) => (a.sort || 0) - (b.sort || 0));
     const mode=currentRoute.mode==='list'?'list':'board';
     const choice=currentRoute;

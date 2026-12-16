@@ -1148,9 +1148,9 @@ with sync_playwright() as pw:
     def assert_feed_header():
         expect(meta).to_have_count(1)
         layout=meta.evaluate('''el=>{
-            const boxes=['.notice-action','.user-name','.notice-time'].map(s=>el.querySelector(s).getBoundingClientRect());
+            const boxes=['.user-name','.notice-action','.notice-time'].map(s=>el.querySelector(s).getBoundingClientRect());
             const centers=boxes.map(r=>r.y+r.height/2);
-            return {delta:Math.max(...centers)-Math.min(...centers),gap:boxes[2].left-boxes[1].right};
+            return {delta:Math.max(...centers)-Math.min(...centers),gap:Math.min(boxes[1].left-boxes[0].right,boxes[2].left-boxes[1].right)};
         }''')
         assert layout['delta']<2 and layout['gap']>=4,layout
     page.set_viewport_size({'width':540,'height':852})
@@ -1395,6 +1395,25 @@ with sync_playwright() as pw:
     desktop_page.add_script_tag(content=(assets/'app.js').read_text())
     # Genuine pointer hover: a transparent task card must change its fill,
     # keep the wallpaper visible, and revert on mouse leave in both themes.
+    desktop_page.locator('.task-row[data-task-row-id="5513"]').wait_for()
+    rail=desktop_page.locator('.desktop-companion')
+    expect(rail).to_be_hidden()
+    assert rail.locator('.desktop-companion-list').evaluate('el=>!el.childElementCount')
+    desktop_page.set_viewport_size({'width':1680,'height':860})
+    grip=rail.locator('.rail-resize')
+    expect(grip).to_be_visible()
+    before=rail.bounding_box()['width']
+    box=grip.bounding_box()
+    x,y=box['x']+box['width']/2,box['y']+100
+    desktop_page.mouse.move(x,y)
+    desktop_page.mouse.down()
+    desktop_page.mouse.move(x+120,y,steps=6)
+    desktop_page.mouse.up()
+    assert rail.bounding_box()['width']>before+90
+    grip.dblclick()
+    assert abs(rail.bounding_box()['width']-before)<2
+    desktop_page.set_viewport_size({'width':1000,'height':650})
+    expect(rail).to_be_hidden()
     hover_row=desktop_page.locator('.task-row[data-task-row-id="5513"]')
     hover_row.wait_for()
     for scheme in ['light','dark']:
@@ -1441,6 +1460,33 @@ with sync_playwright() as pw:
     desktop_page.get_by_role('button',name='Сбросить масштаб превью Макет в описании',exact=True).click()
     assert not desktop_errors, desktop_errors
     desktop_page.close()
+    # Cold start with a fresh JS context and only device storage carried over.
+    def restart(saved=None):
+        screen=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True)
+        screen.set_content(html)
+        screen.evaluate('''saved=>{
+            window.__fixtureDisableAutoRefresh=true;
+            window.__fixtureManualPagination=true;
+            const store=window.__screenStore={...(saved||{})};
+            Object.defineProperty(window,'localStorage',{configurable:true,value:{
+                getItem:k=>store[k]??null,setItem:(k,v)=>store[k]=String(v),removeItem:k=>delete store[k]
+            }});
+        }''',saved)
+        for path in [assets/'spec.js',assets/'project-icons.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'reports.js',assets/'ui-state.js']:
+            screen.add_script_tag(content=path.read_text())
+        screen.evaluate('window.__taskyFixture.seedProfiles()')
+        screen.add_script_tag(content=(assets/'app.js').read_text())
+        return screen
+    original=restart()
+    original.locator('.task-row[data-task-row-id="5513"] .task-row-main').click()
+    original.get_by_role('button',name=re.compile('^Комментарии')).click()
+    state=original.evaluate('window.__screenStore')
+    original.close()
+    reopened=restart(state)
+    expect(reopened.locator('.task-topbar .task-name')).to_have_text('Подготовить договор для клиента')
+    expect(reopened.locator('.task-workspace')).to_have_attribute('data-panel','comments')
+    reopened.close()
+
     print(
         'UI smoke test passed: invalid key, login, cursor paging, responsive/dark lists, '
         'review/done/deferred/overdue presets, explicit personal scope, project directory paging, '
