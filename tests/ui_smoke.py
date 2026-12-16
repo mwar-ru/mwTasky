@@ -1099,6 +1099,7 @@ with sync_playwright() as pw:
     expect(page.locator('.filter-panel')).to_be_hidden()
 
     page.evaluate('''window.__fixtureExtraNotifications=[
+        {id:'inline-meta',type:'task_event',title:'Добавлен комментарий',owner_id:17,task_id:5516,date:'2026-12-05 11:21:00',data:{}},
         {id:'like-event',type:'task_comment_reaction_added',owner_id:10,task_id:5513,date:'2026-12-05 11:20:00',data:{reaction:'like'}},
         {id:'removed-event',type:'task_comment_reaction_removed',owner_id:17,task_id:5513,date:'2026-12-05 11:19:00',data:{reaction:{emoji:'🔥'}}},
         {id:'active',readed:0,type:'status_changed_actived',title:'Изменение задачи',owner_id:10,task_id:5513,date:'2026-12-05 11:10:00',data:{old_val:'deferred',new_val:'open'}},
@@ -1142,8 +1143,22 @@ with sync_playwright() as pw:
     page.get_by_text('Вас упомянули в комментарии', exact=True).wait_for()
     expect(page.locator('.feed-event-body strong')).to_have_text('Проверьте договор')
     expect(page.locator('.content')).to_have_class(re.compile(r'feed-compact'))
-    assert page.locator('.feed-event-body').first.evaluate("el=>el.getBoundingClientRect().height<=parseFloat(getComputedStyle(el).lineHeight)*2+1")
+    assert page.locator('.feed-event-body').first.evaluate("el=>el.getBoundingClientRect().height<=parseFloat(getComputedStyle(el).lineHeight)+1")
+    meta=page.locator('.notification-card .notice-meta').filter(has_text='Добавлен комментарий')
+    def assert_feed_header():
+        expect(meta).to_have_count(1)
+        layout=meta.evaluate('''el=>{
+            const boxes=['.notice-action','.user-name','.notice-time'].map(s=>el.querySelector(s).getBoundingClientRect());
+            const centers=boxes.map(r=>r.y+r.height/2);
+            return {delta:Math.max(...centers)-Math.min(...centers),gap:boxes[2].left-boxes[1].right};
+        }''')
+        assert layout['delta']<2 and layout['gap']>=4,layout
+    page.set_viewport_size({'width':540,'height':852})
+    assert_feed_header()
     button('Полный текст').click()
+    assert_feed_header()
+    page.set_viewport_size({'width':393,'height':852})
+    assert_no_horizontal_overflow()
     expect(page.locator('.content')).not_to_have_class(re.compile(r'feed-compact'))
     expect(page.locator('.feed-event-body pre code')).to_have_text('value = 1')
     expect(page.locator('.feed-event-body')).to_contain_text('Конец полного комментария без сокращения.')

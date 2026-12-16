@@ -6939,6 +6939,15 @@ function feedSelection(filter,live,analysis=false,backoff={until:0}){
     }
     return {query,prepare,accept,tasks,unavailable};
 }
+function feedTimestamp(value){
+    const full=dateText(value);
+    const time=h('time',{class:'notice-time muted',title:full,'aria-label':full});
+    const parts=/^([0-9]{2}[.][0-9]{2})[.]([0-9]{4})( [0-9]{2}:[0-9]{2})$/.exec(full);
+    if(parts&&Number(parts[2])===new Date().getFullYear()){
+        time.append(parts[1],h('span',{class:'notice-year',text:'.'+parts[2]}),parts[3]);
+    }else time.textContent=full;
+    return time;
+}
 function notificationsScreen(host,alive){
     const f=notificationFilters;host.classList.toggle('feed-compact',preferences.feedDisplay!=='full');
     const mode=div('chips feed-display-switch');
@@ -6967,9 +6976,9 @@ function notificationsScreen(host,alive){
         const reaction=reactionEvent(e),owner=reaction?.actor||e.owner_id;
         const heading=reaction?[
             row(h('strong',{class:'reaction-event'},reaction.actor?[userBadge(reaction.actor),' '+reaction.phrase]:reaction.title)),
-            h('time',{class:'muted',text:dateText(e.date)})
-        ]:[row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted notice-byline'},userBadge(e.owner_id),h('time',{text:dateText(e.date)}))];
-        const body=div('grow notice-content',heading,e.task_id?notificationTaskLine(e.task_id):null,detail,fullState);
+            feedTimestamp(e.date)
+        ]:[row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted notice-byline'},userBadge(e.owner_id),feedTimestamp(e.date))];
+        const body=div('grow notice-content',div('notice-meta',heading),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState);
         heading[0].classList.add('notice-action');
         heading[1].classList.add('notice-when');
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),body,e.task_id&&can('tasks:read')?ico('chevron'):null);
