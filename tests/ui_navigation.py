@@ -436,6 +436,22 @@ with sync_playwright() as pw:
     button('Применить').click()
     expect(page.locator('.content .list-summary')).to_have_text('Найдено: 61')
     expect(page.locator('.content .notification-card')).to_have_count(61)
+    # Notifications 29 and 30 are on opposite sides of the page boundary.
+    notices=page.locator('.content .notification-card')
+    expect(notices.locator('.feed-run-size')).to_have_text(['3','2','2'])
+    assert notices.evaluate_all("rows=>rows.slice(27,36).map(r=>r.dataset.feedPart)")==['single','first','middle','last','first','last','first','last','single']
+    # Shared task, shared author, then both. Missing IDs never match.
+    expect(notices.nth(28).locator('.feed-common .notification-task')).to_be_visible()
+    expect(notices.nth(29).locator('.notice-byline .person-inline')).to_be_visible()
+    expect(notices.nth(30).locator('.notification-task')).to_be_hidden()
+    expect(notices.nth(30).locator('.notice-when time')).to_be_visible()
+    expect(notices.nth(31).locator('.feed-common .person-inline')).to_be_visible()
+    expect(notices.nth(32).locator('.notice-byline .person-inline')).to_be_hidden()
+    expect(notices.nth(32).locator('.notification-task')).to_be_visible()
+    expect(notices.nth(33).locator('.feed-common .person-inline')).to_be_visible()
+    expect(notices.nth(33).locator('.feed-common .notification-task')).to_be_visible()
+    expect(notices.nth(34).locator('.notice-byline .person-inline')).to_be_hidden()
+    expect(notices.nth(34).locator('.notification-task')).to_be_hidden()
     pages=[q for q in requests('listNotifications')[start:] if 'created_from' in q]
     assert [q.get('before_id') for q in pages]==[None,['66f1c0a2b3e4d5f6a7b8c9d2'],['66f1c0a2b3e4d5f6a7b8c9d1']],pages
     assert all(q.get('limit')==['30'] for q in pages),pages

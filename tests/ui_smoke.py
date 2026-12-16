@@ -1110,6 +1110,13 @@ with sync_playwright() as pw:
     nav('Лента')
     activated=page.locator('.content .notification-card').filter(has_text='Статус задачи изменен: В работе')
     expect(activated).to_have_count(2)
+    # A common task keeps each distinct action and its actor.
+    expect(activated.first.locator('.notification-task')).to_be_hidden()
+    expect(activated.first.locator('.notice-byline .person-inline')).to_be_visible()
+    expect(activated.last.locator('.notice-byline .person-inline')).to_be_hidden()
+    expect(activated.last.locator('.notice-when time')).to_be_visible()
+    assert activated.last.evaluate("el=>getComputedStyle(el).borderTopWidth==='1px'")
+
     added=page.locator('.notification-card .reaction-event').filter(has_text='поставил реакцию 👍')
     expect(added.locator('.user-name')).to_have_text('Иван Петров')
     removed=page.locator('.notification-card .reaction-event').filter(has_text='снял реакцию 🔥')

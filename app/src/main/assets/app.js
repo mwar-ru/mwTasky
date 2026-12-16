@@ -1211,6 +1211,54 @@ function sidebarAccount(){
             h('span',{class:'workspace-name',text:account.name}),identityId(account,'Рабочее пространство')));
 }
 function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
+// Keep one focusable row per event. Recompute runs over the entire visible
+// sequence, including page boundaries and previously reused list nodes.
+function groupFeedRows(rows){
+    const matches=(a,b)=>/^[1-9][0-9]*$/.test(a)&&String(a)===String(b);
+    let tone=0;
+    for(let start=0;start<rows.length;){
+        const first=rows[start].feedEntry;
+        if(!first){start++;continue;}
+        // A heading must be true for every action beneath it.
+        let end=start+1,actor=true,task=true;
+        while(end<rows.length){
+            const next=rows[end].feedEntry;
+            if(!next)break;
+            const sameActor=actor&&matches(first.owner,next.owner);
+            const sameTask=task&&matches(first.id,next.id);
+            if(!sameActor&&!sameTask)break;
+            actor=sameActor;task=sameTask;end++;
+        }
+        const count=end-start;
+        for(let i=start;i<end;i++){
+            const item=rows[i],e=item.feedEntry;
+            const part=count===1?'single':i===start?'first':i===end-1?'last':'middle';
+            item.dataset.cardTone=String(tone%2);
+            item.dataset.feedPart=part;
+            const previous=i>start?rows[i-1].feedEntry:null;
+            item.classList.toggle('repeat-actor',count>1&&(actor||matches(previous?.owner,e.owner)));
+            item.classList.toggle('repeat-task',count>1&&(task||matches(previous?.id,e.id)));
+            const key=part==='first'?[actor?first.owner:'',task?first.id:'',count].join(':'):'';
+            if((item._feedKey||'')!==key){
+                item._feedHeader?.remove();
+                item._feedKey=key;
+                item._feedHeader=null;
+                if(key){
+                    const header=div('feed-common',actor?userBadge(first.owner):null,
+                        task?notificationTaskLine(first.id):null,
+                        h('span',{class:'feed-run-size',text:count,title:'Событий подряд: '+count}));
+                    item._feedHeader=header;
+                    item.prepend(header);
+                }
+            }
+            if(i!==start){
+                item.setAttribute('aria-label',[e.owner?userName(e.owner):'Tasky',e.id?notificationTaskText(e.id):'',e.summary,e.date].filter(Boolean).join(' · '));
+            }else item.removeAttribute('aria-label');
+        }
+        tone++;
+        start=end;
+    }
+}
 function feedCompanion(){
     const recent=route.name==='notifications';
     const list=div('desktop-companion-list');
@@ -1239,7 +1287,7 @@ function feedCompanion(){
         for(const e of events){
             const selected=route.feedId?route.feedId===e.feedId:e.id&&Number(e.id)===Number(route.id);
             const item=b([
-                div('rail-byline',e.owner?userAvatar(e.owner,{size:'small'}):null,e.owner?userLabel(e.owner):'Tasky',
+                div('rail-byline',h('span',{class:'rail-author'},e.owner?userAvatar(e.owner,{size:'small'}):null,e.owner?userLabel(e.owner):'Tasky'),
                     h('time',{text:e.date}),noticeDot(notificationState({id:e.feedId,readed:e.readed}))),
                 h('strong',{text:e.id?notificationTaskText(e.id):e.title}),
                 p(e.summary||e.title,'feed-rail-summary')
@@ -1248,10 +1296,12 @@ function feedCompanion(){
                 if(e.id)open(e.id,true,e.feedId);
                 else modal('Уведомление',p(e.summary||e.title));
             },'desktop-task-link rail-notice'+(selected?' active':''),{'aria-current':selected?'page':undefined});
+            item.feedEntry=e;
             item.dataset.noticeId=String(e.feedId);
             if(selected)current=item;
             list.append(item);
         }
+        groupFeedRows([...list.children]);
         requestAnimationFrame(()=>{
             if(!list.isConnected)return;
             if(source?.railTop!=null)list.scrollTop=source.railTop;
@@ -3846,9 +3896,10 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
         (prev?changed:fresh).add(e.key);
         return node;
     });
+    if(list.dataset.listScope==='listNotifications:events')groupFeedRows(desired);
     let stripe=0;
     for(const node of desired){
-        if(node.matches('.task-row,.board-task,.project-card,.notification-card,.person-card')){
+        if(node.matches('.task-row,.board-task,.project-card,.person-card')){
             node.dataset.cardTone=String(stripe%2);
             stripe++;
         }
@@ -6917,8 +6968,11 @@ function notificationsScreen(host,alive){
         const heading=reaction?[
             row(h('strong',{class:'reaction-event'},reaction.actor?[userBadge(reaction.actor),' '+reaction.phrase]:reaction.title)),
             h('time',{class:'muted',text:dateText(e.date)})
-        ]:[row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted'},userBadge(e.owner_id),h('span',{text:dateText(e.date)}))];
-        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),div('grow',heading,e.task_id?notificationTaskLine(e.task_id):null,detail,fullState),e.task_id&&can('tasks:read')?ico('chevron'):null);
+        ]:[row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted notice-byline'},userBadge(e.owner_id),h('time',{text:dateText(e.date)}))];
+        const body=div('grow notice-content',heading,e.task_id?notificationTaskLine(e.task_id):null,detail,fullState);
+        heading[0].classList.add('notice-action');
+        heading[1].classList.add('notice-when');
+        const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),body,e.task_id&&can('tasks:read')?ico('chevron'):null);
         const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
         node.feedEntry={id:e.task_id,feedId:e.id,owner,readed:e.readed,title,
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};

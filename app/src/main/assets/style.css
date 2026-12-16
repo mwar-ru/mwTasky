@@ -2152,3 +2152,49 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 }
 .link-copy-menu > button {display:block;width:100%;text-align:left;color:inherit}
 .md-link {-webkit-touch-callout:none}
+
+/* Each event keeps its own target and unread state within a visual group. */
+.feed-run-size:not([hidden]) {
+  flex:none; margin-inline-start:auto; min-width:22px; padding:2px 6px;
+  border-radius:12px; background:var(--tint); color:var(--accent-ink);
+  text-align:center; font-size:11px; line-height:1.35; font-weight:650;
+}
+#app :is(.notification-card,.rail-notice):is([data-feed-part=first],[data-feed-part=middle]) {
+  border-bottom:0; border-bottom-left-radius:0; border-bottom-right-radius:0;
+}
+#app :is(.notification-card,.rail-notice):is([data-feed-part=middle],[data-feed-part=last]) {
+  margin-top:-3px; border-top-left-radius:0; border-top-right-radius:0;
+  border-top:1px solid var(--line);
+  border-top-color:color-mix(in srgb,var(--text) 20%,transparent);
+}
+#app .notification-card[data-feed-part]:not([data-feed-part=single]) {padding-block:7px;gap:8px}
+.feed-common {
+  display:flex;align-items:center;gap:4px 9px;min-width:0;flex-wrap:wrap;
+  padding-bottom:5px;border-bottom:1px solid var(--element-line,var(--line));font-size:12px;
+}
+.feed-common .notification-task {margin:0;flex:1 1 11em;overflow-wrap:anywhere;font-weight:600}
+.feed-common .person-inline {font-weight:600;overflow-wrap:anywhere}
+#app .notification-card[data-feed-part=first] {flex-wrap:wrap;row-gap:5px}
+.notification-card > .feed-common {flex:0 0 100%}
+.notification-card.repeat-task .notice-content > .notification-task,
+.notification-card.repeat-actor .notice-byline > .person-inline,
+.notification-card.repeat-actor .notice-action > .reaction-event > .person-inline {display:none}
+#app .notification-card[data-feed-part]:not([data-feed-part=single]) > .notice-content {
+  display:flex;flex-flow:row wrap;align-items:center;gap:3px 8px;
+}
+.notice-content > .notice-action {min-width:0;overflow-wrap:anywhere}
+.notice-content > .notice-when {font-size:11px;white-space:nowrap}
+.notification-card.repeat-actor .notice-when {margin-left:auto}
+.notification-card.repeat-actor .notice-content > .notification-task {order:-1;flex-basis:100%;margin:0;font-weight:600;overflow-wrap:anywhere}
+.notification-card.repeat-task:not(.repeat-actor) .notice-byline {order:-1;flex-basis:100%}
+.notification-card.repeat-task .notice-byline time {margin-left:auto}
+.notification-card[data-feed-part]:not([data-feed-part=single]) .notice-content > :is(.feed-event-body,.feed-full-status) {flex-basis:100%;min-width:0}
+.rail-author {display:flex;align-items:center;gap:4px;min-width:0}
+#app .rail-notice.repeat-task > strong,
+#app .rail-notice.repeat-actor .rail-author {display:none}
+@media (orientation:portrait) {
+  #app .content .notification-card[data-feed-part] {padding-block:5px;row-gap:3px}
+  #app .content .notification-card .notice-content {row-gap:2px}
+  .notification-card .feed-common {padding-bottom:3px}
+  .notification-card .notification-task {margin-block:0}
+}
