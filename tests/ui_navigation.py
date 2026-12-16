@@ -502,6 +502,7 @@ with sync_playwright() as pw:
     page.locator('.topbar').get_by_role('button',name='Назад',exact=True).click()
     expect(page.locator('.topbar h1')).to_have_text('Проекты')
     nav('Настройки')
+    expect(dock).to_be_visible()
     expect(page.locator('.settings-identity .identity-id')).to_have_text(['ID 10','ID 2118'])
     task_link.fill('5513')
     expect(page.locator('.filter-lookup [data-result="tasks:5513"]')).to_be_visible()

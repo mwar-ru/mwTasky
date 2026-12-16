@@ -346,7 +346,7 @@ function paintUpdateControls(){
         }
         const check=node.querySelector('.update-check'),install=node.querySelector('.update-install');
         check.disabled=updateUiAction||['checking','downloading','verifying','installing'].includes(phase);
-        install.hidden=phase!=='available'&&phase!=='ready'&&!(phase==='error'&&state.resumable);
+        install.hidden=phase!=='available'&&phase!=='ready'&&!(phase==='error'&&(state.resumable||state.retryDownload));
         install.disabled=updateUiAction;
         const label=phase==='ready'?'Установить обновление':state.manualInstall?'Открыть страницу релиза':state.resumable?'Продолжить загрузку и установить обновление':'Скачать и установить обновление';
         install.title=label;install.setAttribute('aria-label',label);
@@ -4471,7 +4471,7 @@ function refreshTimerDock() {
             native('trayTask',{task}).catch(()=>{dockTraySignature='';});
         }
     }
-    const routeHidden=!model||(!side&&(route.name==='more'||(route.name==='task'&&String(route.id)===String(model.id))));
+    const routeHidden=!model||(!side&&route.name==='task'&&String(route.id)===String(model.id));
     const signature=model?timerSignature(model):null;
     const matches=!!dockCollapsed&&!!signature&&!!model;
     const inHeader=!routeHidden&&!side&&matches&&dockCollapsed.hidden===true;

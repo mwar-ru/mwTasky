@@ -30,7 +30,25 @@ function releaseInfo(data,current,platform,appImage){
     return {tag,current,newer:P.newer(tag,current),notes:P.clip(data.body,32000),page,asset:selected,canInstall:platform==='win32'||platform==='linux'&&!!appImage};
 }
 async function getRelease(current,platform,appImage,{request=N.chromiumRequest}={}){
-    // Only the canonical update channel is queried.
+    try{
+        let url=releaseUrl(ROOTS[0]+'/latest/download/release.json');
+        for(let hop=0;hop<6;hop++){
+            const r=await request(url,{'Cache-Control':'no-cache',Accept:'application/octet-stream'},undefined,{timeout:12000});
+            if(r.status===200){
+                const data=JSON.parse((await N.readLimited(r.body,1024*1024)).toString('utf8'));
+                const info=releaseInfo(data,current,platform,appImage);
+                if(assetNames(platform,appImage).length&&!info.asset)throw Error('Missing release asset');
+                return info;
+            }
+            await N.discard(r.body);
+            if(![301,302,303,307,308].includes(r.status))break;
+            const next=r.headers.get('location');
+            if(!next)break;
+            url=releaseUrl(new URL(next,url).href);
+            if(url.hostname==='api.github.com'||(url.hostname==='github.com'&&
+                !/^[/]mwar-ru[/]mwTasky[/]releases[/]download[/]v[0-9]+[.][0-9]+[.][0-9]+[/]release[.]json$/.test(url.pathname)))break;
+        }
+    }catch{ /* Older releases and temporarily unavailable assets use the API below. */ }
     for(const raw of APIS){
         let url=releaseUrl(raw);
         for(let hop=0;hop<6;hop++){
@@ -118,7 +136,7 @@ async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress
         let response=null,retryable=false;
         try{
             let u=releaseUrl(asset.url);
-            const headers={Accept:'application/octet-stream'};
+            const headers={Accept:'application/octet-stream','Cache-Control':'no-cache'};
             if(count)headers.Range='bytes='+count+'-';
             for(let i=0;i<8;i++){
                 retryable=true;
@@ -133,7 +151,9 @@ async function download(asset,cache,{request=N.chromiumRequest,signal,onProgress
                 await fsp.unlink(tmp);continue;
             }
             if(status!==200&&!(status===206&&count)){
-                retryable=status===408||status>=500;
+                // A cached redirect may point at an expired signed asset URL.
+                // Restart at the canonical release URL, retaining the validated prefix.
+                retryable=status===408||status>=500||(status===403&&u.hostname.endsWith('.githubusercontent.com'));
                 throw Error('Update download HTTP '+(status||0));
             }
             const offset=status===206?count:0;

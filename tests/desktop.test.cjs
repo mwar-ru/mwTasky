@@ -96,9 +96,25 @@ test('canonical channel uses only mwTasky release names',async()=>{
     assert.equal(U.releaseInfo(data,'0.6.24','win32',false).asset.name,name);
     assert.equal(U.releaseInfo({...data,assets:[{...asset,browser_download_url:asset.browser_download_url.replace('/mwar-ru/','/other/')} ]},'0.6.24','win32',false).asset,null);
     const urls=[];const result=await U.getRelease('0.6.25','win32',false,{request:async url=>{urls.push(url.href);return {status:200,body:Readable.from([Buffer.from(JSON.stringify(data))])};}});
-    assert.deepEqual(urls,['https://api.github.com/repos/mwar-ru/mwTasky/releases/latest']);assert.equal(result.asset.name,name);
+    const direct='https://github.com/mwar-ru/mwTasky/releases/latest/download/release.json';
+    const api='https://api.github.com/repos/mwar-ru/mwTasky/releases/latest';
+    assert.deepEqual(urls,[direct]);assert.equal(result.asset.name,name);
+    const fallback=[];
+    const legacy=await U.getRelease('0.6.25','win32',false,{request:async url=>{
+        fallback.push(url.href);
+        return url.href===direct?{status:404,body:null}:{status:200,body:Readable.from([Buffer.from(JSON.stringify(data))])};
+    }});
+    assert.deepEqual(fallback,[direct,api]);assert.deepEqual(legacy.asset,result.asset);
+    const hops=[];
+    const redirected=await U.getRelease('0.6.25','win32',false,{request:async url=>{
+        hops.push(url.href);
+        if(hops.length===1)return {status:302,body:null,headers:{get:()=>'/mwar-ru/mwTasky/releases/download/'+tag+'/release.json'}};
+        if(hops.length===2)return {status:302,body:null,headers:{get:()=>'https://release-assets.githubusercontent.com/abc'}};
+        return {status:200,body:Readable.from([Buffer.from(JSON.stringify(data))])};
+    }});
+    assert.equal(hops.length,3);assert.ok(!hops.includes(api));assert.deepEqual(redirected.asset,result.asset);
     assert.equal(U.releaseInfo({...data,assets:[{...asset,name:'mwTaskyAndroid-Windows-x64.exe',browser_download_url:asset.browser_download_url.replace('mwTasky-Windows','mwTaskyAndroid-Windows')}]},'0.6.25','win32',false).asset,null);
-    const missing=[];await assert.rejects(U.getRelease('0.6.25','win32',false,{request:async url=>{missing.push(url.href);return {status:404,body:null};}}),/HTTP 404/);assert.deepEqual(missing,urls);
+    const missing=[];await assert.rejects(U.getRelease('0.6.25','win32',false,{request:async url=>{missing.push(url.href);return {status:404,body:null};}}),/HTTP 404/);assert.deepEqual(missing,[direct,api]);
     await assert.rejects(U.getRelease('0.6.24','win32',false,{request:async()=>({status:302,headers:{get:()=> 'https://api.github.com/repos/other/mwTasky/releases/latest'},body:null})}),/Invalid release API redirect/);
 });
 
@@ -309,7 +325,7 @@ test('resume the verified release across restarts, redirects and ignored ranges'
     const asset={name,tag,size:data.length,digest:crypto.createHash('sha256').update(data).digest('hex'),
         url:'https://github.com/mwar-ru/mwTasky/releases/download/'+tag+'/'+name};
     const reply=(status,bytes,headers={})=>({status,headers:{get:key=>headers[key]??null},body:Readable.from([bytes])});
-    for(const mode of ['resume','ignored','invalid','416','corrupt']){
+    for(const mode of ['resume','expired','ignored','invalid','416','corrupt']){
         const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-resume-'));
         try{
             await assert.rejects(U.download(asset,dir,{retries:0,request:async()=>reply(200,data.subarray(0,4))}),/interrupted/);
@@ -319,6 +335,8 @@ test('resume the verified release across restarts, redirects and ignored ranges'
             const request=async(u,headers)=>{
                 ranges.push(headers.Range);
                 if(ranges.length===1)return reply(302,Buffer.alloc(0),{location:'https://release-assets.githubusercontent.com/asset'});
+                if(mode==='expired'&&ranges.length===2)return reply(403,Buffer.alloc(0));
+                if(mode==='expired'&&ranges.length===3)assert.equal(u.href,asset.url);
                 if(!headers.Range||mode==='ignored')return reply(200,data);
                 if(mode==='416')return reply(416,Buffer.alloc(0));
                 if(mode==='invalid')return reply(206,data.subarray(3),{'content-range':'bytes 3-9/10'});
@@ -328,6 +346,7 @@ test('resume the verified release across restarts, redirects and ignored ranges'
             if(mode==='corrupt')await assert.rejects(task,/SHA-256/);
             else assert.deepEqual(fs.readFileSync(await task),data);
             assert.deepEqual(ranges.slice(0,2),['bytes=4-','bytes=4-']);
+            if(mode==='expired')assert.deepEqual(ranges.slice(2),['bytes=4-']);
             if(mode==='invalid'||mode==='416')assert.deepEqual(ranges.slice(2),[undefined]);
             assert.equal(progress[0],40);
             assert.equal(await U.partialSize(asset,dir),0);

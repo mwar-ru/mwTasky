@@ -227,13 +227,23 @@ function run(options={}){
             updateReady={info:{tag:asset.tag,current:app.getVersion(),newer:true,canInstall:true,asset,notes:P.clip(info.notes,32000),page:U.releasePage(asset.tag)},file,installerStarted:info.installerStarted===true};readyStatus();syncTray();
         }catch{await fsp.unlink(updateRecord).catch(()=>{});}
     }
+    // Only freshly fetched in-memory metadata may authorize an install.
+    // On restart the saved record must be confirmed online again.
+    let checkedRelease=null,checkedAt=0;
+    async function lookupRelease(reuse){
+        if(reuse&&checkedRelease?.asset&&performance.now()-checkedAt<15*60*1000)return checkedRelease;
+        const result=await U.getRelease(app.getVersion(),process.platform,process.env.APPIMAGE);
+        checkedRelease=result;
+        checkedAt=performance.now();
+        return result;
+    }
     async function installReady(){
         if(!updateReady)return false;
         const {info,file}=updateReady;
         updateStatus('verifying',{version:info.tag,percent:100});
         // A persisted local digest is not a publisher signature. Re-confirm it
         // against the authenticated GitHub release before running an installer.
-        const live=await U.getRelease(app.getVersion(),process.platform,process.env.APPIMAGE);
+        const live=await lookupRelease(true);
         if(!live.newer||!live.asset||['tag','name','size','digest'].some(key=>live.asset[key]!==info.asset[key])){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});throw Error('Release changed; check updates again');}
         try{await U.verify(file,live.asset);}catch(e){updateReady=null;await fsp.unlink(updateRecord).catch(()=>{});throw e;}
         if(await flushRenderer()===false)throw Error('Local storage not saved; retry update');
@@ -264,7 +274,7 @@ function run(options={}){
             if(action==='startup')return {done:true};
 
             updateStatus('checking');
-            const info=await U.getRelease(app.getVersion(),process.platform,process.env.APPIMAGE);
+            const info=await lookupRelease(action==='install');
             const canInstall=app.isPackaged&&info.canInstall&&!!info.asset&&process.arch==='x64';
             if(!info.newer){
                 updateReady=null;
@@ -307,7 +317,7 @@ function run(options={}){
             if(updateReady){readyStatus();if(silent)notifyUpdate(updateReady.info,true);}
             else{
                 const partial=downloading?await U.partialSize(downloading,updateCache).catch(()=>0):0;
-                updateStatus('error',{error:publicError(e),resumable:partial>0,percent:partial?Math.floor(partial*100/downloading.size):0});
+                updateStatus('error',{error:publicError(e),retryDownload:!!downloading,resumable:partial>0,percent:partial?Math.floor(partial*100/downloading.size):0});
             }
             throw e;
         }finally{updateBusy=false;syncTray();}

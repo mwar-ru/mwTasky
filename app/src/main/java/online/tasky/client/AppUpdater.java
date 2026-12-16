@@ -143,7 +143,7 @@ final class AppUpdater {
     String historyFrom(){return prefs.getString("historyFrom","");}
     boolean openHistoryAfterUpdate(){return prefs.getLong("pendingHistoryVersion",0)==BuildConfig.VERSION_CODE;}
     void markHistorySeen(){prefs.edit().remove("pendingHistoryVersion").remove("historyFrom").apply();}
-    JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);if(available!=null&&("available".equals(phase)||"error".equals(phase)))result.put("resumable",receivedBytes>0);if("downloading".equals(phase))result.put("receivedBytes",receivedBytes).put("totalBytes",totalBytes).put("bytesPerSecond",bytesPerSecond).put("lastDataAt",lastDataAt);}catch(JSONException ignored){}return result;}
+    JSONObject status(){JSONObject result=new JSONObject();try{result.put("phase",phase).put("version",statusVersion).put("percent",percent).put("error",statusError);if(available!=null&&("available".equals(phase)||"error".equals(phase)))result.put("resumable",receivedBytes>0).put("retryDownload",true);if("downloading".equals(phase))result.put("receivedBytes",receivedBytes).put("totalBytes",totalBytes).put("bytesPerSecond",bytesPerSecond).put("lastDataAt",lastDataAt);}catch(JSONException ignored){}return result;}
     private void state(String value,String version,int progress,String error){phase=value;statusVersion=version==null?"":version;percent=progress;statusError=error==null?"":error;}
     JSONObject settings(){JSONObject result=new JSONObject();try{result.put("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true)).put("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false)).put("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));}catch(JSONException ignored){}return result;}
     JSONObject configure(JSONObject values){boolean check=values.optBoolean("autoCheckUpdates",prefs.getBoolean("autoCheckUpdates",true));boolean download=check&&values.optBoolean("autoDownloadUpdates",prefs.getBoolean("autoDownloadUpdates",false));boolean install=download&&values.optBoolean("autoInstallUpdates",prefs.getBoolean("autoInstallUpdates",false));prefs.edit().putBoolean("autoCheckUpdates",check).putBoolean("autoDownloadUpdates",download).putBoolean("autoInstallUpdates",install).apply();return settings();}
@@ -192,6 +192,17 @@ final class AppUpdater {
     private void message(String text){if(visible())Toast.makeText(activity,text,Toast.LENGTH_LONG).show();}
     private void ui(Runnable r){activity.runOnUiThread(()->{if(!closed)r.run();});}
     private void alert(String title,String body){if(visible())prompt=new AlertDialog.Builder(activity).setTitle(title).setMessage(body).setPositiveButton("OK",null).show();}
+    private JSONObject latestRelease() throws Exception {
+        try {
+            JSONObject data=json("https://github.com/"+REPO+"/releases/latest/download/release.json",1024*1024,"application/octet-stream");
+            JSONObject meta=data.getJSONObject("android");
+            String tag=data.getString("tag_name");
+            if(tag.equals(meta.getString("tag")) && UpdatePolicy.releaseAssetUrl(asset(data,meta.getString("apk")).getString("browser_download_url"),tag,meta.getString("apk"),REPO))return data;
+        }catch(Exception unavailable){
+            if(closed)throw unavailable;
+        }
+        return json("https://api.github.com/repos/"+REPO+"/releases/latest",1024*1024,"application/vnd.github+json");
+    }
     void check(boolean manual){
         if(closed)return;
         if(busy||(prompt!=null&&prompt.isShowing())){if(manual)message("Проверка обновлений уже открыта");return;}
@@ -203,13 +214,13 @@ final class AppUpdater {
             try {
                 PackageInfo installed=installedInfo();
                 String cert=certificate(installed);
-                JSONObject release=json("https://api.github.com/repos/"+REPO+"/releases/latest",1024*1024,"application/vnd.github+json");
+                JSONObject release=latestRelease();
                 String tag=release.getString("tag_name");
                 if(release.optBoolean("draft")||release.optBoolean("prerelease")||!tag.matches("v[0-9]+\\.[0-9]+\\.[0-9]+"))throw new IOException("Нет стабильного релиза.");
                 JSONObject metaAsset=asset(release,META);
                 String metaUrl=metaAsset.getString("browser_download_url");
                 if(!UpdatePolicy.releaseAssetUrl(metaUrl,tag,META,REPO))throw new IOException("Недопустимый адрес метаданных обновления.");
-                JSONObject meta=json(metaUrl,32768,"application/octet-stream");
+                JSONObject meta=release.has("android")?release.getJSONObject("android"):json(metaUrl,32768,"application/octet-stream");
                 String name=meta.getString("apk");
                 if(!UpdatePolicy.apkName(name))throw new IOException("Недопустимое имя APK.");
                 JSONObject apkAsset=asset(release,name);String apkUrl=apkAsset.getString("browser_download_url");
@@ -407,7 +418,7 @@ final class AppUpdater {
         HttpUrl url=HttpUrl.parse(raw);
         for(int hops=0;hops<6;hops++){
             if(url==null||url.fragment()!=null||!UpdatePolicy.trustedUrl(url.scheme(),url.host(),url.port(),url.username(),url.password()))throw new IOException("Недопустимый адрес загрузки обновления.");
-            Request.Builder builder=new Request.Builder().url(url).header("Accept",accept).header("User-Agent","mwTaskyAndroid-updater");
+            Request.Builder builder=new Request.Builder().url(url).header("Accept",accept).header("Cache-Control","no-cache").header("User-Agent","mwTasky-updater");
             if(offset>=0)builder.header("Accept-Encoding","identity");
             if(offset>0)builder.header("Range","bytes="+offset+"-");
             Request req=builder.get().build();
@@ -415,7 +426,7 @@ final class AppUpdater {
             try{r=github.newCall(req).execute();}catch(IOException e){throw new InterruptedTransfer("Не удалось соединиться с GitHub.");}
             if(r.isRedirect()){String location=r.header("Location");r.close();url=location==null?null:url.resolve(location);continue;}
             if(offset>0&&r.code()==416)return r;
-            if(offset>=0&&(r.code()==408||r.code()>=500)){r.close();throw new InterruptedTransfer("GitHub вернул HTTP "+r.code());}
+            if(offset>=0&&(r.code()==408||r.code()>=500||(r.code()==403&&url.host().endsWith(".githubusercontent.com")))){r.close();throw new InterruptedTransfer("GitHub вернул HTTP "+r.code());}
             if(!r.isSuccessful()||r.body()==null){int status=r.code();r.close();throw new IOException(status==404?"Нет доступного публичного релиза. Если репозиторий приватный, нужен публичный канал APK.":"GitHub вернул HTTP "+status+".");}
             return r;
         }
