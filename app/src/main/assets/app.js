@@ -1325,6 +1325,11 @@ function timelineTime(value,cls=''){
     time._stamp=stamp;
     return time;
 }
+function commentTime(value,cls=''){
+    const time=timelineTime(value,cls);
+    if(time._stamp)time.textContent=time._stamp.clock;
+    return time;
+}
 function timelineRows(rows,kind){
     const days=timelineDays(),out=[];
     let previous='';
@@ -6427,7 +6432,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
         const excerpt=activityComment(original.text||'').trim().slice(0,120)||'Вложение';
         replace(button,userAvatar(original.owner_id,{size:'small'}),
             h('span',{class:'reply-meta'},h('span',{class:'muted',text:'Ответ'}),userLabel(original.owner_id),
-                original.created_at?h('time',{text:dateText(original.created_at)}):null),
+                original.created_at?commentTime(original.created_at):null),
             h('span',{class:'reply-excerpt',text:excerpt}));
     },async jump(id){
         const target=commentRow(id)||await timeline.findEarlier(()=>commentRow(id));
@@ -6476,7 +6481,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const reads=threadReadTracker(thread,task.id);
     const timeline=listPage(thread,alive,readable?'listComments':'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},readable?'comments':'events',
         readable?comment=>{comments.set(String(comment.id).toLowerCase(),comment);return card(
-            row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),timelineTime(comment.created_at,'muted comment-clock'))),
+            row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),commentTime(comment.created_at,'muted comment-clock'))),
             comment.reply_id?composer.quote(comment.reply_id):null,
             markdown(comment.text,true,task),
             commentReactions(comment.reactions),
