@@ -327,7 +327,7 @@ function h(tag,attrs={},...children){const node=document.createElement(tag);for(
 function add(target,...children){target.append(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 function replace(target,...children){target.replaceChildren(...children.flat(Infinity).filter(x=>x!==null&&x!==undefined&&x!==false));}
 const div=(c,...x)=>h('div',{class:c},...x), p=(x,c='')=>h('p',{class:c,text:x}), b=(text,fn,c='secondary',attrs={})=>h('button',{type:'button',class:c,onclick:fn,...attrs},text), H=(text,n=2)=>h('h'+n,{text}), card=(...x)=>div('card',...x), row=(...x)=>div('row',...x), stack=(...x)=>div('stack',...x), chip=(text,c='')=>h('span',{class:'chip '+c,text}), empty=(text)=>div('empty',text), label=(text)=>h('span',{class:'label',text}), info=(text)=>div('notice',text);
-const icons={externalPage:'M14 3h7v7 M21 3L10 14 M10 5H4v15h15v-6',searchGo:'M3 12h18 M14 5l7 7-7 7',saveFilter:'M4 3h13l4 4v14H3V3h1M7 3v6h9V3M7 21v-8h10v8',reports:'M3 3v18h18 M7 17v-6 M12 17V6 M17 17v-9',panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
+const icons={expandWriter:'M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5M4 4l6 6M20 4l-6 6M4 20l6-6M20 20l-6-6',externalPage:'M14 3h7v7 M21 3L10 14 M10 5H4v15h15v-6',searchGo:'M3 12h18 M14 5l7 7-7 7',saveFilter:'M4 3h13l4 4v14H3V3h1M7 3v6h9V3M7 21v-8h10v8',reports:'M3 3v18h18 M7 17v-6 M12 17V6 M17 17v-9',panAcross:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4',panBoth:'M2 12h20 M6 8l-4 4 4 4 M18 8l4 4-4 4 M12 2v20 M8 6l4-4 4 4 M8 18l4 4 4-4',trash:'M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6 M17 2v6',board:'M3 4h18v16H3z M9 4v16 M15 4v16',compress:'M4 4l6 6M4 10h6V4M20 20l-6-6m0 6v-6h6M20 4l-6 6m6 0h-6V4M4 20l6-6m-6 0h6v6',gear:'M10 3h4l.6 2.4 1.7 1 2.4-.7 2 3.5-1.8 1.7v2.2l1.8 1.7-2 3.5-2.4-.7-1.7 1L14 21h-4l-.6-2.4-1.7-1-2.4.7-2-3.5 1.8-1.7v-2.2L3.3 9.2l2-3.5 2.4.7 1.7-1L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z',download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',paperclip:'M21 11l-9 9a6 6 0 0 1-8.5-8.5L14 1a4 4 0 0 1 5.7 5.7L9 17.4a2 2 0 0 1-2.8-2.8L16 4.8',send:'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3',check:'M5 12l4 4L19 6',reset:'M3 11a9 9 0 1 1 3 7M3 4v7h7',palette:'M12 3a9 9 0 1 0 0 18h1.5a1.5 1.5 0 0 0 1.1-2.5 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3v-1a9 9 0 0 0-9-9zM7.5 10h.01M10.5 6.8h.01M15 7.5h.01M17.5 11h.01',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',close:'M6 6l12 12M18 6L6 18',tasks:'M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10',projects:'M3 5h7l2 2h9v12H3z',notifications:'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4',more:'M4 6h16M4 12h16M4 18h16',back:'M15 5l-7 7 7 7',refresh:'M20 11a8 8 0 1 0-2 6M20 4v7h-7',plus:'M12 5v14M5 12h14',search:'M20 20l-5-5M10 16a6 6 0 1 0 0-12 6 6 0 0 0 0 12',clock:'M12 6v6l4 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',user:'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M12 9a4 4 0 1 0 0-8 4 4 0 0 0 0 8',chevron:'M9 18l6-6-6-6',play:'M8 5l12 7-12 7z',pause:'M8 5v14M16 5v14',file:'M5 3h9l5 5v13H5zM14 3v6h5',image:'M3 3h18v18H3zM3 16l6-6 4 4 3-3 5 5M15 7h1',link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-3 3M14 11a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l3-3'};
 function ico(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','icon-svg');svg.setAttribute('aria-hidden','true');const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',icons[name]||icons.more);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.8');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);return svg;}
 let updateUiState={phase:'idle'}, updateUiReading=false;
 function updateTransferText(state,now=Date.now()){
@@ -1061,6 +1061,10 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
     draw({restore:true});
 }
 function tab(name){go(name,{},true,undefined,true);}
+function openWriter(){
+    const box=(aiPanel||app).querySelector('.writer-full');
+    return box?.offsetHeight?box:null;
+}
 function back() {
     if(linkMenu){dismissLinkMenu();return true;}
     if(dismissSearch){dismissSearch();return true;}
@@ -1068,6 +1072,8 @@ function back() {
     const choices=app.querySelector('.project-choices');
     if(choices&&!activeModal){choices.remove();return true;}
     if(activeImageScreen){closeImageScreen();return true;}
+    const writer=openWriter();
+    if(writer&&!activeModal){writer.collapseWriter();return true;}
     if(aiPanel&&!activeModal){aiClose();return true;}
     if (profileBusy) return true;
     if (activeModal) { if (!busy) closeModal(); return true; }
@@ -1087,7 +1093,7 @@ function back() {
 }
 window.taskyBack=back;
 document.addEventListener('keydown',event=>{
-    if(!event.defaultPrevented&&event.key==='Escape'&&me&&(activeModal||activeImageScreen||desktop||aiPanel||route.name==='aiSettings')){
+    if(!event.defaultPrevented&&event.key==='Escape'&&me&&(activeModal||activeImageScreen||desktop||aiPanel||openWriter()||route.name==='aiSettings')){
         event.preventDefault();if(!event.repeat)back();
     }
 });
@@ -6227,6 +6233,7 @@ async function taskScreen(host, alive, currentRoute) {
     const detailsTab=b('Карточка',()=>switchPanel('details'),'segment');
     const commentsTab=b('Комментарии'+(task.comments?' · '+task.comments:''),()=>switchPanel('comments'),'segment');
     function switchPanel(panel,reset=true){
+        if(panel==='details')timeline.querySelector('.writer-full')?.collapseWriter();
         workspace.dataset.panel=panel;
         for(const [key,button] of [['details',detailsTab],['comments',commentsTab]]){
             button.classList.toggle('active',key===panel);
@@ -6456,6 +6463,94 @@ function manageDraftLimit(onClear) {
                     onClear();
                 }), 'danger-text')))));
 }
+// Count rendered rows, including soft wraps, without serializing the editor or
+// replacing its contents. An inline preview alone is not a long message.
+function hasFourRows(editor){
+    const nodes=document.createTreeWalker(editor,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+    const range=document.createRange(),lines=[];
+    for(let n=nodes.nextNode();n;n=nodes.nextNode()){
+        if(n.nodeType===3){
+            if(!n.length||n.parentElement.closest('button,.inline-image,.editor-pending-image'))continue;
+            range.selectNodeContents(n);
+        }else if(n.tagName==='BR')range.selectNode(n);
+        else continue;
+        for(const rect of range.getClientRects()){
+            if(!rect.height)continue;
+            const y=rect.top+rect.height/2;
+            if(lines.every(v=>Math.abs(v-y)>9))lines.push(y);
+            if(lines.length>=4)return true;
+        }
+    }
+    return false;
+}
+function writingMode(box,input,ai=false){
+    const panel=box.parentElement;
+    const toggle=b('',()=>setFull(!full),'writer-toggle icon-btn',{hidden:true});
+    (ai?box:input.parentElement).append(toggle);
+    let full=false,frame=0,lastWidth=0;
+    function measure(){
+        if(full||!input.isConnected||!input.clientWidth)return;
+        let long;
+        if(ai){
+            const top=input.scrollTop;
+            input.style.height='auto';
+            const natural=input.scrollHeight,style=getComputedStyle(input);
+            const padding=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
+            long=natural>3*parseFloat(style.lineHeight)+padding+1;
+            const limit=Math.max(50,Math.min(innerHeight*.32,9*23+14));
+            input.style.height=(long?limit:Math.min(natural+2,limit))+'px';
+            input.scrollTop=top;
+            long=long&&!input.disabled;
+        }else long=hasFourRows(input);
+        box.classList.toggle('writer-long',long);
+        toggle.hidden=!long;
+    }
+    function icon(){
+        const label=full?'Свернуть редактор':'Развернуть редактор';
+        toggle.title=label;
+        toggle.setAttribute('aria-label',label);
+        toggle.setAttribute('aria-expanded',String(full));
+        replace(toggle,ico(full?'compress':'expandWriter'));
+    }
+    function setFull(next,focus=true){
+        if(full===next)return;
+        const top=input.scrollTop;
+        if(next){
+            // Preserve the scrollport behind the overlay when the composer leaves flow.
+            panel.style.setProperty('--writer-space',box.offsetHeight+'px');
+            if(!ai)box.classList.add('expanded');
+        }else panel.style.removeProperty('--writer-space');
+        full=next;
+        box.classList.toggle('writer-full',full);
+        icon();
+        if(!next)measure();
+        if(focus)input.focus({preventScroll:true});
+        input.scrollTop=top;
+        queueDockLayout();
+    }
+    function schedule(){
+        if(!frame)frame=requestAnimationFrame(()=>{frame=0;measure();});
+    }
+    toggle.addEventListener('pointerdown',e=>e.preventDefault());
+    const observer=new ResizeObserver(()=>{
+        if(lastWidth!==input.clientWidth){lastWidth=input.clientWidth;schedule();}
+    });
+    observer.observe(input);
+    if(ai)window.addEventListener('resize',schedule);
+    else input.addEventListener('input',schedule);
+    icon();measure();
+    box.collapseWriter=()=>setFull(false);
+    return {measure,dispose(){
+        observer.disconnect();
+        if(ai)window.removeEventListener('resize',schedule);
+        else input.removeEventListener('input',schedule);
+        cancelAnimationFrame(frame);
+        panel.style.removeProperty('--writer-space');
+        box.classList.remove('writer-long','writer-full');
+        delete box.collapseWriter;
+    }};
+}
+
 function commentForm(taskId, reply, composer, focus=false) {
     // Smooth redraws build the default composer before mounting the task view.
     if(focus&&!composer.node.isConnected)return;
@@ -6585,12 +6680,12 @@ function commentsPanel(host,thread,alive,task,historyToggle){
                 original.created_at?commentTime(original.created_at):null),
             h('span',{class:'reply-excerpt',text:excerpt}));
     },async jump(id){
+        if(node.classList.contains('writer-full'))node.collapseWriter();
         const target=commentRow(id)||await timeline.findEarlier(()=>commentRow(id));
         if(!alive())return;
         if(target)target.scrollIntoView({block:'center',behavior:'smooth'});
         else toast('Исходный комментарий недоступен.');
     },mount(content,send,cleanup){
-        composer.cleanup=cleanup;
         const editor=content.querySelector('.markdown-editor');
         editor.classList.add('comment-editor');
         editor.querySelector('.rich-editor').dataset.placeholder='Написать комментарий…';
@@ -6604,6 +6699,8 @@ function commentsPanel(host,thread,alive,task,historyToggle){
         content.classList.add('comment-composer-fields');
         replace(node,content);
         node.classList.remove('expanded');
+        const writing=writingMode(node,editor.querySelector('.rich-editor'));
+        composer.cleanup=save=>{writing.dispose();cleanup?.(save);};
     },dispose(save=true){
         composer.cleanup?.(save);
         composer.cleanup=null;
@@ -6623,7 +6720,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
         if(event.target.closest('.rich-editor'))node.classList.add('expanded');
     });
     node.addEventListener('focusout',event=>{
-        if(node.contains(event.relatedTarget)||busy||activeModal||node.querySelector('.picked-files[aria-busy="true"]'))return;
+        if(node.classList.contains('writer-full')||node.contains(event.relatedTarget)||busy||activeModal||node.querySelector('.picked-files[aria-busy="true"]'))return;
         node.classList.remove('expanded');
     });
     const readable=can('comments:read');
@@ -8732,6 +8829,7 @@ function aiClose(){
         aiPanel.search?.remove();
         aiPanel.previousSearch?.removeAttribute('hidden');
     }
+    aiView?.writing?.dispose();
     aiOpening++;aiView?.header?.remove();aiView?.menu?.remove();aiPanel?.remove();aiPanel=null;aiView=null;app.classList.remove('in-ai');window.dispatchEvent(new Event('tasky-visibility'));aiMarkRunning();schedulePageLoad();
     if(wasOpen&&route.name==='aiSettings')void currentView?.aiHistoryRefresh?.();
 }
@@ -10004,8 +10102,7 @@ function aiRender(){
     };
     const composer=h('textarea',{rows:1,'aria-label':'Сообщение для ИИ',placeholder:started?'Сообщение…':plain?'Системный промпт…':'Что нужно проанализировать?'});
     composer.value=r.draft||'';
-    function resize(){composer.rows=1;composer.style.height='auto';composer.style.height=Math.min(composer.scrollHeight+2,Math.max(50,Math.min(innerHeight*.32,9*23+14)))+'px';}
-    composer.oninput=()=>{r.draft=composer.value;resize();};
+    composer.oninput=()=>{r.draft=composer.value;view.writing?.measure();};
     const inputLimit=h('input',{type:'number',min:0,step:1,value:r.limit??100,disabled:r.scope.page==='task'});
     inputLimit.oninput=()=>r.limit=inputLimit.value;
     const automatic=r.autoContext??(!r.manualContext&&provider?.autoContext!==false);
@@ -10101,6 +10198,7 @@ function aiRender(){
     },'ai-chat-header',{'aria-label':'Состояние анализа','aria-expanded':String(!!view.statsExpanded)});
     const head=app.querySelector('.topbar');
     head.insertBefore(view.header,panel.search);
+    view.writing?.dispose();
     replace(panel,view.menu?null:controls,view.menu||plain?null:enrichment,
         scroll,div('ai-composer',composer,send));
     function positionLatest(streamUpdate=false){
@@ -10123,7 +10221,7 @@ function aiRender(){
         }
         view.autoTop=top;
     }
-    resize();
+    view.writing=writingMode(composer.parentElement,composer,true);
     view.progress();
     restoring=false;
     scroll.scrollTop=previousTop;

@@ -202,6 +202,21 @@ with sync_playwright() as pw:
     button('Задачи').click()
     button('AI-анализ').click()
     page.get_by_label('Лимит задач · 0 без ограничения').fill('1')
+    prompt_box=page.get_by_label('Сообщение для ИИ')
+    expand_prompt=page.locator('.ai-composer .writer-toggle')
+    prompt_box.fill('длинный текст '*45)
+    expect(expand_prompt).to_be_visible()
+    prompt_box.fill('Раз\nДва\nТри')
+    expect(expand_prompt).to_be_hidden()
+    long_prompt='Раз\nДва\nТри\nЧетыре'
+    prompt_box.fill(long_prompt)
+    expect(expand_prompt).to_be_visible()
+    expand_prompt.click()
+    expect(expand_prompt).to_have_attribute('aria-expanded','true')
+    assert prompt_box.evaluate("el=>el.getBoundingClientRect().top>=el.parentNode.querySelector('.ai-send').getBoundingClientRect().bottom")
+    page.keyboard.press('Escape')
+    expect(prompt_box).to_have_value(long_prompt)
+    expect(expand_prompt).to_have_attribute('aria-expanded','false')
     page.get_by_label('Сообщение для ИИ').fill('Дай краткое резюме')
     def composer_geometry():
         return page.locator('.ai-composer').evaluate("""node=>{

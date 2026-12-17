@@ -2469,3 +2469,59 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app:not(.side-layout) > .timer-dock.collapsed > .timer-dock-action {width:26px;min-width:26px;height:26px}
 #app:not(.side-layout) > .timer-dock.collapsed .icon-svg {width:16px;height:16px}
 #app:not(.side-layout) > .timer-dock.collapsed .timer-dock-action .icon-svg {width:14px;height:14px}
+
+/* A long draft can cover the conversation without replacing its editor. */
+.writer-toggle[hidden] {display:none!important}
+.writer-toggle.icon-btn {display:grid;place-items:center;min-height:26px;height:26px;min-width:32px;width:32px;padding:0}
+.writer-toggle .icon-svg {width:17px;height:17px}
+.comment-editor > .writer-toggle {grid-area:5/2}
+.comment-composer.writer-long:not(.writer-full) .comment-editor > .rich-editor {
+  grid-area:3/1/6/2;height:max(82px,25dvh);min-height:82px;max-height:max(82px,25dvh)
+}
+.comment-composer.writer-long:not(.writer-full) .comment-editor {grid-template-rows:auto auto 26px 26px minmax(26px,1fr)}
+.ai-composer.writer-long:not(.writer-full) {grid-template-rows:minmax(0,1fr) 26px;row-gap:2px}
+.ai-composer.writer-long textarea {grid-area:1/1/3/2}
+.ai-composer.writer-long .ai-send {grid-area:1/2;align-self:start;height:min(40px,100%)}
+.ai-composer.writer-long .writer-toggle {grid-area:2/2;justify-self:center}
+.task-thread-pane:has(> .writer-full),.ai-panel:has(> .writer-full) {position:relative;min-height:0}
+.task-thread-pane:has(> .writer-full)::after,.ai-panel:has(> .writer-full)::after {
+  content:"";flex:0 0 var(--writer-space);pointer-events:none;
+}
+.task-thread-pane:has(> .writer-full) > .task-thread-scroll,
+.ai-panel:has(> .writer-full) > :not(.writer-full) {visibility:hidden;pointer-events:none}
+#app:has(.comment-composer.writer-full) .scroll-jump.to-latest {display:none}
+#app .task-thread-pane > .comment-composer.writer-full,
+#app .ai-panel > .ai-composer.writer-full {
+  position:absolute;inset:0;z-index:6;margin:0;padding:4px;width:100%;height:100%;
+  min-height:0;max-height:none;box-sizing:border-box;background:var(--surface);
+  border:0;border-radius:0;gap:4px;overflow:auto;
+}
+.comment-composer.writer-full {grid-template-rows:minmax(0,1fr)}
+.comment-composer.writer-full .comment-composer-fields {max-height:none;min-height:0;gap:4px}
+.comment-composer.writer-full .comment-editor {min-height:0;gap:4px}
+.comment-composer.writer-full .comment-composer-fields > .field {flex:1 1 0;min-height:100px}
+.comment-composer.writer-full .comment-editor {
+  flex:1 1 0;grid-template-columns:minmax(0,1fr) repeat(3,34px);
+  grid-template-rows:32px auto auto minmax(64px,1fr);
+}
+.comment-composer.writer-full .comment-editor > .format-toolbar {grid-area:2/1/3/-1}
+.comment-composer.writer-full .comment-editor > .format-insert {grid-area:3/1/4/-1}
+.comment-composer.writer-full .comment-editor > .comment-attach {grid-area:1/2}
+.comment-composer.writer-full .comment-editor > .comment-send {grid-area:1/3}
+.comment-composer.writer-full .comment-editor > .writer-toggle {grid-area:1/4}
+.comment-composer.writer-full .comment-editor > :is(.comment-attach,.comment-send,.writer-toggle) {height:32px;width:34px}
+.comment-composer.writer-full .comment-editor > .markdown.rich-editor {
+  grid-area:4/1/5/-1;height:100%;min-height:0;max-height:none;overflow:auto;
+}
+.comment-composer.writer-full .attachment-queue {max-height:18dvh;overflow:auto}
+.ai-composer.writer-full {grid-template-columns:1fr 40px 34px;grid-template-rows:34px minmax(0,1fr)}
+.ai-composer.writer-full .ai-send {grid-area:1/2}
+.ai-composer.writer-full .writer-toggle {grid-area:1/3;height:34px}
+.ai-composer.writer-full textarea {grid-area:2/1/3/-1;height:100%!important;max-height:none;min-height:0}
+
+@media (max-height:480px) {
+  .comment-composer.writer-full .format-toolbar {
+    flex-wrap:nowrap;overflow-x:auto;min-width:0;scrollbar-width:thin;
+  }
+  .comment-composer.writer-full .format-button {flex:none}
+}

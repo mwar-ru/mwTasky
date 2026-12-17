@@ -679,6 +679,25 @@ with sync_playwright() as pw:
     expect(button('Жирный')).to_be_hidden()
     editor.click()
     expect(button('Жирный')).to_be_visible()
+    long_comment='Один\nДва\nТри\nЧетыре'
+    editor.fill(long_comment)
+    expand_comment=page.locator('.comment-composer .writer-toggle')
+    expect(expand_comment).to_be_visible()
+    expect(expand_comment).to_have_attribute('aria-expanded','false')
+    short_height=editor.bounding_box()['height']
+    expand_comment.click()
+    expect(expand_comment).to_have_attribute('aria-expanded','true')
+    assert editor.bounding_box()['height']>short_height
+    assert editor.evaluate('''input=>{
+        const box=input.closest('.comment-composer'),r=input.getBoundingClientRect();
+        const tabs=document.querySelector('.task-panel-switch').getBoundingClientRect();
+        return Math.abs(box.getBoundingClientRect().top-tabs.bottom)<2 &&
+            ['.comment-send','.comment-attach','.writer-toggle','.format-toolbar'].every(sel=>
+                box.querySelector(sel).getBoundingClientRect().bottom<=r.top+1);
+    }''')
+    page.evaluate('window.taskyBack()')
+    expect(expand_comment).to_have_attribute('aria-expanded','false')
+    expect(editor).to_have_text('Один Два Три Четыре',use_inner_text=True)
     editor.fill('Текст до выбора ответа')
     comment_list.get_by_role('button', name='Ответить', exact=True).first.click()
     reply_banner = page.locator('.comment-composer .reply-banner')
