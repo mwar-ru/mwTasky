@@ -573,6 +573,21 @@ with sync_playwright() as pw:
     assert not {'other-task-notice','server-read'}.intersection(page.evaluate('window.__taskyFixture.readIds()'))
     page.evaluate('window.__fixtureExtraNotifications=[]')
     thread = page.locator('.task-thread-scroll')
+    def check_comment_width():
+        geometry=thread.evaluate("""thread=>{
+            const outer=thread.closest('.page-scroll');
+            const composer=thread.parentElement.querySelector('.comment-composer');
+            const [page,list,form]=[outer,thread,composer].map(n=>n.getBoundingClientRect());
+            const editor=composer.querySelector('.rich-editor').getBoundingClientRect();
+            const send=composer.querySelector('.comment-send').getBoundingClientRect();
+            return {edges:[list.left-page.left,list.right-page.right,form.left-page.left,form.right-page.right,
+                    list.bottom-form.top],insets:[editor.left-form.left,form.right-send.right],
+                    gutter:outer.offsetWidth-outer.clientWidth,scrollbar:getComputedStyle(thread).scrollbarWidth};
+        }""")
+        assert max(map(abs,geometry['edges']))<=1 and geometry['gutter']==0,geometry
+        assert geometry['scrollbar']=='thin' and all(0<=x<=8 for x in geometry['insets']),geometry
+        return geometry['insets']
+    collapsed_insets=check_comment_width()
     latest = page.locator('#app > .scroll-jump.to-latest')
     thread.evaluate("""el=>{
         const pad=document.createElement('div')
@@ -582,6 +597,7 @@ with sync_playwright() as pw:
         el.scrollTop=el.scrollHeight-el.clientHeight-240
     }""")
     expect(latest).to_be_visible()
+    assert check_comment_width()==collapsed_insets
     expect(new_line).to_have_count(0)
     latest.click()
     expect(latest).to_be_hidden()
@@ -712,6 +728,7 @@ with sync_playwright() as pw:
     expect(editor.locator('strong,b')).to_have_text('Проверено')
     expect(editor.locator('..').locator('textarea.markdown-storage')).to_have_value('**Проверено**')
     expect(editor.locator('..').locator('textarea.markdown-storage')).not_to_be_visible()
+    assert check_comment_width()==collapsed_insets
     snapshot('markdown-editor')
     composer = page.locator('.comment-composer')
     composer.get_by_role('button', name='Выбрать файлы', exact=True).click()

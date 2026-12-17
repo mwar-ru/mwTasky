@@ -1410,12 +1410,37 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 #app .task-topbar > .comment-dock-link {flex:0 0 auto;align-self:center;width:28px;min-width:0;padding:2px}
 
 #app.page-shell:has(.comment-composer.expanded) .page-scroll > .task-detail {padding-bottom:0}
+/* One scrollport for the thread. Keep the composer outside its gutter. */
+@media (max-width:799.99px) {
+  .task-detail {--tab-inset:13px}
+  .tasky-desktop .task-detail {--tab-inset:11px}
+  #app.page-shell .page-scroll:has(> .task-detail > .task-workspace[data-panel=comments]) {
+    overflow:hidden;
+    scrollbar-gutter:auto;
+  }
+}
+@media (max-width:359px) { .task-detail {--tab-inset:9px} }
+@media (max-width:600px) { .tasky-desktop .task-detail {--tab-inset:5px} }
 @container task-page (max-width:799.99px) {
-  #app.page-shell .page-scroll > .task-detail:has(.task-workspace[data-panel=comments]) {height:100%;min-height:0;padding-bottom:0;gap:0}
-  .task-workspace[data-panel=comments],.task-workspace[data-panel=comments] .task-thread-pane {display:flex;flex-direction:column;flex:1;min-height:0}
-  .task-detail:has(.task-workspace[data-panel=comments]) > .task-panel-switch {margin-bottom:0}
-  .task-thread-pane .task-thread-scroll {padding-top:5px;flex:1;overflow:auto;overscroll-behavior:contain}
-  .task-thread-pane > .comment-composer {position:relative;flex:none}
+  #app.page-shell .page-scroll > .task-detail:has(> .task-workspace[data-panel=comments]) {
+    height:100%;min-height:0;padding-inline:0;padding-bottom:0;gap:0;
+  }
+  .task-workspace[data-panel=comments],.task-workspace[data-panel=comments] .task-thread-pane {
+    display:flex;flex-direction:column;flex:1;min-height:0;width:100%;
+  }
+  .task-detail:has(> .task-workspace[data-panel=comments]) > .task-panel-switch {
+    margin:0 var(--tab-inset,13px);
+  }
+  .task-thread-pane .task-thread-scroll {
+    padding:5px 6px;flex:1;overflow:auto;overscroll-behavior:contain;
+    scrollbar-width:thin;scrollbar-gutter:stable;
+  }
+  .task-thread-pane > .comment-composer {
+    position:relative;flex:none;width:100%;box-sizing:border-box;
+    grid-template-columns:minmax(0,1fr);margin:0;padding:4px 6px;
+    border-width:1px 0 0;border-radius:0;
+  }
+  .task-thread-pane .comment-composer-fields {min-width:0;scrollbar-width:thin}
 }
 
 #app .task-topbar .task-inline-timer > .task-time-edit {
