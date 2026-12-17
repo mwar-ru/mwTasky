@@ -279,6 +279,14 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
  case 'moveTaskStage':{const link=t.projects.find(l=>l.project_id===body.project_id);link.stage_id=body.stage_id;return response({task_id:taskId,...body});}
  case 'changeTaskProjects':t.projects=t.projects.filter(x=>!(body.remove||[]).includes(x.project_id));for(const x of body.add||[]){const link=t.projects.find(y=>y.project_id===x.project_id);if(link){if(x.stage_id)link.stage_id=x.stage_id;}else t.projects.push({project_id:x.project_id,stage_id:x.stage_id||projects.find(p=>p.id===x.project_id).stages[0].id});}return response({task_id:taskId,projects:t.projects,linked:linkedTask(t)});
  case 'listNotifications':
+  if(window.__fixtureUnreadPages){
+   const cursor='66f1c0a2b3e4d5f6a7b8c9c1';
+   const second=u.searchParams.get('before_id')===cursor;
+   const ids=second?['page-one','page-two']:['page-one'];
+   const events=ids.map(id=>({id,readed:0,type:'task_event',title:id,date:'2026-12-18 08:04:00'}));
+   if(!second)events.push(...window.__fixtureExtraNotifications);
+   return response({events,linked:linked(),next_before_id:second?null:cursor});
+  }
   if(window.__fixturePeriodPages&&u.searchParams.has('created_from')){
    if(u.searchParams.get('limit')!=='30')return response({error:{message:'Допустимый размер страницы — 30'}},422);
    const cursors=[null,'66f1c0a2b3e4d5f6a7b8c9d2','66f1c0a2b3e4d5f6a7b8c9d1'];

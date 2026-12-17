@@ -2396,3 +2396,18 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .compose-stage-project .value-badge .badge-name {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .task-custom-fields .detail-row strong:has(.enum-values) {max-width:100%}
 .task-custom-fields .detail-row:not(button) strong:has(.enum-values) {max-width:65%}
+
+.filter-results > .feed-mark-read {
+  display:inline-flex;flex:none;align-items:center;justify-content:center;gap:5px;
+  min-height:28px;min-width:32px;margin-left:auto;padding:2px 5px;
+  color:var(--text);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;
+}
+.filter-results > .feed-mark-read[hidden] {display:none}
+.filter-results > .feed-mark-read:not([hidden]) + .feed-display-switch {margin-left:0}
+@container (max-width:430px) {
+  .feed-mark-read:not([hidden]) + .feed-display-switch > span {display:none}
+}
+@container (max-width:320px) {
+  .filter-results > .feed-mark-read {gap:3px;padding-inline:2px;min-width:26px}
+  .filter-results > .feed-display-switch + .filter-reset {font-size:11px;padding-inline:2px 5px}
+}

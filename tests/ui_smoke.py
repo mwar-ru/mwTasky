@@ -1279,6 +1279,22 @@ with sync_playwright() as pw:
     expect(page.locator('.content')).to_have_class(re.compile(r'feed-compact'))
     avatar_loaded(page.locator('.notification-card'), 17)
     snapshot('notifications')
+    mark=page.locator('.filter-results > .feed-mark-read')
+    dots=page.locator('.content .notification-card .notification-dot.unread')
+    expect(mark).to_be_visible()
+    expect(mark).to_have_text(str(dots.count()))
+    expect(mark.locator('.notification-dot.unread')).to_be_visible()
+    assert mark.evaluate("""btn=>{
+        const mode=btn.nextElementSibling;
+        return mode.matches('.feed-display-switch') &&
+            btn.getBoundingClientRect().right<=mode.getBoundingClientRect().left;
+    }""")
+    mark.click()
+    expect(mark).to_be_hidden()
+    expect(dots).to_have_count(0)
+    expect(activated.locator('.notification-dot.local-read')).to_have_count(2)
+    read_ids=page.evaluate('window.__taskyFixture.readIds()')
+    assert 'active' in read_ids and 'resp' not in read_ids and 'other-task-notice' not in read_ids
     expect(button('На устройстве')).to_have_count(0)
     nav('Настройки')
     page.locator('.content .menu-item').filter(has_text='Уведомления устройства').click()
@@ -1613,6 +1629,16 @@ with sync_playwright() as pw:
     expect(times.nth(1)).to_have_text('13:06')
     expect(times.nth(2)).to_have_text('04 декабря 2026 09:00')
     expect(reopened.locator('.content .notification-card').first).to_have_attribute('data-feed-part','single')
+    reopened.close()
+    reopened=restart()
+    reopened.evaluate('window.__fixtureUnreadPages=true;window.__fixtureExtraNotifications=[]')
+    reopened.get_by_role('navigation',name='Разделы').get_by_role('button',name='Лента',exact=True).click()
+    bulk=reopened.locator('.filter-results .feed-mark-read')
+    expect(bulk).to_have_text('2')
+    expect(reopened.locator('.notification-card .notification-dot.unread')).to_have_count(1)
+    bulk.click()
+    expect(bulk).to_be_hidden()
+    assert {'page-one','page-two'} <= set(reopened.evaluate('window.__taskyFixture.readIds()'))
     reopened.close()
 
     print(

@@ -4284,7 +4284,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
             if(atBottom)scroll.scrollTop=scroll.scrollHeight;
             else if(confirmServer===false)scroll.scrollTop+=list.scrollHeight-height;
         }
-        opts.afterRender?.(entries,streams.some(st=>st.pages.length));
+        opts.afterRender?.(entries,streams.some(st=>st.pages.length),streams[0]);
         const count=entries.filter(e=>e.item).length;
         summary.textContent=opts.all?(opts.unavailable?.size?'Проверено и отобрано: ':'Найдено: ')+count:allTotals&&!opts.accept?'Найдено: '+total+' · показано: '+count:count?'Загружено: '+count:'';
         const hasMore=streams.some(stream=>stream.query);
@@ -7260,6 +7260,89 @@ function feedSelection(filter,live,analysis=false,backoff={until:0}){
     return {query,prepare,accept,tasks,unavailable};
 }
 function feedTimestamp(value){return timelineTime(value,'notice-time muted');}
+// Count events, not grouped cards. Keep the IDs behind the displayed number
+// so a click cannot acknowledge later arrivals or a different feed filter.
+function feedReadControl(host,alive,filter,selection,mode){
+    const w=feedWatch;
+    const label=h('span');
+    const button=b([h('span',{class:'notification-dot unread','aria-hidden':'true'}),label],
+        mark,'quiet feed-mark-read',{hidden:true});
+    mode.before(button);
+    let ids=new Set(),firstPage,run=0,saving=false,failed=false;
+    const live=()=>w===feedWatch&&alive();
+    function paint(){
+        for(const id of w.local)ids.delete(id);
+        button.hidden=!failed&&!ids.size;
+        button.disabled=saving;
+        label.textContent=failed?'↻':String(ids.size);
+        button.title=failed?'Повторить подсчёт непрочитанных':
+            'Отметить прочитанными на этом устройстве все уведомления по фильтру ('+ids.size+')';
+        button.setAttribute('aria-label',button.title);
+    }
+    async function mark(){
+        if(!live()||saving)return;
+        if(failed){void scan();return;}
+        const snapshot=[...ids].filter(id=>!w.local.has(id));
+        if(!snapshot.length){paint();return;}
+        saving=true;paint();
+        const saved=[];
+        try{
+            for(let i=0;i<snapshot.length;i+=500){
+                if(w!==feedWatch)return;
+                const batch=snapshot.slice(i,i+500);
+                await native('deviceNotifications',{action:'markRead',ids:batch});
+                saved.push(...batch);
+            }
+        }catch(error){
+            if(w===feedWatch)toast('Не удалось сохранить все отметки. '+errText(error));
+        }finally{
+            saving=false;
+            if(w===feedWatch){
+                if(saved.length)updateReadViews(w,saved);
+                paint();
+            }
+        }
+    }
+    async function scan(){
+        const ticket=++run,valid=()=>ticket===run&&live();
+        failed=false;ids.clear();paint();
+        const found=new Set(),seen=new Set();
+        const check=feedSelection(filter,valid);
+        let query={...selection.query,readed:0,limit:30};
+        try{
+            while(query&&valid()){
+                const key=JSON.stringify(query);
+                if(seen.has(key))throw Error('Повтор страницы уведомлений');
+                seen.add(key);
+                const page=await call('listNotifications',{query},true,true);
+                if(!valid())return;
+                await check.prepare?.(page);
+                if(!valid())return;
+                for(const e of page.events){
+                    if(e.id!=null&&unreadHere(e)&&(!check.accept||check.accept(e)))found.add(String(e.id));
+                }
+                query=A.nextPage('listNotifications',page,query,page.events.length);
+            }
+            if(!valid())return;
+            if(check.unavailable?.size)throw Error('Не удалось проверить даты задач');
+            ids=found;paint();
+        }catch(error){
+            if(valid()){failed=true;paint();button.title+=' · '+errText(error);}
+        }
+    }
+    return (entries,stream)=>{
+        if(!live()||!stream.pages.length)return;
+        if(!stream.query||Number(filter.readed)===1){
+            run++;
+            failed=false;
+            ids=new Set(entries.filter(({item})=>item?.id!=null&&unreadHere(item)).map(({item})=>String(item.id)));
+            paint();
+        }else if(firstPage!==stream.pages[0]){
+            firstPage=stream.pages[0];
+            void scan();
+        }else paint();
+    };
+}
 function notificationsScreen(host,alive){
     const f=notificationFilters;
     const mode=b([ico('compress'),h('span',{text:'Компактно'})],()=>{
@@ -7284,6 +7367,7 @@ function notificationsScreen(host,alive){
     mountFilters(host,b('Фильтры',notificationFilterForm,'secondary open-filter-form'),stateSwitch(f.category,v=>{f.category=v;runFilter();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);runFilter();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),noticeLegend());
     host.querySelector(':scope > .filter-results > .filter-reset').before(mode);
     const selection=feedSelection(f,alive);
+    const updateUnread=feedReadControl(host,alive,{...f},selection,mode);
     const skipped=p('','muted');
     if(selection.prepare){skipped.hidden=true;host.append(skipped);}
     listPage(host,alive,'listNotifications',{query:selection.query},'events',e=>{
@@ -7316,7 +7400,8 @@ function notificationsScreen(host,alive){
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:e.date};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
-    },{all:shortCalendarPeriod(f),unavailable:selection.unavailable,empty:'Уведомлений нет',prepare:selection.prepare,accept:selection.accept,afterRender(){
+    },{all:shortCalendarPeriod(f),unavailable:selection.unavailable,empty:'Уведомлений нет',prepare:selection.prepare,accept:selection.accept,afterRender(entries,loaded,stream){
+        if(loaded)updateUnread(entries,stream);
         const count=selection.unavailable?.size||0;
         skipped.hidden=!count;
         if(count)skipped.textContent='Не удалось проверить дату создания задач: '+count+'. Их события пропущены.';
