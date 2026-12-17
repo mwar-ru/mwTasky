@@ -688,7 +688,7 @@ with sync_playwright() as pw:
     short_height=editor.bounding_box()['height']
     expand_comment.click()
     expect(expand_comment).to_have_attribute('aria-expanded','true')
-    page.wait_for_function("()=>document.querySelector('.writer-full') && !document.querySelector('.writer-moving')")
+    expect(page.locator('.task-thread-pane:not(.writer-moving) > .comment-composer.writer-full')).to_be_visible()
 
     assert editor.bounding_box()['height']>short_height
     assert editor.evaluate('''input=>{

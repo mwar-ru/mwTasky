@@ -213,14 +213,14 @@ with sync_playwright() as pw:
     expect(expand_prompt).to_be_visible()
     expand_prompt.click()
     expect(expand_prompt).to_have_attribute('aria-expanded','true')
-    page.wait_for_function("()=>document.querySelector('.writer-full') && !document.querySelector('.writer-moving')")
+    expect(page.locator('.ai-panel:not(.writer-moving) > .ai-composer.writer-full')).to_be_visible()
 
     assert prompt_box.evaluate("el=>el.getBoundingClientRect().top>=el.parentNode.querySelector('.ai-send').getBoundingClientRect().bottom")
     page.keyboard.press('Escape')
     expect(prompt_box).to_have_value(long_prompt)
     expect(expand_prompt).to_have_attribute('aria-expanded','false')
     expand_prompt.click()
-    page.wait_for_function("()=>document.querySelector('.writer-full') && !document.querySelector('.writer-moving')")
+    expect(page.locator('.ai-panel:not(.writer-moving) > .ai-composer.writer-full')).to_be_visible()
     prompt_box.fill('Кратко')
     expand_prompt.click()
     expect(expand_prompt).to_be_hidden()
@@ -229,6 +229,7 @@ with sync_playwright() as pw:
 
     page.get_by_label('Сообщение для ИИ').fill('Дай краткое резюме')
     def composer_geometry():
+        prompt_box.evaluate("el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})))")
         return page.locator('.ai-composer').evaluate("""node=>{
             const input=node.querySelector('textarea').getBoundingClientRect();
             const send=node.querySelector('button').getBoundingClientRect();
