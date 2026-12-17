@@ -1105,8 +1105,6 @@ textarea::placeholder {color:var(--editor-hint,var(--muted))}
 .rich-editor .pending-inline-preview img { display:block; max-width:100%; max-height:360px; object-fit:contain; border-radius:5px; }
 .notification-card[role=button] { display:flex; text-align:left; cursor:pointer; min-width:0; }
 .notification-card[role=button]:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.feed-display-switch { display:flex; gap:4px; align-items:center; }
-.feed-display-switch button { min-height:32px; padding-block:4px; }
 .feed-event-body { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .feed-compact .feed-event-body { max-height:1.4em; line-height:1.4; font-size:12px; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1; }
 .feed-compact .feed-event-body .markdown { font:inherit; line-height:inherit; }
@@ -2129,6 +2127,13 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .filter-results > .filter-reset {display:inline-flex;align-items:center;justify-content:center;flex:none;margin-left:auto;gap:3px;min-height:32px;padding:3px 8px 3px 4px;white-space:nowrap;font-size:12px;line-height:1.2;color:var(--text)}
 .filter-results .filter-reset .icon-svg {width:17px;height:17px;flex:none;color:#ef4444}
 .filter-results .filter-reset .icon-svg path {stroke-width:2.6}
+.filter-results:has(> .feed-display-switch) {container-type:inline-size;gap:4px}
+.filter-results > .feed-display-switch {display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-left:auto;min-width:30px;min-height:26px;padding:2px 6px;font-size:12px;line-height:1.2}
+.filter-results > .feed-display-switch .icon-svg {width:15px;height:15px}
+.filter-results > .feed-display-switch + .filter-reset {margin-left:0}
+@container (max-width:365px) {
+  .feed-display-switch > span {display:none}
+}
 @media(max-width:359px){.filter-results > :first-child,.filter-results > .filter-reset {font-size:11px}}
 
 #app.side-compact .sidebar-dock-compact.collapsed > .timer-dock-action {order:-1}

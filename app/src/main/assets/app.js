@@ -17,7 +17,8 @@ let timerHistoryQueue = Promise.resolve(), timerHistoryVersion = 0;
 let timerSyncPending = null, timerSyncAgain = false, timerBusy = false, timerActionId = null, timerGeneration = 0;
 let timerLastRequestAt = 0, timerSyncError = '', timerStorageError = '', timerLastNotice = '';
 const V = window.TaskyAvatars;
-V.configure({native, getUser:id => users.get(String(id))});
+V.configure({native, getUser:id => users.get(String(id)),
+    scope:()=>activeProfileId && me?.account?.id && me?.user?.id ? [activeProfileId,me.account.id,me.user.id] : null});
 const P = window.TaskyPreferences;
 let preferences = P.defaults(), savedProfiles = [], activeProfileId = null, profileBusy = false, legacyPending = false;
 const themeMedia=window.matchMedia('(prefers-color-scheme: dark)');
@@ -404,7 +405,13 @@ function errText(e){return e?.message||String(e);}
 class ApiError extends Error{constructor(r){let data;try{data=JSON.parse(r.text);}catch{}const e=data?.error||{};const details=Object.entries(e.fields||{}).map(([k,v])=>k+': '+(Array.isArray(v)?v.join(', '):v)).join('\n');super([e.message||({401:'Ключ недействителен или отозван',403:'Недостаточно прав или ограничение тарифа',404:'Объект не найден',409:'Конфликт трекера',413:'Файл слишком большой',429:'Слишком много запросов',500:'Ошибка сервера'}[r.status])||('HTTP '+r.status),e.required?'Требуется: '+e.required:'',details,e.task_id?'Задача с таймером: #'+e.task_id:'',e.max_size?'Лимит: '+Math.round(e.max_size/1048576*10)/10+' МБ':'',r.status===429&&r.retryAfter?'Retry-After: '+r.retryAfter:''].filter(Boolean).join('\n'));this.status=r.status;this.code=e.code;this.data=e;}}
 function can(scope){return !scope||!!me?.apikey?.scopes?.includes(scope);}
 function normalizeResponse(r){if(r.saved!==undefined)return r;if(r.status<200||r.status>=300)throw new ApiError(r);if(!r.text)return {};try{return JSON.parse(r.text);}catch{throw Error('Сервер вернул не JSON');}}
-function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;if(operation==='listUsers'&&Array.isArray(data.users)){directorySnapshot=new Map(data.users.filter(u=>Number.isSafeInteger(Number(u.id))&&Number(u.id)>0).map(u=>[String(u.id),u]));}rememberTimerData(data, operation, timerVersion);if(data.task?.files)rememberImageSources(data.task);for(const t of [...(Array.isArray(data.tasks)?data.tasks:[]),...Object.values(data.linked?.tasks||{}),...(data.task?[data.task]:[])])if(t?.id&&t.title)taskTitles.set(String(t.id),String(t.title));for(const u of [...Object.values(data.linked?.users||{}),...(data.users||[])]){if(u?.id)users.set(String(u.id),{...users.get(String(u.id)),...u});}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}V.refresh(data.user&&Object.prototype.hasOwnProperty.call(data.user,'photo')?[data.user.id]:undefined);for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
+function remember(data, operation, timerVersion){if(!data||typeof data!=='object')return;if(operation==='listUsers'&&Array.isArray(data.users)){directorySnapshot=new Map(data.users.filter(u=>Number.isSafeInteger(Number(u.id))&&Number(u.id)>0).map(u=>[String(u.id),u]));}rememberTimerData(data, operation, timerVersion);if(data.task?.files)rememberImageSources(data.task);for(const t of [...(Array.isArray(data.tasks)?data.tasks:[]),...Object.values(data.linked?.tasks||{}),...(data.task?[data.task]:[])])if(t?.id&&t.title)taskTitles.set(String(t.id),String(t.title));for(const u of [...Object.values(data.linked?.users||{}),...(data.users||[])]){if(u?.id){
+    if((u.photo===null||u.photo==='')&&users.get(String(u.id))?.photo) V.forgetPhoto(u.id);
+    users.set(String(u.id),{...users.get(String(u.id)),...u});
+}}if(data.user?.id){const uid=String(data.user.id);users.set(uid,{...users.get(uid),...data.user});if(String(me?.user?.id)===uid)me.user={...me.user,...data.user};}if(data.user?.id && ['setUserPhoto','deleteUserPhoto'].includes(operation)) {
+    V.forgetPhoto(data.user.id);
+    V.refresh([data.user.id]);
+} else V.refresh();for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
 async function call(id, args = {}, force = false,monitor=false) {
     const operation = A.operations[id];
     if (!operation) throw Error('Неизвестный метод');
@@ -660,6 +667,7 @@ function removeProfile(profile) {
             try {
                 const current = profile.id === activeProfileId;
                 const result = await native('profiles', {action:'remove', id:profile.id});
+                void V.forgetProfile(profile.id);
                 if (epoch !== session || transition !== profileTransitionId) return;
                 updateProfiles(result, true);
                 if (current) { clearSession(); updateProfiles(result, true); login(); }
@@ -7253,11 +7261,28 @@ function feedSelection(filter,live,analysis=false,backoff={until:0}){
 }
 function feedTimestamp(value){return timelineTime(value,'notice-time muted');}
 function notificationsScreen(host,alive){
-    const f=notificationFilters;host.classList.toggle('feed-compact',preferences.feedDisplay!=='full');
-    const mode=div('chips feed-display-switch');
-    const setMode=value=>{preferences.feedDisplay=value;host.classList.toggle('feed-compact',value!=='full');for(const btn of mode.querySelectorAll('button')){const selected=btn.dataset.feedMode===value;btn.classList.toggle('selected',selected);btn.setAttribute('aria-pressed',String(selected));}if(currentView?.node===host)currentView.key=viewKey();persistPreferences(true);if(value==='full')for(const node of host.querySelectorAll('.notification-card'))node._loadFullComment?.();schedulePageLoad();};
-    for(const [value,title] of [['compact','Компактно'],['full','Полный текст']])mode.append(b(title,()=>setMode(value),'filter-chip '+(preferences.feedDisplay===value?'selected':''),{'aria-label':title,'data-feed-mode':value,'aria-pressed':String(preferences.feedDisplay===value)}));
-    add(host,quickAccess(newTaskAction()),mode);mountFilters(host,b('Фильтры',notificationFilterForm,'secondary open-filter-form'),stateSwitch(f.category,v=>{f.category=v;runFilter();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);runFilter();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),noticeLegend());
+    const f=notificationFilters;
+    const mode=b([ico('compress'),h('span',{text:'Компактно'})],()=>{
+        preferences.feedDisplay=preferences.feedDisplay==='full'?'compact':'full';
+        syncDisplay();
+        if(currentView?.node===host)currentView.key=viewKey();
+        persistPreferences(true);
+        if(preferences.feedDisplay==='full'){
+            for(const node of host.querySelectorAll('.notification-card'))node._loadFullComment?.();
+        }
+        schedulePageLoad();
+    },'filter-chip feed-display-switch',{'aria-label':'Компактно'});
+    function syncDisplay(){
+        const compact=preferences.feedDisplay!=='full';
+        host.classList.toggle('feed-compact',compact);
+        mode.classList.toggle('selected',compact);
+        mode.setAttribute('aria-pressed',String(compact));
+        mode.title=compact?'Показать полный текст':'Включить компактный режим';
+    }
+    syncDisplay();
+    add(host,quickAccess(newTaskAction()));
+    mountFilters(host,b('Фильтры',notificationFilterForm,'secondary open-filter-form'),stateSwitch(f.category,v=>{f.category=v;runFilter();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);runFilter();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),noticeLegend());
+    host.querySelector(':scope > .filter-results > .filter-reset').before(mode);
     const selection=feedSelection(f,alive);
     const skipped=p('','muted');
     if(selection.prepare){skipped.hidden=true;host.append(skipped);}

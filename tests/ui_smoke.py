@@ -20,6 +20,48 @@ with sync_playwright() as pw:
         else None
     )
     browser = pw.chromium.launch(executable_path=chromium, args=['--no-sandbox'])
+    # Persistent avatar cache on an isolated origin. Do not rely on the bridge's own RAM cache.
+    probe=browser.new_page()
+    probe.route('https://avatars.test/**',lambda route:route.fulfill(content_type='text/html',body='<body></body>'))
+    def check_photo(owner,photo,online):
+        probe.goto('https://avatars.test/index.html')
+        probe.add_script_tag(content=(assets/'avatars.js').read_text())
+        probe.evaluate('''([owner,photo,online])=>{
+            window.calls=0;
+            const canvas=document.createElement('canvas');
+            canvas.width=canvas.height=2;
+            canvas.getContext('2d').fillRect(0,0,2,2);
+            TaskyAvatars.configure({
+                scope:()=>[owner,1,2],getUser:()=>({name:'Анна',photo}),
+                native:async()=>{window.calls++;if(!online)throw Error('offline');return {data_url:canvas.toDataURL()}}
+            });
+            document.body.append(TaskyAvatars.avatar(17));
+        }''',[owner,photo,online])
+    check_photo('one','v1',True)
+    expect(probe.locator('img')).to_have_attribute('data-avatar-ready','true')
+    probe.wait_for_function('''()=>new Promise(resolve=>{
+        const open=indexedDB.open('mwTasky-avatars');
+        open.onsuccess=()=>{
+            const db=open.result,req=db.transaction('photos').objectStore('photos').count();
+            req.onsuccess=()=>{db.close();resolve(req.result===1)};
+        };
+    })''')
+    check_photo('one','v1',False)
+    expect(probe.locator('img')).to_have_attribute('data-avatar-ready','true')
+    assert probe.evaluate('calls')==0
+    check_photo('one','v2',False)
+    probe.wait_for_function('()=>calls===1')
+    expect(probe.locator('img')).to_have_attribute('data-avatar-ready','true')
+    check_photo('two','v1',False)
+    probe.wait_for_function('()=>calls===1')
+    expect(probe.locator('.avatar-media')).to_have_attribute('data-avatar-state','fallback')
+    expect(probe.locator('img')).to_have_count(0)
+    probe.evaluate("TaskyAvatars.forgetProfile('one')")
+    check_photo('one','v1',False)
+    probe.wait_for_function('()=>calls===1')
+    expect(probe.locator('img')).to_have_count(0)
+    probe.close()
+
     page = browser.new_page(
         viewport={'width': 393, 'height': 852},
         device_scale_factor=1,
@@ -1194,7 +1236,22 @@ with sync_playwright() as pw:
         assert layout['delta']<2 and layout['gap']>=4,layout
     page.set_viewport_size({'width':540,'height':852})
     assert_feed_header()
-    button('Полный текст').click()
+    compact=page.locator('.filter-results').get_by_role('button',name='Компактно',exact=True)
+    expect(compact).to_have_attribute('aria-pressed','true')
+    expect(page.locator('.feed-display-switch')).to_have_count(1)
+    expect(button('Полный текст')).to_have_count(0)
+    for width in (320,393,540):
+        page.set_viewport_size({'width':width,'height':852})
+        assert compact.evaluate('''btn=>{
+            const reset=btn.nextElementSibling;
+            if(!reset.matches('.filter-reset'))return false;
+            const a=btn.getBoundingClientRect(),b=reset.getBoundingClientRect();
+            const count=btn.previousElementSibling.getBoundingClientRect();
+            return count.right<=a.left && a.right<=b.left && a.height<=b.height &&
+                Math.abs(a.top+a.height/2-b.top-b.height/2)<1 && b.right<=innerWidth+1;
+        }''')
+    compact.click()
+    expect(compact).to_have_attribute('aria-pressed','false')
     assert_feed_header()
     page.set_viewport_size({'width':393,'height':852})
     assert_no_horizontal_overflow()
@@ -1209,7 +1266,9 @@ with sync_playwright() as pw:
     feed_mention.click()
     expect(page.locator('.overlay').get_by_role('heading',name='Анна Смирнова',exact=True)).to_be_visible()
     button('Закрыть').click()
-    button('Компактно').click()
+    compact.click()
+    expect(compact).to_have_attribute('aria-pressed','true')
+    expect(page.locator('.content')).to_have_class(re.compile(r'feed-compact'))
     avatar_loaded(page.locator('.notification-card'), 17)
     snapshot('notifications')
     expect(button('На устройстве')).to_have_count(0)

@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-    // The native bridge owns remote URLs, authorization, decoding and its cache.
+    // The native bridge owns remote URLs, authorization and decoding.
     // This module only accepts PNG data URLs; it never loads a remote image.
     const AVATAR_SELECTOR = '[data-tasky-avatar][data-user-id]';
     const NAME_SELECTOR = '[data-tasky-name][data-user-id]';
@@ -21,6 +21,112 @@
     const cache = new Map(), pending = new Map();
     const queue = [];
 
+    // Keep only native PNG thumbnails and a fingerprint, never signed URLs or tokens.
+    const FRESH = 24 * 60 * 60 * 1000;
+    const MAX_STORED = 256, MAX_STORED_CHARS = 128 * 1024;
+    let scope = () => null, opening;
+    function database() {
+        if (!opening) opening = new Promise((resolve, reject) => {
+            const req = indexedDB.open('mwTasky-avatars', 1);
+            req.onupgradeneeded = () => {
+                const store = req.result.createObjectStore('photos');
+                store.createIndex('saved', 'saved');
+            };
+            req.onsuccess = () => {
+                const db = req.result;
+                db.onversionchange = () => { db.close(); opening = null; };
+                db.onclose = () => { opening = null; };
+                resolve(db);
+            };
+            req.onerror = req.onblocked = () => reject();
+        }).catch(() => null);
+        return opening;
+    }
+    async function disk(mode, action) {
+        try {
+            const db = await database();
+            if (!db) return;
+            return await new Promise(resolve => {
+                const tx = db.transaction('photos', mode);
+                tx.onabort = () => resolve();
+                const req = action(tx.objectStore('photos'));
+                tx.oncomplete = () => resolve(req?.result);
+            });
+        } catch { /* Storage disabled or quota reached. Keep using RAM. */ }
+    }
+    function persist(key, version, data_url) {
+        if (data_url.length > MAX_STORED_CHARS) return;
+        return disk('readwrite', store => {
+            store.put({version, data_url, saved:Date.now()}, key);
+            const count = store.count();
+            count.onsuccess = () => {
+                let extra = count.result - MAX_STORED;
+                if (extra <= 0) return;
+                const cursor = store.index('saved').openKeyCursor();
+                cursor.onsuccess = () => {
+                    const row = cursor.result;
+                    if (!row) return;
+                    store.delete(row.primaryKey);
+                    if (--extra > 0) row.continue();
+                };
+            };
+        });
+    }
+    function forgetProfile(profile) {
+        return disk('readwrite', store => store.delete(IDBKeyRange.bound([profile], [profile, []])));
+    }
+    function forgetPhoto(id) {
+        const owner = scope();
+        if (owner && userId(id)) return disk('readwrite', store => store.delete([...owner, userId(id)]));
+    }
+    function currentJob(job) {
+        return enabled && job.generation === generation && pending.get(job.key) === job &&
+            identity(job.id).key === job.key;
+    }
+    async function loadPhoto(job, bridge) {
+        if (!currentJob(job)) return;
+        const key = job.owner && [...job.owner, job.id];
+        let saved, fallback, version;
+        if (job.removed) {
+            if (key) void disk('readwrite', store => store.delete(key));
+            putCache(job.key, job.id, null);
+            paintMounted(job.key);
+            return;
+        }
+        if (key) {
+            saved = await disk('readonly', store => store.get(key));
+            if (!currentJob(job)) return;
+            fallback = pngDataUrl(saved);
+            if (job.photo) {
+                try {
+                    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(job.photo));
+                    version = Array.from(new Uint8Array(digest)).join('.');
+                } catch { /* Without a fingerprint always check with the bridge. */ }
+            }
+            if (!currentJob(job)) return;
+            if (fallback) {
+                const age = Date.now() - saved.saved;
+                const fresh = version && version === saved.version && age >= 0 && age < FRESH;
+                putCache(job.key, job.id, fallback, fresh ? FRESH - age : FALLBACK_TTL);
+                paintMounted(job.key);
+                if (fresh || !job.photo) return;
+            }
+        }
+        let url;
+        try {
+            url = pngDataUrl(await bridge('avatar', {user_id:Number(job.id)}));
+            if (url && key && job.photo) {
+                const check = new Image();
+                check.src = url;
+                await check.decode();
+            }
+        } catch { url = null; }
+        if (!currentJob(job)) return;
+        if (url && key && job.photo) void persist(key, version, url);
+        putCache(job.key, job.id, url || fallback || null, url ? FRESH : FALLBACK_TTL);
+        paintMounted(job.key);
+    }
+
     function userId(value) {
         if (typeof value !== 'number' && typeof value !== 'string') return '';
         if (typeof value === 'string' && !/^\d+$/.test(value.trim())) return '';
@@ -35,7 +141,8 @@
         const name = typeof user?.name === 'string' && user.name.trim() ? user.name.trim() :
             String(hint || '').trim() || (id ? 'Сотрудник #' + id : 'Не назначен');
         const photo = typeof user?.photo === 'string' ? user.photo : '';
-        return {id, name, key:id + '\n' + photo};
+        const removed = user?.photo === null || user?.photo === '';
+        return {id, name, photo, removed, key:id + '\n' + (removed ? '-' : photo)};
     }
 
     function initials(name) {
@@ -56,9 +163,9 @@
         cache.delete(key);
     }
 
-    function putCache(key, id, url) {
+    function putCache(key, id, url, ttl = FALLBACK_TTL) {
         removeCache(key);
-        const item = {id, url, expires:url ? Infinity : Date.now() + FALLBACK_TTL};
+        const item = {id, url, expires:Date.now() + ttl};
         cache.set(key, item);
         cacheCharacters += url ? url.length : 0;
         while (cache.size > MAX_CACHE_ENTRIES || cacheCharacters > MAX_CACHE_CHARACTERS) {
@@ -176,18 +283,19 @@
         const item = cached(info.key);
         if (item) {
             unobserve(node);
+            state.expires = item.expires;
             paint(node, info, state, item.url);
             return;
         }
         // A visible image can survive LRU eviction without another download.
-        if (state.source) {
+        if (state.source && state.expires > Date.now()) {
             paint(node, info, state, state.source);
             return;
         }
         if (!nativeCall) return;
         if (!intersectionObserver || state.eligible) {
             state.eligible = true;
-            if (enqueue(info)) node.dataset.avatarState = 'loading';
+            if (enqueue(info) && !state.source) node.dataset.avatarState = 'loading';
         } else if (!state.observed) {
             state.observed = true;
             intersectionObserver.observe(node);
@@ -213,7 +321,7 @@
     function enqueue(info) {
         if (pending.has(info.key)) return true;
         if (pending.size >= MAX_PENDING) return false;
-        const job = {id:info.id, key:info.key, generation};
+        const job = {...info, owner:scope(), generation};
         pending.set(info.key, job);
         queue.push(job);
         drain();
@@ -230,15 +338,8 @@
             }
             activeCount++;
             const bridge = nativeCall;
-            Promise.resolve().then(() => {
-                if (!enabled || job.generation !== generation || pending.get(job.key) !== job) return null;
-                return bridge('avatar', {user_id:Number(job.id)});
-            }).then(result => {
-                if (!enabled || job.generation !== generation || pending.get(job.key) !== job) return;
-                putCache(job.key, job.id, pngDataUrl(result));
-                paintMounted(job.key);
-            }).catch(() => {
-                if (!enabled || job.generation !== generation || pending.get(job.key) !== job) return;
+            loadPhoto(job, bridge).catch(() => {
+                if (!currentJob(job)) return;
                 putCache(job.key, job.id, null);
                 paintMounted(job.key);
             }).finally(() => {
@@ -397,11 +498,12 @@
             throw new TypeError('TaskyAvatars requires native and getUser functions');
         }
         reset();
+        scope = options.scope || (() => null);
         nativeCall = options.native;
         getUser = options.getUser;
         activate();
         schedule();
     }
 
-    window.TaskyAvatars = Object.freeze({configure, avatar, person, refresh, reset});
+    window.TaskyAvatars = Object.freeze({configure, avatar, person, refresh, reset, forgetProfile, forgetPhoto});
 })();
