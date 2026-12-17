@@ -1064,10 +1064,28 @@ body, .appearance-preview, .appearance-wallpaper-sample {
 .description-actions button { min-height:34px; padding:4px 8px; font-size:12px; }
 .markdown-editor { display:flex; flex-direction:column; gap:5px; min-width:0; width:100%; }
 textarea.markdown-storage[hidden] { display:none!important; }
-.markdown.rich-editor.inline-editor { display:block; min-height:128px; padding:8px; overflow:visible; border:1px solid var(--line); outline:none; background:transparent; color:var(--text); overflow-wrap:anywhere; white-space:normal; }
+.markdown.rich-editor.inline-editor { display:block; min-height:128px; padding:8px; overflow:visible; border:1px solid var(--line); outline:none; color:var(--text); overflow-wrap:anywhere; white-space:normal; }
 .task-description .markdown.rich-editor { min-height:260px; }
-.markdown.rich-editor:focus { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
-.markdown.rich-editor:empty::before { content:attr(data-placeholder); color:var(--muted); pointer-events:none; }
+/* Only the editable surface receives a backdrop, never the toolbar or previews. */
+.markdown.rich-editor.inline-editor,textarea:not([hidden]) {
+  background:var(--editor-paper,var(--surface));
+  border-color:var(--editor-edge,var(--element-line));
+  border-radius:8px;
+  caret-color:var(--editor-focus,var(--accent));
+}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)) {
+  .markdown.rich-editor.inline-editor,textarea:not([hidden]) {
+    background:var(--editor-fill,var(--surface));
+    -webkit-backdrop-filter:var(--editor-blur,none);
+    backdrop-filter:var(--editor-blur,none);
+  }
+}
+.markdown.rich-editor.inline-editor:focus,textarea:not([hidden]):focus {
+  border-color:var(--editor-focus,var(--accent));
+  box-shadow:0 0 0 1px var(--editor-focus,var(--accent));
+}
+textarea::placeholder {color:var(--editor-hint,var(--muted))}
+.markdown.rich-editor:empty::before { content:attr(data-placeholder); color:var(--editor-hint,var(--muted)); pointer-events:none; }
 .rich-locked .rich-editor { cursor:wait; }
 .rich-locked .format-toolbar,.rich-locked .format-insert { pointer-events:none; opacity:.5; }
 .markdown-editor .format-toolbar { gap:3px; }
@@ -2080,7 +2098,6 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .task-compose .format-toolbar .format-button {min-width:28px;min-height:29px;height:29px;padding:2px 4px}
 .task-compose .compose-select {min-width:0;overflow-wrap:anywhere}
 .task-compose .compose-owner .user-select-current {min-width:0;overflow:hidden}
-.task-compose .compose-details h3 {margin:0;font-size:15px}
 .task-compose .compose-custom {padding-top:4px;border-top:1px solid var(--line)}
 .task-compose .compose-custom {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(222px,100%),1fr));gap:5px 8px}
 .task-compose .markdown-editor,.task-compose .rich-editor {min-width:0;max-width:100%}

@@ -379,7 +379,19 @@ with sync_playwright() as pw:
             assert geometry['inline'],geometry
         elif geometry['width']<510:
             assert not geometry['inline'],geometry
+    def check_editor_fill(editor,frosted=False):
+        result=editor.evaluate('''el=>{
+            const style=getComputedStyle(el);
+            const color=style.backgroundColor;
+            const alpha=color.startsWith('rgba(')?parseFloat(color.split(',').pop()):1;
+            return {alpha,blur:style.backdropFilter,supported:CSS.supports('backdrop-filter','blur(1px)')};
+        }''')
+        assert result['alpha']>=0.94,result
+        if frosted and result['supported']:
+            assert result['blur']=='blur(6px)',result
     check_task_facts(page)
+    expect(page.locator('.task-facts > h2')).to_have_count(0)
+    check_editor_fill(page.locator('.task-description .rich-editor'))
     description_markdown = page.locator('.task-description .markdown')
     expect(description_markdown.locator('strong').filter(has_text='юристами')).to_be_visible()
     expect(page.get_by_label('Описание задачи',exact=True)).to_be_editable()
@@ -490,6 +502,7 @@ with sync_playwright() as pw:
     page.get_by_role('button', name=re.compile('^Комментарии')).click()
     editor = page.get_by_label('Комментарий', exact=True)
     expect(editor).to_be_visible()
+    check_editor_fill(editor)
     comment_list = page.locator('.comment-list')
     comment_list.get_by_text('Согласовала первый вариант.', exact=False).wait_for()
     avatar_loaded(comment_list, 17)
@@ -1450,6 +1463,10 @@ with sync_playwright() as pw:
     desktop_page.emulate_media(color_scheme='light')
     desktop_page.locator('.task-row-main').filter(has_text='Подготовить договор для клиента').click()
     check_task_facts(desktop_page)
+    for scheme in ['dark','light']:
+        desktop_page.emulate_media(color_scheme=scheme)
+        desktop_page.wait_for_function('scheme=>document.documentElement.dataset.theme===scheme',arg=scheme)
+        check_editor_fill(desktop_page.locator('.task-description .rich-editor'),True)
     preview_tile=desktop_page.get_by_role('button',name='Просмотр Макет в описании',exact=True)
     preview_tile.scroll_into_view_if_needed()
     preview=preview_tile.locator('.inline-preview-zoom')

@@ -237,7 +237,21 @@ function themePalette(value,mode){
         break;
     }
     const translucent=color=>a.patternElements?'rgba('+themeRGB(color).join(',')+',0.72)':color;
-    return {...Object.fromEntries(cards.map((color,i)=>['--card-tone-'+i,translucent(color)])),'--background-effects':effects.image,'--element-surface':translucent(cardSurface),'--element-hover':translucent(hoverSurface),'--element-secondary':translucent(cards[1]),'--task-panel':'rgba('+themeRGB(cardSurface).join(',')+',0.82)','--task-description-surface':'rgba('+themeRGB(cardSurface).join(',')+',0.92)','--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
+    // Separate the writing surface from card tints without fading the contents.
+    const softPaper=themeMix('#e5ecf5',raw[1],strength*.045);
+    const paper=dark?themeMix('#0c1018',raw[1],strength*.045):
+        themeContrast(cardSurface,softPaper)>themeContrast(cardSurface,'#ffffff')?softPaper:'#ffffff';
+    const frosted=a.patternElements&&effects.image!=='none';
+    const paperBounds=frosted?[paper,themeMix(paper,dark?'#ffffff':'#000000',.055)]:[paper];
+    const editorColors={
+        '--editor-paper':paper,
+        '--editor-fill':frosted?'rgba('+themeRGB(paper).join(',')+',0.945)':paper,
+        '--editor-blur':frosted?'blur(6px)':'none',
+        '--editor-edge':themeReadable(elementLine,[cardSurface,...paperBounds],target,2.25),
+        '--editor-hint':themeReadable(muted,paperBounds,target,4.5),
+        '--editor-focus':themeReadable(accents[0],[cardSurface,...paperBounds],target,3)
+    };
+    return {...editorColors,...Object.fromEntries(cards.map((color,i)=>['--card-tone-'+i,translucent(color)])),'--background-effects':effects.image,'--element-surface':translucent(cardSurface),'--element-hover':translucent(hoverSurface),'--element-secondary':translucent(cards[1]),'--task-panel':'rgba('+themeRGB(cardSurface).join(',')+',0.82)','--task-description-surface':'rgba('+themeRGB(cardSurface).join(',')+',0.92)','--background-preview-size':effects.previewSize,'--bg':bg,'--surface':surface,'--surface2':secondary,'--nav':nav,'--line':line,'--element-line':elementLine,'--muted':muted,
         '--green':semantic(dark?'#86d4a3':'#2f7b50',dark?'#233d30':'#edf6ef'),
         '--amber':semantic(dark?'#ebc482':'#926019',dark?'#423725':'#fff5e3'),
         '--red':semantic(dark?'#ffa0a8':'#bd3845',dark?'#462b32':'#fff0f1'),
@@ -5521,7 +5535,7 @@ function layoutTaskForm(content,controls,{relevant,existingProjects,selectedStag
     replace(content,field('title'),div('card compose-description',
         div('compose-owner',field('resp_id'),field('coworkers')),
         div('compose-dates',field('complete_from'),field('complete_at')),field('body')),
-        div('card compose-details',H('Детали',3),field('projects'),stageList,
+        h('div',{class:'card compose-details',role:'group','aria-label':'Детали задачи'},field('projects'),stageList,
             field('state'),field('delay_at'),field('verifiable'),field('parent_id'),extras),err);
 }
 async function taskForm(task = null, parent = null, presetProject = null, presetStage = null, copyId = null) {
@@ -6139,7 +6153,7 @@ async function taskScreen(host, alive, currentRoute) {
         ], () => go('task', {id}), 'linked-button')) : null));
 
     const custom=div('task-custom-fields hidden');
-    const detailCard=card(H('Детали'),projectSection,
+    const detailCard=h('div',{class:'card task-facts',role:'group','aria-label':'Детали задачи'},projectSection,
         draft?draft.property('Участники',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Участники',userGroup(task.coworkers,task.resp_id||me.user.id)),
         div('task-fact-grid',
             infoRow('Постановщик', userBadge(task.created_by)),
@@ -6148,7 +6162,7 @@ async function taskScreen(host, alive, currentRoute) {
             draft?draft.property('Отложена до',['delay_at'],()=>dateText(draft.get('delay_at')),'delay_at'):task.delay_at?infoRow('Отложена до',dateText(task.delay_at)):null,
             draft&&canReviewTask(task)?draft.property('Контроль завершения',['verifiable'],()=>draft.get('verifiable')?'Включён':'Выключен','verifiable'):infoRow('Контроль завершения',task.verifiable?'Включён':'Выключен'),
             task.rotate?infoRow('Повторение',task.rotate):null),custom);
-    detailCard.classList.add('task-facts');grid.insertBefore(detailCard,main);
+    grid.insertBefore(detailCard,main);
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
     // Show the complete server registry, including images already present in text.
     // A visible second representation is intentional; the file itself is not uploaded twice.
