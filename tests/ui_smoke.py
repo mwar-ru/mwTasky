@@ -365,6 +365,21 @@ with sync_playwright() as pw:
     button('Копировать ссылку').click()
     page.wait_for_function("window.__lastCopiedText === 'https://d2118.tasky.online/tasks/5513'")
     button('Закрыть').click()
+    def check_task_facts(screen):
+        facts=screen.locator('.task-fact-grid')
+        expect(facts).to_be_visible()
+        geometry=facts.evaluate('''grid=>{
+            const [author,created]=[...grid.children].map(node=>node.getBoundingClientRect());
+            const width=grid.closest('.task-details-pane').clientWidth;
+            return {width,inline:Math.abs(author.top-created.top)<1,
+                fits:grid.scrollWidth<=grid.clientWidth+1,rows:[author.height,created.height]};
+        }''')
+        assert geometry['fits'],geometry
+        if geometry['width']>=530:
+            assert geometry['inline'],geometry
+        elif geometry['width']<510:
+            assert not geometry['inline'],geometry
+    check_task_facts(page)
     description_markdown = page.locator('.task-description .markdown')
     expect(description_markdown.locator('strong').filter(has_text='юристами')).to_be_visible()
     expect(page.get_by_label('Описание задачи',exact=True)).to_be_editable()
@@ -1434,6 +1449,7 @@ with sync_playwright() as pw:
         assert hover_row.evaluate('el=>getComputedStyle(el).backgroundColor')==original
     desktop_page.emulate_media(color_scheme='light')
     desktop_page.locator('.task-row-main').filter(has_text='Подготовить договор для клиента').click()
+    check_task_facts(desktop_page)
     preview_tile=desktop_page.get_by_role('button',name='Просмотр Макет в описании',exact=True)
     preview_tile.scroll_into_view_if_needed()
     preview=preview_tile.locator('.inline-preview-zoom')

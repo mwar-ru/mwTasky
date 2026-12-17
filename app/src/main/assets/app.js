@@ -5519,9 +5519,10 @@ function layoutTaskForm(content,controls,{relevant,existingProjects,selectedStag
     }
     refresh();
     replace(content,field('title'),div('card compose-description',
-        div('compose-owner',field('resp_id'),field('complete_at')),field('body')),
+        div('compose-owner',field('resp_id'),field('coworkers')),
+        div('compose-dates',field('complete_from'),field('complete_at')),field('body')),
         div('card compose-details',H('Детали',3),field('projects'),stageList,
-            field('coworkers'),field('complete_from'),field('state'),field('delay_at'),field('verifiable'),field('parent_id'),extras),err);
+            field('state'),field('delay_at'),field('verifiable'),field('parent_id'),extras),err);
 }
 async function taskForm(task = null, parent = null, presetProject = null, presetStage = null, copyId = null) {
     const epoch = session, view = screenEpoch;
@@ -5689,6 +5690,11 @@ async function quickState(id, state) {
 }
 function infoRow(title, value) {
     return div('detail-row',p(title,'muted'),h('strong',{},value instanceof Node ? value : String(value??'—')));
+}
+function countedSection(label,count,action){
+    const head=section(label,action);
+    head.querySelector('h2').append(' ',h('span',{class:'task-count',text:String(count)}));
+    return head;
 }
 function taskProjectRow(link,content,remove){
     const title='Открыть доску · '+projectName(link.project_id);
@@ -5887,11 +5893,13 @@ function taskFieldDraft(task,host,linkedStages={}){
     }
     function projectPanel(){
         const body=div('stack');
-        const node=div('task-project-section',div('section-head',H('Проекты'),
+        const node=div('task-project-section',countedSection('Проекты',0,
             can('projects:read')?b([ico('plus'),'Добавить проект'],e=>addProject(e.currentTarget),'quiet'):null),body);
         const paint=()=>{
             const links=get('projects');
-            replace(body,links.length?links.map(link=>taskProjectRow(link,b(projectBadge(link),e=>stageEditor(link,e.currentTarget),'inline-project-name',{'aria-label':'Изменить этап '+projectName(link.project_id)}),()=>updateProjects(get('projects').filter(x=>x.project_id!==link.project_id)))):p('Нет проектов','muted'));
+            node.querySelector('.task-count').textContent=String(links.length);
+            body.hidden=!links.length;
+            replace(body,links.length?links.map(link=>taskProjectRow(link,b(projectBadge(link),e=>stageEditor(link,e.currentTarget),'inline-project-name',{'aria-label':'Изменить этап '+projectName(link.project_id)}),()=>updateProjects(get('projects').filter(x=>x.project_id!==link.project_id)))):null);
             node.classList.toggle('field-changed',record.changes.has('projects'));
         };
         listeners.push(field=>{if(field==='projects')paint();});paint();return node;
@@ -6112,7 +6120,7 @@ async function taskScreen(host, alive, currentRoute) {
     const properties=div('task-properties description-meta',
         draft?draft.property('Ответственный',['resp_id'],()=>userBadge(draft.get('resp_id')),'resp_id'):userBadge(task.resp_id),
         draft?draft.property('Срок выполнения',['complete_from','complete_at'],()=>due(draft.get('complete_from'),draft.get('complete_at')),'dates'):due(task.complete_from,task.complete_at));
-    const projectSection=draft?draft.projectPanel():div('task-project-section',H('Проекты'),(task.projects||[]).length?task.projects.map(link=>taskProjectRow(link,projectBadge(link))):p('Нет проектов','muted'));
+    const projectSection=draft?draft.projectPanel():div('task-project-section',countedSection('Проекты',task.projects?.length||0,null),(task.projects||[]).map(link=>taskProjectRow(link,projectBadge(link))));
     const grid=main.parentElement,description=taskDescription(task,writable,owner?.node===host?owner:null,draft);
     grid.insertBefore(description,main);
     const heading=description.querySelector('.section-head')||description;
@@ -6124,21 +6132,22 @@ async function taskScreen(host, alive, currentRoute) {
     }
     commentsPanel(timeline,thread,alive,task,historyToggle);
     const subtasks = new Map((result.linked?.subtasks || []).map(item => [String(item.id), item]));
-    add(main, card(section('Подзадачи', writable ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
+    add(main, card(countedSection('Подзадачи',task.subtasks?.length||0, writable ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
         (task.subtasks || []).length ? task.subtasks.map(id => b([
             div('grow', h('strong', {text:subtasks.get(String(id))?.title || 'Задача #' + id}),
                 subtasks.get(String(id))?.state ? status(subtasks.get(String(id)).state) : null), ico('chevron')
-        ], () => go('task', {id}), 'linked-button')) : p('Нет подзадач', 'muted')));
+        ], () => go('task', {id}), 'linked-button')) : null));
 
     const custom=div('task-custom-fields hidden');
     const detailCard=card(H('Детали'),projectSection,
-        infoRow('Постановщик', userBadge(task.created_by)),
-        infoRow('Создана', dateText(task.created_at)),
-        task.closed_at ? infoRow('Закрыта', dateText(task.closed_at)) : null,
-        draft?draft.property('Отложена до',['delay_at'],()=>dateText(draft.get('delay_at')),'delay_at'):task.delay_at?infoRow('Отложена до',dateText(task.delay_at)):null,
-        draft&&canReviewTask(task)?draft.property('Контроль завершения',['verifiable'],()=>draft.get('verifiable')?'Включён':'Выключен','verifiable'):infoRow('Контроль завершения',task.verifiable?'Включён':'Выключен'),
-        task.rotate?infoRow('Повторение',task.rotate):null,
-        draft?draft.property('Участники',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Участники',userGroup(task.coworkers,task.resp_id||me.user.id)),custom);
+        draft?draft.property('Участники',['coworkers'],()=>userGroup(draft.get('coworkers'),draft.get('resp_id')||me.user.id),'coworkers','detail-row'):infoRow('Участники',userGroup(task.coworkers,task.resp_id||me.user.id)),
+        div('task-fact-grid',
+            infoRow('Постановщик', userBadge(task.created_by)),
+            infoRow('Создана', dateText(task.created_at)),
+            task.closed_at ? infoRow('Закрыта', dateText(task.closed_at)) : null,
+            draft?draft.property('Отложена до',['delay_at'],()=>dateText(draft.get('delay_at')),'delay_at'):task.delay_at?infoRow('Отложена до',dateText(task.delay_at)):null,
+            draft&&canReviewTask(task)?draft.property('Контроль завершения',['verifiable'],()=>draft.get('verifiable')?'Включён':'Выключен','verifiable'):infoRow('Контроль завершения',task.verifiable?'Включён':'Выключен'),
+            task.rotate?infoRow('Повторение',task.rotate):null),custom);
     detailCard.classList.add('task-facts');grid.insertBefore(detailCard,main);
     const files = Object.entries(task.files || {}).map(([id, file]) => ({...file, id:file.id ?? Number(id)}));
     // Show the complete server registry, including images already present in text.
@@ -6146,9 +6155,8 @@ async function taskScreen(host, alive, currentRoute) {
     const registryRow=file=>div('linked-row',div('grow',fileTile(task,file)),
         fileIsImage(file)?b(ico('image'),event=>imageViewer(task,file,null,file.name,event.currentTarget),'icon-btn',{'aria-label':'Открыть изображение '+file.name,title:'Открыть изображение'}):null,
         can('tasks:delete')?b('×',()=>confirmAction('Удалить файл?','Файл «'+(file.name||file.id)+'» будет удалён безвозвратно.',()=>mutate('deleteTaskFile',{path:{task_id:task.id,file_id:file.id}})),'danger-text',{'aria-label':'Удалить файл '+file.name}):null);
-    add(side,div('card attachment-registry',section('Вложения',writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),
-        files.map(registryRow),
-        files.length?null:p('Нет файлов','muted')));
+    add(side,div('card attachment-registry',countedSection('Вложения',files.length,writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),
+        files.map(registryRow)));
     // Definitions include empty editable custom fields, not just populated values.
     if(draft){const paint=()=>{const links=draft.get('projects'),defs=customFields.filter(f=>appliesToProjects(f,links));
         const named=new Map((task.cfields_named||[]).map(f=>[String(f.id),f]));const keys=new Set(defs.map(f=>String(f.id)));
