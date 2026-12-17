@@ -2130,6 +2130,17 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .filter-results:has(> .feed-display-switch) {container-type:inline-size;gap:4px}
 .filter-results > .feed-display-switch {display:inline-flex;align-items:center;justify-content:center;gap:4px;margin-left:auto;min-width:30px;min-height:26px;padding:2px 6px;font-size:12px;line-height:1.2}
 .filter-results > .feed-display-switch .icon-svg {width:15px;height:15px}
+.filter-results > .feed-display-switch[aria-pressed="false"] {
+  background:#f3f3f3;
+  border-color:#c4c4c4;
+  color:#696969;
+}
+:root[data-theme="dark"] .filter-results > .feed-display-switch[aria-pressed="false"] {
+  background:#303030;
+  border-color:#555;
+  color:#ababab;
+}
+.filter-results > .feed-display-switch[aria-pressed="false"] .icon-svg {color:inherit}
 .filter-results > .feed-display-switch + .filter-reset {margin-left:0}
 @container (max-width:365px) {
   .feed-display-switch > span {display:none}

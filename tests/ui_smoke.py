@@ -1252,6 +1252,14 @@ with sync_playwright() as pw:
         }''')
     compact.click()
     expect(compact).to_have_attribute('aria-pressed','false')
+    # The inactive toggle is neutral even when the feed uses saturated accents.
+    expect(compact).not_to_have_class(re.compile(r'\bselected\b'))
+    page.wait_for_function('''()=> {
+        const button=document.querySelector('.filter-results .feed-display-switch');
+        const style=getComputedStyle(button);
+        return [style.color,style.borderTopColor,style.backgroundColor,getComputedStyle(button.querySelector('svg')).color]
+            .every(value=>{const [r,g,b]=value.match(/[0-9]+/g);return r===g && g===b;});
+    }''',timeout=3000)
     assert_feed_header()
     page.set_viewport_size({'width':393,'height':852})
     assert_no_horizontal_overflow()
