@@ -2356,3 +2356,27 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .task-facts .task-project-section .section-head > button {display:inline-flex;align-items:center;gap:4px}
 .task-facts .task-project-section .section-head > button svg {width:15px;height:15px}
 .task-compose .field > .label {overflow-wrap:anywhere}
+
+/* Tasky list values and project labels. Stage colours remain independent. */
+.value-badge {
+  display:inline-flex;align-items:center;vertical-align:middle;min-width:0;max-width:100%;
+  gap:4px;padding:2px 6px;border-radius:6px;box-sizing:border-box;
+  background:var(--badge-light-bg,var(--surface2));
+  border:1px solid var(--badge-light-edge,var(--element-line));
+  color:var(--badge-light-ink,var(--text));font-weight:500;line-height:1.35;
+}
+:root[data-theme=dark] .value-badge {
+  background:var(--badge-dark-bg,var(--surface2));
+  border-color:var(--badge-dark-edge,var(--element-line));
+  color:var(--badge-dark-ink,var(--text));
+}
+.value-badge .badge-name {min-width:0;overflow-wrap:anywhere;color:inherit}
+.value-badge .task-stage {color:inherit}
+.value-badge.project-pill {font-size:.95em;padding:1px 5px}
+.enum-values {display:inline-flex;gap:4px;flex-wrap:wrap;max-width:100%;vertical-align:middle}
+.enum-select summary {justify-content:space-between}
+.enum-select summary > svg {width:15px;height:15px;flex:none}
+.enum-select .project-choice {min-height:34px;padding:4px 6px}
+.compose-stage-project .value-badge .badge-name {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-custom-fields .detail-row strong:has(.enum-values) {max-width:100%}
+.task-custom-fields .detail-row:not(button) strong:has(.enum-values) {max-width:65%}

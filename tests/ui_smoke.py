@@ -141,10 +141,9 @@ with sync_playwright() as pw:
     avatar_loaded(page.locator('.tasks-list'), 10)
     assert_no_horizontal_overflow()
     snapshot('tasks')
-    known_icon=page.locator('.task-row[data-task-row-id="5513"] .project-icon[data-project-icon="41"]').first
-    expect(known_icon).to_be_visible()
-    expect(known_icon).to_have_attribute('data-icon-source','catalogue')
-    expect(known_icon.locator('path').first).to_have_attribute('fill','#2563eb')
+    badge=page.locator('.task-row[data-task-row-id="5513"] .task-project').first
+    expect(badge).to_have_attribute('data-badge-color','#2563eb')
+    expect(badge.locator('.project-icon')).to_have_count(0)
     assert page.evaluate('window.TaskyProjectIcons.render(43,"#16a34a") === null')
     assert page.evaluate('window.TaskyProjectIcons.render(-1,"#16a34a") === null')
     assert page.evaluate('window.createTaskyProjectIconRenderer({41:{viewBox:[0,0,24,24],paths:[{d:"<script>"}]}}).render(41,"#2563eb") === null')
@@ -234,6 +233,10 @@ with sync_playwright() as pw:
     snapshot('tasks-timer-elapsed')
 
     nav('Проекты')
+    known_icon=page.locator('.projects-list .project-card .project-icon[data-project-icon="41"]').first
+    expect(known_icon).to_be_visible()
+    expect(known_icon).to_have_attribute('data-icon-source','catalogue')
+    expect(known_icon.locator('path').first).to_have_attribute('fill','#2563eb')
     expect(dock).to_have_attribute('data-task-id', '5513')
     nav('Настройки')
     expect(page.locator('.settings-identity')).to_be_visible()
@@ -390,6 +393,9 @@ with sync_playwright() as pw:
         if frosted and result['supported']:
             assert result['blur']=='blur(6px)',result
     check_task_facts(page)
+    priority=page.locator('.task-custom-fields .enum-pill').filter(has_text='Высокий')
+    expect(priority).to_have_attribute('data-badge-color','#2563eb')
+    expect(page.locator('.task-project-section .project-icon')).to_have_count(0)
     expect(page.locator('.task-facts > h2')).to_have_count(0)
     check_editor_fill(page.locator('.task-description .rich-editor'))
     description_markdown = page.locator('.task-description .markdown')

@@ -3587,7 +3587,62 @@ async function importProjectIcons(){
     },{intro:'Выгрузите видимые значки со страницы проектов по инструкции из комплекта обновления. Сопоставление выполняется по проектам текущего подключения, затем по кодам из API. Сохранено значков: '+count,submit:'Импортировать',extra:count?b('Очистить импорт',async()=>{try{await native('projectIconImport',{action:'clear'});if(epoch!==session)return;importedIcons={};viewSnapshots.clear();closeModal();draw();}catch(e){toast(errText(e));}},'danger-outline full'):null});
 }
 function projectIcon(project,small=false){const color=taskyColor(project?.color)||'currentColor';const imported=importedIcons[String(project?.icon)];const original=imported?.png&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(imported.png)?(()=>{const glyph=h('span',{class:'imported-project-icon','aria-hidden':'true'});glyph.style.maskImage='url("'+imported.png+'")';glyph.style.webkitMaskImage='url("'+imported.png+'")';glyph.style.backgroundColor=color;return glyph;})():imported?window.createTaskyProjectIconRenderer(importedIcons).render(project?.icon,color):window.TaskyProjectIcons?.render(project?.icon,color);const node=h('span',{class:'project-icon'+(small?' project-icon-small':''),'data-project-icon':Number.isInteger(project?.icon)?project.icon:undefined,'data-icon-source':original?'catalogue':'fallback'});const symbol=original||ico('projects');if(!original)symbol.querySelector('path').setAttribute('stroke',color);node.append(symbol);return node;}
-function projectBadge(link){const pr=projects.get(String(link.project_id)),st=stages.get(String(link.stage_id));return h('span',{class:'task-project'},projectIcon(pr,true),h('span',{text:projectName(link.project_id)}),st?.name?h('span',{class:'task-stage'},colorDot(st.color),h('span',{text:st.name})):null);}
+function badgeColor(value){
+    const raw=String(value??'').trim();
+    if(/^#?[0-9a-f]{3}$/i.test(raw))return '#'+raw.replace('#','').split('').map(v=>v+v).join('');
+    return taskyColor(raw);
+}
+const badgePalettes=new Map();
+function valueBadge(label,color,cls=''){
+    const node=h('span',{class:'value-badge '+cls},h('span',{class:'badge-name',text:label}));
+    const hex=badgeColor(color);
+    if(!hex)return node;
+    node.dataset.badgeColor=hex;
+    // Keep both variants ready when the system theme changes without a redraw.
+    let vars=badgePalettes.get(hex);
+    if(!vars){
+        vars={};
+        for(const mode of ['light','dark']){
+            const dark=mode==='dark';
+            const bg=themeMix(dark?'#151921':'#ffffff',hex,dark?.18:.09);
+            const ink=themeReadable(hex,[bg],dark?'#ffffff':'#000000',4.5);
+            vars['--badge-'+mode+'-ink']=ink;
+            vars['--badge-'+mode+'-bg']=bg;
+            vars['--badge-'+mode+'-edge']=themeMix(bg,ink,.68);
+        }
+        if(badgePalettes.size>=512)badgePalettes.clear();
+        badgePalettes.set(hex,vars);
+    }
+    for(const [key,value] of Object.entries(vars))node.style.setProperty(key,value);
+    return node;
+}
+function projectPill(project,name){
+    return valueBadge(name||project?.name||'Проект',project?.color,'project-pill');
+}
+function projectBadge(link){
+    const pr=projects.get(String(link.project_id)),st=stages.get(String(link.stage_id));
+    const badge=projectPill({color:pr?.color??link.color},projectName(link.project_id));
+    badge.classList.add('task-project');
+    if(st?.name)badge.append(h('span',{class:'task-stage'},colorDot(st.color),h('span',{text:st.name})));
+    return badge;
+}
+function enumBadge(def,id,fallback,extraColor){
+    const option=def?.enums?.find(entry=>String(entry.id)===String(id));
+    return valueBadge(option?.name||fallback||String(id),option?.color??option?.text_color??option?.font_color??extraColor,'enum-pill');
+}
+function customDisplay(def,value,named){
+    const names=named?.value_name,raw=value??named?.value;
+    if(!['select','multiselect'].includes(def?.type||named?.type)){
+        const plain=names??raw;
+        return Array.isArray(plain)?plain.join(', ')||'—':String(plain??'—');
+    }
+    const ids=Array.isArray(raw)?raw:[raw];
+    if(!ids.length||ids[0]==null||ids[0]==='')return '—';
+    const colors=named?.value_color??named?.color;
+    return h('span',{class:'enum-values'},ids.map((id,i)=>enumBadge(def,id,
+        Array.isArray(names)?names[i]:names,Array.isArray(colors)?colors[i]:colors)));
+}
+
 function stageLabel(stage){return h('span',{class:'stage-label'},colorDot(stage?.color),h('span',{text:stage?.name||'Этап'}));}
 // Tasky dates have no timezone in the contract. Keep their calendar values unchanged.
 function apiDateTime(value) {
@@ -3684,6 +3739,24 @@ function control(f) {
         showSelected();
         el = f.inlinePicker?details:dropdownDetails(details);
         read = () => selected === '' ? undefined : f.number ? intVal(selected, f.label) : selected;
+    } else if(f.type==='select'&&f.enumField){
+        let selected=initial==null?'':String(initial);
+        const summary=h('summary',base);
+        const choices=div('enum-choices');
+        const options=new Map([['',f.blank],...uniqueOpts(f.options,[initial])]);
+        function paint(){
+            replace(summary,selected?enumBadge(f.enumField,selected,options.get(selected)):f.blank,ico('chevron'));
+            for(const item of choices.children)item.setAttribute('aria-pressed',String(item.dataset.choice===selected));
+        }
+        for(const [key,name] of options){
+            choices.append(b(key?enumBadge(f.enumField,key,name):name,()=>{
+                selected=key;paint();el.open=false;summary.focus();
+                summary.dispatchEvent(new Event('change',{bubbles:true}));
+            },'project-choice',{'data-choice':key}));
+        }
+        el=dropdownDetails(h('details',{class:'compose-select enum-select'},summary,choices));
+        paint();
+        read=()=>selected===''?undefined:intVal(selected,f.label);
     } else if (f.type === 'select' || f.type === 'bool') {
         const opts = f.type === 'bool' ? [['true','Да'],['false','Нет']] : f.options || [];
         el = h('select', base,
@@ -3695,7 +3768,8 @@ function control(f) {
             for(const option of el.options){
                 if(!option.value)continue;
                 const entity=(projectField?projects:stages).get(String(option.value));
-                if(entity)option.prepend(projectField?projectIcon(entity,true):colorDot(entity.color));
+                if(projectField&&entity)replace(option,projectPill(entity,option.textContent));
+                else if(entity)option.prepend(colorDot(entity.color));
             }
         }
         el.value = initial === undefined || initial === null ? '' : String(initial);
@@ -3708,7 +3782,7 @@ function control(f) {
         const list = div('choice-list'+(userField?' user-options':''));
         for(const [value,title] of opts){
             const check = h('input', {type:'checkbox', checked:(initial || []).map(String).includes(value), 'aria-label':title});
-            const item = h('label', {class:'choice'}, check, userField && Number(value)>0 ? userOptionLabel(value,title) : ['projects','projects[]','add','remove'].includes(f.key)?h('span',{class:'stage-label'},projectIcon(projects.get(String(value)),true),h('span',{text:title})):h('span', {text:title}));
+            const item = h('label', {class:'choice'}, check, userField && Number(value)>0 ? userOptionLabel(value,title) : ['projects','projects[]','add','remove'].includes(f.key)?projectPill(projects.get(String(value)),title):f.enumField?enumBadge(f.enumField,value,title):h('span', {text:title}));
             checks.push({value,name:title,item,check});
         }
         const peopleFilter=['resp_id[]','created_by[]','owner_id[]','users[]'].includes(f.key);
@@ -5406,7 +5480,7 @@ function appliesToProjects(field,links){
     return !field.projects?.length||field.projects.some(project=>links.some(link=>
         String(link?.project_id??link?.id??link)===String(project?.project_id??project?.id??project)));
 }
-function customControls(fields,values,mode){return fields.map(f=>{let base={key:'cf:'+f.id,label:f.name,value:values[f.id],help:f.descr||''};if(f.type==='select')return {...base,type:'select',number:true,options:optionsFor(f.enums||[]),blank:'— Не задано —'};if(f.type==='multiselect')return {...base,type:'multi',number:true,options:optionsFor(f.enums||[]),value:values[f.id]||[]};if(f.type==='flag')return {...base,type:'select',number:true,options:[['1','Да']],blank:'— Не задано —'};if(f.type==='number')return {...base,type:'decimal'};if(f.type==='date')return {...base,type:'text',placeholder:'ГГГГ-ММ-ДД'};return {...base,type:'text'};});}
+function customControls(fields,values,mode){return fields.map(f=>{let base={key:'cf:'+f.id,label:f.name,value:values[f.id],help:f.descr||'',enumField:['select','multiselect'].includes(f.type)?f:null};if(f.type==='select')return {...base,type:'select',number:true,options:optionsFor(f.enums||[]),blank:'— Не задано —'};if(f.type==='multiselect')return {...base,type:'multi',number:true,options:optionsFor(f.enums||[]),value:values[f.id]||[]};if(f.type==='flag')return {...base,type:'select',number:true,options:[['1','Да']],blank:'— Не задано —'};if(f.type==='number')return {...base,type:'decimal'};if(f.type==='date')return {...base,type:'text',placeholder:'ГГГГ-ММ-ДД'};return {...base,type:'text'};});}
 function collectCustom(values){const out={};for(const k of Object.keys(values))if(k.startsWith('cf:')){const v=values[k];delete values[k];if(v!==undefined&&v!==''&&(!Array.isArray(v)||v.length))out[k.slice(3)]=v;}return out;}
 async function mutate(id, args, after = null) {
     const result = await call(id, args);
@@ -5445,7 +5519,7 @@ function draftStageRow(id,selectedStages){
     const name=projectName(id),epoch=session;
     const project=projects.get(String(id));
     const host=div('compose-stage-row',h('span',{class:'compose-stage-project',title:name},
-        projectIcon(project,true),h('span',{text:name})));
+        projectPill(project,name)));
     const slot=div('compose-stage-slot');host.append(slot);
     function paint(stages){
         const options=stages.filter(s=>Number(s.id)>0).sort((a,b)=>(a.sort||0)-(b.sort||0));
@@ -5736,7 +5810,10 @@ function taskConflictValue(key,value,task){
 }
 const sortedIds=ids=>[...new Set((ids||[]).map(Number))].sort((a,b)=>a-b);
 function taskFieldValue(task,key){
-    if(key.startsWith('cf:'))return task.cfields?.[key.slice(3)]??null;
+    if(key.startsWith('cf:')){
+        const id=key.slice(3);
+        return Object.hasOwn(task.cfields||{},id)?task.cfields[id]:task.cfields_named?.find(f=>String(f.id)===id)?.value??null;
+    }
     if(key==='coworkers')return sortedIds(task.coworkers);
     if(key==='projects')return (task.projects||[]).map(x=>({project_id:Number(x.project_id),...(x.stage_id?{stage_id:Number(x.stage_id)}:{})})).sort((a,b)=>a.project_id-b.project_id);
     if(['complete_from','complete_at','delay_at'].includes(key))return apiDateTime(task[key]);
@@ -5821,7 +5898,7 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(fields.length===1&&['select','bool'].includes(fields[0].type))panel.addEventListener('change',e=>{if(e.target.matches('select,[role=radio]'))finish();});
         const details=panel.querySelector('.user-select');
         if(details)details.open=true;
-        if(fields.length===1&&['ids','select','bool'].includes(field.type)||details)floatChoices(panel,anchor,finish);
+        if(fields.length===1&&(['ids','select','bool'].includes(field.type)||field.enumField)||details)floatChoices(panel,anchor,finish);
         (panel.querySelector('input[type=search]')||panel.querySelector('select,input,textarea,button'))?.focus();
     }
     async function withDirectory(action,opts={}){if(busy||locked)return;const previous=activeModal;try{await directory(opts);if(epoch===session&&host.isConnected&&activeModal===previous)action();}catch(e){toast(errText(e));}}
@@ -5835,6 +5912,14 @@ function taskFieldDraft(task,host,linkedStages={}){
         if(field==='delay_at')return inlineFields(anchor,'Отложена до',[dateTimeField(field,'Отложить до',get(field),{keepEmpty:true})]);
         if(field.startsWith('cf:'))return withDirectory(()=>{
             const def=customFields.find(f=>'cf:'+f.id===field);if(!def||!appliesToProjects(def,get('projects'))){toast('Поле недоступно для редактирования');return;}
+            if(def.type==='select'){
+                const choices=[[null,'— Не задано —'],...(def.enums||[]).map(item=>[item.id,enumBadge(def,item.id)])];
+                fieldChoices(anchor,def.name,choices,get(field),value=>{
+                    set(field,value===null?null:intVal(value,def.name));
+                    host.dispatchEvent(new Event('taskeditend'));
+                });
+                return;
+            }
             const control=customControls([def],{[def.id]:get(field)},'edit')[0];inlineFields(anchor,def.name,[control],v=>({[field]:v[field]===undefined||v[field]===''||Array.isArray(v[field])&&!v[field].length?null:v[field]}));
         },{custom:true});
     }
@@ -5902,7 +5987,7 @@ function taskFieldDraft(task,host,linkedStages={}){
             const links=get('projects');
             const available=projectOpts().filter(([id])=>!links.some(link=>String(link.project_id)===id));
             if(!available.length){toast('Нет доступных проектов для добавления');return;}
-            fieldChoices(anchor,'Проект',available.map(([id,name])=>[id,[projectIcon(projects.get(id),true),name]]),null,id=>updateProjects([...get('projects'),{project_id:Number(id)}]));
+            fieldChoices(anchor,'Проект',available.map(([id,name])=>[id,projectPill(projects.get(String(id)),name)]),null,id=>updateProjects([...get('projects'),{project_id:Number(id)}]));
         },{project:true});
     }
     function projectPanel(){
@@ -6174,11 +6259,23 @@ async function taskScreen(host, alive, currentRoute) {
     // Definitions include empty editable custom fields, not just populated values.
     if(draft){const paint=()=>{const links=draft.get('projects'),defs=customFields.filter(f=>appliesToProjects(f,links));
         const named=new Map((task.cfields_named||[]).map(f=>[String(f.id),f]));const keys=new Set(defs.map(f=>String(f.id)));
+        for(const id of named.keys())if(!customFields.some(f=>String(f.id)===id))keys.add(id);
         const rows=[...keys].map(id=>{const def=defs.find(f=>String(f.id)===id),old=named.get(id),field='cf:'+id;
-            function format(){const value=draft.get(field);if(value===null||value==='')return '—';if(!draft.changed(field)&&old?.value_name!==undefined)return Array.isArray(old.value_name)?old.value_name.join(', '):String(old.value_name);const values=Array.isArray(value)?value:[value];return values.map(v=>def?.enums?.find(x=>String(x.id)===String(v))?.name??String(v)).join(', ')||'—';}
+            function format(){return customDisplay(def,draft.get(field),draft.changed(field)?null:old);}
             return def?draft.property(def.name,[field],format,field,'detail-row'):infoRow(old?.name||id,format());});
         replace(custom,rows);custom.classList.toggle('hidden',!rows.length);};draft.listen(field=>{if(field==='projects')paint();});paint();void directory({custom:true}).then(()=>{if(alive())paint();}).catch(()=>{});
-    }else if(task.cfields_named?.length||Object.keys(task.cfields||{}).length){custom.classList.remove('hidden');add(custom,(task.cfields_named||[]).length?task.cfields_named.map(f=>infoRow(f.name,Array.isArray(f.value_name)?f.value_name.join(', '):String(f.value_name??f.value??'—'))):Object.entries(task.cfields).map(([key,value])=>infoRow(key,JSON.stringify(value))));}
+    }else if(task.cfields_named?.length||Object.keys(task.cfields||{}).length){
+        const paint=()=>{
+            const rows=task.cfields_named?.length?task.cfields_named:Object.entries(task.cfields).map(([id,value])=>({id,value}));
+            replace(custom,rows.map(row=>{
+                const def=customFields.find(f=>String(f.id)===String(row.id));
+                return infoRow(row.name||def?.name||row.id,customDisplay(def,row.value??task.cfields?.[row.id],row));
+            }));
+            custom.classList.remove('hidden');
+        };
+        paint();
+        if(can('tasks:read'))void call('listCustomFields').then(()=>{if(alive())paint();}).catch(()=>{});
+    }
 
 }
 function applyTimerResponse(id, state, action) {
@@ -6805,7 +6902,7 @@ function eventChangeTitle(event,rich=false){
     for(const {old,next,kind,project} of changes){
         if(parts.length)parts.push(' · ');
         parts.push(({move:'Перемещено в проекте',add:'Добавлено в проект',remove:'Откреплено от проекта'})[kind]+': ',
-            rich?projectIcon(project,true):'📁 ',project.name);
+            rich?projectPill(project):project.name);
         const endpoints=kind==='move'?[old,next]:[next||old];
         if(endpoints.some(point=>point.stage)){
             parts.push(': ');
@@ -7839,7 +7936,7 @@ async function peopleScreen(host,alive){
 }
 function personDetail(u){const canPhoto=can('users:write')&&u.role!=='dismissed'&&(u.id===me.user.id||me.user.role==='admin');modal(u.name,stack(div('profile-top',userAvatar(u.id,{size:'huge',name:u.name}),p(u.position||'','muted')),infoRow('ID',u.id),infoRow('Отдел',groupName(u.group_id)),infoRow('Роль',u.role), ...(can('users:pii')?['phone','telegram','note'].map(k=>infoRow(({phone:'Телефон',telegram:'Telegram',note:'Заметка'})[k],u[k]||'—')):[]),u.photo?b('Копировать ссылку на фото',()=>native('copy',{text:u.photo}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'quiet full'):p('Фото не задано','muted'),canPhoto?b('Установить фото',()=>photoForm(u),'primary full'):null,canPhoto?b('Сбросить фото',()=>confirmAction('Сбросить фото?','Фото сотрудника удалится во всех аккаунтах Tasky.',()=>mutate('deleteUserPhoto',{path:{user_id:u.id}})),'danger-outline full'):null));}
 function photoForm(u){const pick=picker({photo:true});form('Фото сотрудника',[],async()=>{if(pick.get().length!==1)throw Error('Выберите JPEG или PNG');await mutate('setUserPhoto',{path:{user_id:u.id},photo:pick.get()[0]});},{extra:pick.node,cleanup:pick.cleanup,submit:'Загрузить',intro:'JPEG или PNG, не более 4096 пикселей по стороне. Tasky уменьшит фото до 1024 пикселей по большей стороне.'});}
-async function customScreen(host,alive){add(host,busyBox());const r=await call('listCustomFields');if(!alive())return;if(currentView?.node===host)currentView.watches.push({id:'listCustomFields',args:{},value:JSON.stringify(r)});replace(host,info('Поля аккаунта можно использовать при создании, изменении и фильтрации задач.'));const listing=localPagedList(host,'custom-fields',f=>card(row(H(f.name),chip(f.type)),p(f.descr||'','muted'),infoRow('ID',f.id),infoRow('Проекты',(f.projects||[]).length?f.projects.map(projectName).join(', '):'Все проекты'),f.enums?.length?div('tags',f.enums.map(e=>chip(e.name+' · '+e.id))):null),'Кастомных полей нет');listing.set((r.custom_fields||[]).map(f=>({key:'item:'+f.id,fingerprint:JSON.stringify(f),item:f})));}
+async function customScreen(host,alive){add(host,busyBox());const r=await call('listCustomFields');if(!alive())return;if(currentView?.node===host)currentView.watches.push({id:'listCustomFields',args:{},value:JSON.stringify(r)});replace(host,info('Поля аккаунта можно использовать при создании, изменении и фильтрации задач.'));const listing=localPagedList(host,'custom-fields',f=>card(row(H(f.name),chip(f.type)),p(f.descr||'','muted'),infoRow('ID',f.id),infoRow('Проекты',(f.projects||[]).length?f.projects.map(projectName).join(', '):'Все проекты'),f.enums?.length?div('tags',f.enums.map(e=>valueBadge(e.name+' · '+e.id,e.color,'enum-pill'))):null),'Кастомных полей нет');listing.set((r.custom_fields||[]).map(f=>({key:'item:'+f.id,fingerprint:JSON.stringify(f),item:f})));}
 const R=window.TaskyReports;
 const reportPresetLabels=[['department','По моему отделу'],['previous','Закрытые за прошлый месяц'],['current','Активные + закрытые за текущий месяц'],['custom','Свой фильтр']];
 function setReportPreset(preset,query={}){preferences.reports=R.normalize({preset,query});persistPreferences(true);runFilter();}
@@ -7863,7 +7960,7 @@ async function reportScreen(host,alive,r){const project=r.name==='reportProject'
     } catch (error) { if (alive()) toast(errText(error)); }
 },'secondary full'));const data=div('stack',busyBox());add(host,data);const reportArgs=queries.map(query=>({path:project?{project_id:r.id}:undefined,query}));const parts=await Promise.all(reportArgs.map(args=>call(id,args)));if(alive()&&currentView?.node===host)reportArgs.forEach((args,i)=>currentView.watches.push({id,args,value:JSON.stringify(parts[i])}));const result=project||parts.length===1?parts[0]:R.merge(parts);if(!alive())return;const totals=result.total||{};
     host.querySelector('.filter-results .list-summary').textContent='Задач: '+(totals.tasks??'—');
-    replace(data,project?card(row(projectIcon(projects.get(String(r.id))),H(projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам'));
+    replace(data,project?card(row(projectPill(projects.get(String(r.id)),projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам'));
     const reportUsers=localPagedList(data,'report-users',u=>card(row(userAvatar(u.user_id),div('grow',h('strong',{},userLabel(u.user_id)),p(groupName(u.group_id)+' · '+(u.tasks??0)+' задач','muted')),h('strong',{text:A.duration(u.work_time)})),h('progress',{value:Math.max(0,Number(u.work_time)||0),max:Math.max(1,Number(totals.work_time)||0)}),u.task_ids?.length&&can('tasks:read')?b(u.task_ids.length>100?'Первые 100 задач':'Задачи сотрудника',()=>{taskFilters.mine=false;taskFilters.preset='custom';taskFilters.query='';taskFilters.filters={'id[]':u.task_ids.slice(0,100),limit:30};tab('tasks');},'quiet'):null),'Данных за период нет');
     reportUsers.set((result.users||[]).map(u=>({key:'item:'+u.user_id,fingerprint:JSON.stringify([u,totals.work_time,userName(u.user_id),groupName(u.group_id)]),item:u})));
     if(project){add(data,section('Задачи проекта'));const reportTasks=localPagedList(data,'report-tasks',t=>b([div('grow',h('strong',{text:t.title}),h('div',{class:'muted'},userBadge(t.resp_id))),h('strong',{text:A.duration(t.work_time)})],()=>can('tasks:read')?go('task',{id:t.id}):toast('Нет права tasks:read'),'project-card'),'Задач нет',shortCalendarPeriod(q));reportTasks.set((result.tasks||[]).map(t=>({key:'item:'+t.id,fingerprint:JSON.stringify([t,userName(t.resp_id)]),item:t})));}
