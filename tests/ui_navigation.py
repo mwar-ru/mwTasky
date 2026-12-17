@@ -436,6 +436,7 @@ with sync_playwright() as pw:
     button('Применить').click()
     expect(page.locator('.content .list-summary')).to_have_text('Найдено: 61')
     expect(page.locator('.content .notification-card')).to_have_count(61)
+    expect(page.locator('.content [data-timeline="feed"] > .timeline-day')).to_have_count(1)
     # Notifications 29 and 30 are on opposite sides of the page boundary.
     notices=page.locator('.content .notification-card')
     expect(notices.locator('.feed-run-size')).to_have_text(['3','2','2'])

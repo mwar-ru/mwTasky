@@ -1462,7 +1462,8 @@ with sync_playwright() as pw:
     desktop_page.close()
     # Cold start with a fresh JS context and only device storage carried over.
     def restart(saved=None):
-        screen=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True)
+        screen=browser.new_page(viewport={'width':393,'height':852},is_mobile=True,has_touch=True,timezone_id='UTC')
+        screen.clock.set_fixed_time('2026-12-17T10:00:00Z')
         screen.set_content(html)
         screen.evaluate('''saved=>{
             window.__fixtureDisableAutoRefresh=true;
@@ -1485,6 +1486,22 @@ with sync_playwright() as pw:
     reopened=restart(state)
     expect(reopened.locator('.task-topbar .task-name')).to_have_text('Подготовить договор для клиента')
     expect(reopened.locator('.task-workspace')).to_have_attribute('data-panel','comments')
+    expect(reopened.locator('.comment-clock').first).to_have_text('14:30')
+    expect(reopened.locator('.comment-list > .timeline-day').filter(has_text='Вчера')).to_have_count(1)
+    reopened.clock.set_fixed_time('2026-12-18T10:00:00Z')
+    reopened.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    expect(reopened.locator('.comment-list > .timeline-day').filter(has_text='16 декабря 2026')).to_have_count(1)
+    reopened.evaluate('''window.__fixtureExtraNotifications=[
+        {id:'today',task_id:5513,owner_id:17,readed:1,type:'task_event',title:'Первое',date:'2026-12-18 08:04:00'},
+        {id:'yesterday',task_id:5513,owner_id:17,readed:1,type:'task_event',title:'Второе',date:'2026-12-17 13:06:00'}
+    ]''')
+    reopened.get_by_role('navigation',name='Разделы').get_by_role('button',name='Лента',exact=True).click()
+    expect(reopened.locator('.content [data-timeline="feed"] > .timeline-day')).to_have_text(['Сегодня','Вчера','Ранее'])
+    times=reopened.locator('.content .notification-card .notice-time')
+    expect(times.nth(0)).to_have_text('08:04')
+    expect(times.nth(1)).to_have_text('13:06')
+    expect(times.nth(2)).to_have_text('04 декабря 2026 09:00')
+    expect(reopened.locator('.content .notification-card').first).to_have_attribute('data-feed-part','single')
     reopened.close()
 
     print(

@@ -1301,6 +1301,85 @@ function sidebarAccount(){
 function desktopPreviousList(){for(let i=history.length-1;i>=0;i--){const previous=history[i];if(['tasks','board'].includes(previous.route.name)){const snapshot=viewSnapshots.get(previous.key);if(snapshot?.valid&&snapshot.session===session)return {previous,snapshot};}}return null;}
 // Keep one focusable row per event. Recompute runs over the entire visible
 // sequence, including page boundaries and previously reused list nodes.
+// Treat API wall times as local, but honour explicit ISO offsets.
+const timelineMonths='января февраля марта апреля мая июня июля августа сентября октября ноября декабря'.split(' ');
+const twoDigitsTimeline=n=>String(n).padStart(2,'0');
+function calendarStamp(value){
+    const raw=typeof value==='string'?value.trim().replace(' ','T'):value;
+    const date=new Date(typeof raw==='string'&&/^\d{4}-\d\d-\d\d$/.test(raw)?raw+'T00:00':raw);
+    if(value==null||!Number.isFinite(date.getTime()))return null;
+    const day=twoDigitsTimeline(date.getDate()),year=date.getFullYear(),month=date.getMonth();
+    return {key:year+'-'+twoDigitsTimeline(month+1)+'-'+day,
+        label:day+' '+timelineMonths[month]+' '+year,
+        clock:twoDigitsTimeline(date.getHours())+':'+twoDigitsTimeline(date.getMinutes())};
+}
+function timelineDays(){
+    const today=new Date(),yesterday=new Date(today);
+    yesterday.setDate(today.getDate()-1);
+    return {today:calendarStamp(today).key,yesterday:calendarStamp(yesterday).key};
+}
+function timelineTime(value,cls=''){
+    const stamp=calendarStamp(value);
+    const full=stamp?stamp.label+' '+stamp.clock:dateText(value);
+    const time=h('time',{class:'timeline-time '+cls,title:full,'aria-label':full,text:full});
+    time._stamp=stamp;
+    return time;
+}
+function timelineRows(rows,kind){
+    const days=timelineDays(),out=[];
+    let previous='';
+    for(const node of rows){
+        const times=node.querySelectorAll('time.timeline-time');
+        const stamp=times[0]?._stamp;
+        if(!stamp){out.push(node);continue;}
+        const heading=stamp.key===days.today?'Сегодня':stamp.key===days.yesterday?'Вчера':
+            kind==='comments'?stamp.label:'Ранее';
+        node._calendarGroup=heading;
+        for(const time of times){
+            const s=time._stamp;
+            if(!s)continue;
+            const text=heading==='Ранее'?s.label+' '+s.clock:s.clock;
+            if(time.textContent!==text)time.textContent=text;
+        }
+        if(heading!==previous){
+            const label=node._dayLabel??=h('div',{class:'timeline-day',role:'heading','aria-level':'3'});
+            if(label.textContent!==heading)label.textContent=heading;
+            out.push(label);
+            previous=heading;
+        }
+        out.push(node);
+    }
+    if(kind==='feed')groupFeedRows(rows);
+    return out;
+}
+function decorateTimeline(list,kind){
+    list.dataset.timeline=kind;
+    const rows=[...list.children].filter(el=>!el.matches('.timeline-day,.list-exit-ghost,.thread-new-divider'));
+    const desired=timelineRows(rows,kind);
+    const keep=new Set(desired);
+    for(const el of list.querySelectorAll(':scope > .timeline-day'))if(!keep.has(el))el.remove();
+    desired.forEach((el,i)=>{
+        if(el.classList.contains('timeline-day')&&el.nextElementSibling!==desired[i+1])desired[i+1].before(el);
+    });
+}
+let lastTimelineDay=timelineDays().today,calendarWake;
+function syncTimelineDay(){
+    clearTimeout(calendarWake);
+    const today=timelineDays().today;
+    if(lastTimelineDay!==today){
+        lastTimelineDay=today;
+        const lists=new Set(document.querySelectorAll('[data-timeline]'));
+        for(const view of allViews())for(const list of view.node.querySelectorAll('[data-timeline]'))lists.add(list);
+        for(const list of lists)decorateTimeline(list,list.dataset.timeline);
+    }
+    const next=new Date();
+    next.setHours(24,0,0,100);
+    calendarWake=setTimeout(syncTimelineDay,Math.max(100,next.getTime()-Date.now()));
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncTimelineDay();});
+window.addEventListener('pageshow',syncTimelineDay);
+syncTimelineDay();
+
 function groupFeedRows(rows){
     const matches=(a,b)=>/^[1-9][0-9]*$/.test(a)&&String(a)===String(b);
     let tone=0;
@@ -1311,7 +1390,7 @@ function groupFeedRows(rows){
         let end=start+1,actor=true,task=true;
         while(end<rows.length){
             const next=rows[end].feedEntry;
-            if(!next)break;
+            if(!next||rows[start]._calendarGroup!==rows[end]._calendarGroup)break;
             const sameActor=actor&&matches(first.owner,next.owner);
             const sameTask=task&&matches(first.id,next.id);
             if(!sameActor&&!sameTask)break;
@@ -1382,7 +1461,7 @@ function feedCompanion(recent=route.name!=='task'){
             const selected=route.feedId?route.feedId===e.feedId:e.id&&Number(e.id)===Number(route.id);
             const item=b([
                 div('rail-byline',h('span',{class:'rail-author'},e.owner?userAvatar(e.owner,{size:'small'}):null,e.owner?userLabel(e.owner):'Tasky'),
-                    h('time',{text:e.date}),noticeDot(notificationState({id:e.feedId,readed:e.readed}))),
+                    timelineTime(e.date),noticeDot(notificationState({id:e.feedId,readed:e.readed}))),
                 h('strong',{text:e.id?notificationTaskText(e.id):e.title}),
                 p(e.summary||e.title,'feed-rail-summary')
             ],()=>{
@@ -1395,7 +1474,7 @@ function feedCompanion(recent=route.name!=='task'){
             if(selected)current=item;
             list.append(item);
         }
-        groupFeedRows([...list.children]);
+        decorateTimeline(list,'feed');
         requestAnimationFrame(()=>{
             if(!list.isConnected)return;
             if(source?.railTop!=null)list.scrollTop=source.railTop;
@@ -3989,7 +4068,7 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
         }
     }
     list.querySelectorAll(':scope > .list-exit-ghost').forEach(n=>n.remove());
-    const desired=entries.map(e=>{
+    let desired=entries.map(e=>{
         const prev=old.get(e.key);
         if(prev&&prev._listFingerprint===e.fingerprint)return prev;
         const node=e.node?e.node():(e.render||renderItem)(e.item,e.result);
@@ -3997,7 +4076,12 @@ function reconcileList(list, entries, renderItem, preserveScroll=false) {
         (prev?changed:fresh).add(e.key);
         return node;
     });
-    if(list.dataset.listScope==='listNotifications:events')groupFeedRows(desired);
+    const kind=list.classList.contains('comment-list')?'comments':
+        list.dataset.listScope==='listNotifications:events'?'feed':list.dataset.listScope==='device-events'?'inbox':null;
+    if(kind){
+        list.dataset.timeline=kind;
+        desired=timelineRows(desired,kind);
+    }
     let stripe=0;
     for(const node of desired){
         if(node.matches('.task-row,.board-task,.project-card,.person-card')){
@@ -6392,7 +6476,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const reads=threadReadTracker(thread,task.id);
     const timeline=listPage(thread,alive,readable?'listComments':'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},readable?'comments':'events',
         readable?comment=>{comments.set(String(comment.id).toLowerCase(),comment);return card(
-            row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),p(dateText(comment.created_at),'muted'))),
+            row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),timelineTime(comment.created_at,'muted comment-clock'))),
             comment.reply_id?composer.quote(comment.reply_id):null,
             markdown(comment.text,true,task),
             commentReactions(comment.reactions),
@@ -6722,7 +6806,7 @@ function taskEventCard(event,task){
     return div('card task-history-event',
         div('event-copy',h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
             body?eventBodyView(event,body,task):null,
-            div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor),h('time',{text:dateText(event.created_at)}))),
+            div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor),timelineTime(event.created_at||event.date))),
         toggle,payload);
 }
 function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card');}
@@ -7040,15 +7124,7 @@ function feedSelection(filter,live,analysis=false,backoff={until:0}){
     }
     return {query,prepare,accept,tasks,unavailable};
 }
-function feedTimestamp(value){
-    const full=dateText(value);
-    const time=h('time',{class:'notice-time muted',title:full,'aria-label':full});
-    const parts=/^([0-9]{2}[.][0-9]{2})[.]([0-9]{4})( [0-9]{2}:[0-9]{2})$/.exec(full);
-    if(parts&&Number(parts[2])===new Date().getFullYear()){
-        time.append(parts[1],h('span',{class:'notice-year',text:'.'+parts[2]}),parts[3]);
-    }else time.textContent=full;
-    return time;
-}
+function feedTimestamp(value){return timelineTime(value,'notice-time muted');}
 function notificationsScreen(host,alive){
     const f=notificationFilters;host.classList.toggle('feed-compact',preferences.feedDisplay!=='full');
     const mode=div('chips feed-display-switch');
@@ -7085,7 +7161,7 @@ function notificationsScreen(host,alive){
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),body,e.task_id&&can('tasks:read')?ico('chevron'):null);
         const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
         node.feedEntry={id:e.task_id,feedId:e.id,owner,readed:e.readed,title,
-            summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:dateText(e.date)};
+            summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:e.date};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
     },{all:shortCalendarPeriod(f),unavailable:selection.unavailable,empty:'Уведомлений нет',prepare:selection.prepare,accept:selection.accept,afterRender(){
@@ -7400,12 +7476,13 @@ async function deviceFeedScreen(host,alive){
         p('Не меняет настройки и отметки прочтения в Tasky. Первый запуск создаёт исходную отметку; прежние события не рассылаются.','muted'),info('Уведомление активного таймера отдельное: не зависит от этой настройки и расписания. После паузы его можно закрыть или возобновить таймер. '+(desktop?'Кнопки также доступны в трее.':'Фоновое обновление зависит от Android и разрешений уведомлений.')),state.permission===false?info(desktop?'Системные уведомления недоступны. Проверьте настройки ОС.':'Уведомления запрещены Android. Разрешите их в системных настройках.'):null,
         div('stack',h('p',{class:'muted','data-poll-status':'true'}),div('error hidden')),desktop?row(b('Проверить сейчас',async()=>{try{renderInbox(await native('deviceNotifications',{action:'check'}));}catch(e){toast(errText(e));}},'secondary'),b('Тест уведомления',async()=>{try{renderInbox(await native('deviceNotifications',{action:'test'}));}catch(e){toast(errText(e));}},'secondary')):null),result);
     const inboxHead=div('stack'),inboxRows=div('stack'),inboxTail=div('stack');add(result,inboxHead,inboxRows,inboxTail);
-    const renderGroup=items=>{const byActor=new Map();for(const e of items){if(!byActor.has(e.actor))byActor.set(e.actor,[]);byActor.get(e.actor).push(e);}return card(row(items[0].task_id?h('h2',{'data-notification-task':String(items[0].task_id),text:notificationTaskText(items[0].task_id)}):H(items[0].task||'События'),items[0].task_id&&can('tasks:read')?b('Открыть',()=>go('task',{id:items[0].task_id}),'quiet'):null),...[...byActor].map(([actor,rows])=>div('notice-actor',h('strong',{text:actor+' · '+rows.length+' событий'}),p(dateText(rows[0].date)+' — '+rows[0].title,'muted'),...rows.map(e=>e.comment?div('notice-comment',p(dateText(e.date),'muted'),markdown(e.comment,false)):e.type?.includes('comment')?p(dateText(e.date)+' · Текст комментария недоступен','muted'):null))));};
+    const renderGroup=items=>{const byActor=new Map();for(const e of items){if(!byActor.has(e.actor))byActor.set(e.actor,[]);byActor.get(e.actor).push(e);}return card(row(items[0].task_id?h('h2',{'data-notification-task':String(items[0].task_id),text:notificationTaskText(items[0].task_id)}):H(items[0].task||'События'),items[0].task_id&&can('tasks:read')?b('Открыть',()=>go('task',{id:items[0].task_id}),'quiet'):null),...[...byActor].map(([actor,rows])=>div('notice-actor',h('strong',{text:actor+' · '+rows.length+' событий'}),h('p',{class:'muted'},timelineTime(rows[0].date),' — '+rows[0].title),...rows.map(e=>e.comment?div('notice-comment',timelineTime(e.date,'muted'),markdown(e.comment,false)):e.type?.includes('comment')?h('p',{class:'muted'},timelineTime(e.date),' · Текст комментария недоступен'):null))));};
     const inbox=localPagedList(inboxRows,'device-events',renderGroup,'Новых уведомлений нет');
     let lastInboxSignature=null;
     function renderInbox(data){
         const status=host.querySelector('[data-poll-status]');if(status){status.textContent=data.settings?.enabled?(desktop?'Фоновая проверка: '+(data.checking?'выполняется':data.error?'ошибка':'включена'):'Фоновая служба: '+(data.fastRunning?'работает':'обычный режим'))+' · '+(data.lastPoll?'Последняя успешная: '+data.lastPoll:'Ещё не проверено')+(data.lastAttempt?' · Попытка: '+data.lastAttempt:''):'Фоновая проверка отключена';const error=status.nextElementSibling;error.textContent=data.error||'';error.classList.toggle('hidden',!data.error);}
-        const events=Array.isArray(data.pending)?data.pending:[],grouped=new Map();for(const e of events){const name=String(e.task||'').replace(/^(?:Задача )?#\d+\s*/, '').trim();if(e.task_id&&name&&!taskTitles.has(String(e.task_id)))taskTitles.set(String(e.task_id),name);}for(const e of [...events].reverse()){const key=String(e.task_id);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(e);}
+        const events=Array.isArray(data.pending)?data.pending:[],grouped=new Map();for(const e of events){const name=String(e.task||'').replace(/^(?:Задача )?#\d+\s*/, '').trim();if(e.task_id&&name&&!taskTitles.has(String(e.task_id)))taskTitles.set(String(e.task_id),name);}for(const e of [...events].reverse().sort((a,b)=>String(b.date).localeCompare(String(a.date)))){
+            const key=(calendarStamp(e.date)?.key||'unknown')+':'+String(e.task_id);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(e);}
         const fingerprint=JSON.stringify([events,data.overflow||0]);if(fingerprint===lastInboxSignature)return;lastInboxSignature=fingerprint;
         replace(inboxHead,section('Получено: '+(events.length+(data.overflow||0))),
             p(desktop?'События хранятся локально. Windows может передать ручное закрытие уведомления; если ОС не передала это событие, очистите сводку здесь. Открытие не отмечает событие прочитанным в Tasky.':'Смахивание системного уведомления очищает показанные события только на устройстве. Открытие уведомления не отмечает его прочитанным.','muted'),desktop&&events.length+(data.overflow||0)>0?b('Очистить локальную сводку',()=>confirmAction('Очистить уведомления?','Серверная лента Tasky не изменится.',async()=>{const next=await native('deviceNotifications',{action:'acknowledge'});if(alive())renderInbox(next);}), 'quiet'):null,
@@ -7998,7 +8075,7 @@ function aiSettingsScreen(host,alive){
             const dot=h('span',{class:'ai-history-state',role:'img',hidden:true});dot.aiItem=item;
             const prompt=item.prompt.replace(/\s+/g,' ').trim();
             return div('ai-history-entry',b([
-                row(dot,h('strong',{text:item.title||item.scopeLabel}),aiMessageTime(item.at)),
+                row(dot,h('strong',{text:item.title||item.scopeLabel}),aiMessageTime(item.at,true)),
                 item.title?p(item.scopeLabel,'muted'):null,
                 p(prompt.length>180?prompt.slice(0,177)+'…':prompt,'muted')
             ],()=>aiOpen(item.key,item.pin?{scope:item.scope,filterLabel:item.filterLabel,draft:item.prompt,limit:item.limit,...(item.chatSystem?aiInstruction(item.chatSystem):{})}:undefined).catch(e=>toast(errText(e))),'secondary ai-history-item'),
@@ -8897,9 +8974,14 @@ function aiMarkup(text,aiTasks){
     return node;
 }
 const aiDateFormat=new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeStyle:'medium'});
-function aiMessageTime(at){
+function aiMessageTime(at,historyEntry=false){
     if(!Number.isFinite(at))return null;
     const date=new Date(at);
+    if(!historyEntry){
+        const time=timelineTime(at,'ai-message-time');
+        time.dateTime=date.toISOString();
+        return time;
+    }
     return h('time',{class:'ai-message-time',datetime:date.toISOString(),text:aiDateFormat.format(date)});
 }
 const aiOpenThoughts=new WeakSet();
@@ -9564,6 +9646,7 @@ function aiRender(){
         message.thinking&&!message.thinkingLogged?aiSavedThinking(message,tasks):null,
         renderMessage(message)
     ])),status=p('','muted'),partial=div('ai-stream');
+    decorateTimeline(messages,'chat');
     const liveThinking=aiThinkingCard(tasks,open=>{
         if(run&&liveThinking.node.isConnected)run.thinkingExpanded=open;
     });

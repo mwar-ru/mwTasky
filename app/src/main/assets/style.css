@@ -2266,3 +2266,14 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   background:var(--muted);opacity:.45;
 }
 .rail-resize:is(:hover,:active,:focus-visible)::after {opacity:1;background:var(--accent);inset-block:0}
+
+.timeline-day {
+  display:flex;align-items:center;justify-content:center;gap:10px;flex:none;
+  grid-column:1/-1;width:100%;min-width:0;padding:4px 0;
+  color:var(--muted);font-size:12px;line-height:1.35;font-weight:600;
+}
+.timeline-day::before,.timeline-day::after {content:"";flex:1;height:1px;background:var(--line)}
+.timeline-time {font-variant-numeric:tabular-nums}
+.comment-clock {display:block}
+.rail-byline .timeline-time {font-size:11px}
+.rail-notice .rail-byline {flex-wrap:wrap}
