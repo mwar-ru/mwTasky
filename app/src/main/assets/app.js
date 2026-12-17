@@ -237,10 +237,13 @@ function themePalette(value,mode){
         break;
     }
     const translucent=color=>a.patternElements?'rgba('+themeRGB(color).join(',')+',0.72)':color;
-    // Separate the writing surface from card tints without fading the contents.
-    const softPaper=themeMix('#e5ecf5',raw[1],strength*.045);
-    const paper=dark?themeMix('#0c1018',raw[1],strength*.045):
-        themeContrast(cardSurface,softPaper)>themeContrast(cardSurface,'#ffffff')?softPaper:'#ffffff';
+    // Borrow hue from both accents without copying their brightness into the editor.
+    const tint=themeRGB(themeMix(raw[0],raw[2],.4));
+    const average=(tint[0]+tint[1]+tint[2])/3;
+    const paper=themeHex(tint.map(channel=>{
+        const offset=(channel-average)*strength*(dark?.15:.12);
+        return dark?Math.max(29,Math.min(67,44+offset)):Math.max(214,Math.min(249,236+offset));
+    }));
     const frosted=a.patternElements&&effects.image!=='none';
     const paperBounds=frosted?[paper,themeMix(paper,dark?'#ffffff':'#000000',.055)]:[paper];
     const editorColors={

@@ -387,9 +387,11 @@ with sync_playwright() as pw:
             const style=getComputedStyle(el);
             const color=style.backgroundColor;
             const alpha=color.startsWith('rgba(')?parseFloat(color.split(',').pop()):1;
-            return {alpha,blur:style.backdropFilter,supported:CSS.supports('backdrop-filter','blur(1px)')};
+            return {paper:style.getPropertyValue("--editor-paper").trim(),alpha,blur:style.backdropFilter,supported:CSS.supports('backdrop-filter','blur(1px)')};
         }''')
         assert result['alpha']>=0.94,result
+        channels=[int(result['paper'][i:i+2],16) for i in (1,3,5)]
+        assert all(29<=v<=67 for v in channels) or all(214<=v<=249 for v in channels),result
         if frosted and result['supported']:
             assert result['blur']=='blur(6px)',result
     check_task_facts(page)
