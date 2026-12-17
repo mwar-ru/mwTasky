@@ -85,7 +85,7 @@
   .tasky-desktop .topbar { padding:8px; gap:6px; }
   .tasky-desktop .content { padding:12px 8px 84px; }
   .tasky-desktop .has-timer-dock .content { padding-bottom:calc(94px + var(--timer-dock-height)); }
-  .tasky-desktop .has-timer-dock.dock-collapsed .content { padding-bottom:calc(94px + 48px); }
+  .tasky-desktop .has-timer-dock.dock-collapsed .content { padding-bottom:calc(94px + var(--timer-dock-height)); }
   .tasky-desktop .timer-dock { left:5px; right:5px; bottom:calc(var(--bottom-nav-height) + 6px); }
   .tasky-desktop .timer-dock-time { font-size:15px; }
   .tasky-desktop .dock-mini .timer-dock-time { font-size:12px; }

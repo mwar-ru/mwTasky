@@ -254,7 +254,7 @@ with sync_playwright() as pw:
         dock: document.querySelector('.timer-dock').getBoundingClientRect().toJSON(),
         nav: document.querySelector('.bottom-nav').getBoundingClientRect().toJSON()
     })''')
-    assert layout['dock']['bottom'] <= layout['nav']['top'], layout
+    assert abs(layout['dock']['bottom']-layout['nav']['top'])<1, layout
     snapshot('timer-dock-narrow-320')
     page.emulate_media(color_scheme='dark')
     snapshot('timer-dock-dark')
@@ -311,8 +311,16 @@ with sync_playwright() as pw:
     expect(dock).to_have_class(re.compile('collapsed'))
     expect(dock.locator('.dock-mini-title')).not_to_have_text('')
     assert dock.locator('.timer-dock-time').evaluate("el => { const c=getComputedStyle(el); const probe=document.createElement('span');probe.style.color='var(--muted)';el.append(probe);const ok=c.color===getComputedStyle(probe).color;probe.remove();return ok; }")
+    page.wait_for_function("()=>window.__taskyFixture.preferences().timerDockMode==='collapsed'")
+    assert dock.evaluate('''dock=>{
+        const box=dock.getBoundingClientRect(),nav=document.querySelector('.bottom-nav').getBoundingClientRect();
+        const play=dock.querySelector('[data-timer-control]').getBoundingClientRect();
+        return Math.abs(box.bottom-nav.top)<1 && box.height<=33 && play.width===play.height &&
+            [...dock.children].every(el=>{const r=el.getBoundingClientRect();return r.top>=box.top-1&&r.bottom<=box.bottom+1;});
+    }''')
     snapshot('timer-dock-collapsed')
     button('Развернуть таймер').click()
+    page.wait_for_function("()=>window.__taskyFixture.preferences().timerDockMode==='expanded'")
 
     # A preset preserves the explicitly selected personal scope. The review
     # fixture belongs to another employee, so it appears only after opting out.
@@ -1443,11 +1451,20 @@ with sync_playwright() as pw:
         restored.add_script_tag(content=code)
     restored.evaluate('window.__taskyFixture.seedProfiles(); window.__taskyFixture.setHistory(5513)')
     restored.evaluate('window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true')
+    restored.evaluate('''()=>{
+        const fixture=window.__taskyFixture,state=fixture.exportLocalState();
+        state.uiStates[state.activeProfileId]={timerDockMode:'collapsed'};
+        state.extras={};
+        fixture.importLocalState(state);
+    }''')
     restored.add_script_tag(content=(assets/'app.js').read_text())
     restored_dock = restored.locator('.timer-dock')
     expect(restored_dock).to_have_attribute('data-task-id','5513')
     expect(restored_dock).to_have_attribute('data-timer-status','paused')
     restored.wait_for_function("window.__requests.some(r => r.operation==='getTask' && r.url.endsWith('/5513'))")
+    expect(restored_dock).to_have_class(re.compile('collapsed'))
+    restored_dock.locator('.dock-toggle').click()
+    expect(restored_dock.locator('.timer-dock-main')).to_be_visible()
     restored.screenshot(path=str(shots/'timer-history-restored.png'),animations='disabled')
     restored.get_by_role('button',name='Скрыть плашку таймера',exact=True).click()
     expect(restored_dock).to_have_count(0)

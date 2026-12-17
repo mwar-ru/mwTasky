@@ -373,3 +373,21 @@ test('sound preferences carry a local path and fallback tone without file conten
     assert.equal(fs.readFileSync(file,'utf8').includes('not-shared'),false);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('mobile dock mode survives shared configuration round trips',()=>{
+ const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-dock-'));
+ try{
+    const a={accountId:7,userId:18,keyId:'dock-fixture',token:'tasky_dock_fixture_long_token',uiState:{},sharedConfig:{folder:dir}};
+    C.sync(a);
+    a.uiState.timerDockMode='collapsed';
+    C.sync(a);
+    const b={...structuredClone(a),uiState:{},sharedConfig:{folder:dir}};
+    C.sync(b);
+    assert.equal(b.uiState.timerDockMode,'collapsed');
+    for(const mode of ['hidden','expanded']){
+        b.uiState.timerDockMode=mode;
+        C.sync(b);C.sync(a);
+        assert.equal(a.uiState.timerDockMode,mode);
+    }
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

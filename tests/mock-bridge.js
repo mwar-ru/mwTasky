@@ -167,6 +167,7 @@ function sanitizeState(value){
  readPeriods(value.tasks?.filters,out.tasks?.filters,['created','closed','complete']);
  readPeriods(value.reports?.query,out.reports?.query,['created','closed']);
  readPeriods(value.notifications,out.notifications,['created','task_created']);
+ if(own(value,'timerDockMode'))out.timerDockMode=choice(value.timerDockMode,['expanded','collapsed','hidden']);
  if(own(value,'filterShelf'))out.filterShelf=window.TaskyPreferences.normalize({filterShelf:value.filterShelf}).filterShelf;
  if(own(value,'ai'))out.ai=window.TaskyPreferences.normalize({ai:value.ai}).ai;
  if(own(value,'userPresets')){const names=new Set();out.userPresets=array(value.userPresets,30,item=>{const preset=object(item),name=string(preset.name,80).trim(),key=name.toLowerCase(),userIds=[...new Set(array(preset.userIds,100,v=>integer(v)))];if(!name||key==='мой отдел'||names.has(key)||!userIds.length)fail();names.add(key);return {name,userIds};});}

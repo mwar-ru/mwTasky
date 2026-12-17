@@ -225,6 +225,7 @@
         result.appearance=normalizeAppearance(source.appearance);
         if(typeof source.autoImagePreviews==='boolean')result.autoImagePreviews=source.autoImagePreviews;
         if(Number.isInteger(source.recentDoneHours)&&source.recentDoneHours>=0&&source.recentDoneHours<=168)result.recentDoneHours=source.recentDoneHours;
+        if(['expanded','collapsed','hidden'].includes(source.timerDockMode))result.timerDockMode=source.timerDockMode;
         result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
         result.userPresets=normalizeUserPresets(source.userPresets);
         normalizeFilters(source,result);

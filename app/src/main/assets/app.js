@@ -307,7 +307,7 @@ const taskPresets = [
     ['deferred', 'Отложенные']
 ];
 let dockWrite=Promise.resolve();
-let importedIcons={},dockCollapsed=null, previewCache=new Map(), foreground=true, refreshRunning=false, refreshBackoffUntil=0;
+let importedIcons={}, previewCache=new Map(), foreground=true, refreshRunning=false, refreshBackoffUntil=0;
 let projectDirectoryPending = null, projectDirectoryIds = null;
 let projectDirectoryLoadedAt = 0, projectDirectoryRevision = -1;
 let historyFrom='',appVersion='',reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
@@ -505,7 +505,7 @@ function clearSession() {
     timerSyncError = '';
     timerStorageError = '';
     timerLastNotice = '';
-    dockCollapsed=null;importedIcons={};previewCache.clear();mediaObserver?.disconnect();refreshBackoffUntil=0;
+    importedIcons={};previewCache.clear();mediaObserver?.disconnect();refreshBackoffUntil=0;
     app.classList.remove('has-timer-dock','dock-collapsed');
     projectDirectoryPending = null;
     projectDirectoryIds = null;
@@ -816,7 +816,20 @@ async function startSession(data, profileId, resume=false) {
         preferences = await P.activate(activeProfileId);
         if (epoch !== session) return;
         applyPreferences();
-        try{const [dock,icons]=await Promise.all([native('timerDock',{action:'read'}),native('projectIconImport',{action:'read'})]);if(epoch===session){dockCollapsed=dock.collapsed||null;try{wideDockCollapsed=localStorage.getItem('sidebar-wide-timer:'+activeProfileId)==='collapsed';sideTimerExpanded=localStorage.getItem('sidebar-timer:'+activeProfileId)==='expanded';}catch{}importedIcons=icons.catalogue||{};}}catch{}
+        const [dock,icons]=await Promise.allSettled([
+            native('timerDock',{action:'read'}),native('projectIconImport',{action:'read'})
+        ]);
+        if(epoch!==session)return;
+        if(!preferences.timerDockMode&&dock.status==='fulfilled'){
+            const legacy=dock.value?.collapsed;
+            preferences.timerDockMode=legacy?.hidden?'hidden':legacy?'collapsed':'expanded';
+            P.save(preferences,true);
+        }
+        try{
+            wideDockCollapsed=localStorage.getItem('sidebar-wide-timer:'+activeProfileId)==='collapsed';
+            sideTimerExpanded=localStorage.getItem('sidebar-timer:'+activeProfileId)==='expanded';
+        }catch{}
+        if(icons.status==='fulfilled')importedIcons=icons.value?.catalogue||{};
     } catch (error) {
         if (epoch !== session) return;
         preferenceLoadError = 'Не удалось восстановить настройки: ' + errText(error);
@@ -4745,7 +4758,15 @@ function displayedTimer() {
     return null;
 }
 function timerSignature(model){return {id:Number(model.id),running:!!model.running,work_time:model.work_time,stamp:activeTimer&&Number(activeTimer.task_id)===model.id?activeTimer.start_stamp:timerStates.get(String(model.id))?.start_stamp||null,state:model.task?.state||null};}
-function changeDock(value){dockCollapsed=value;const epoch=session;dockWrite=dockWrite.catch(()=>{}).then(()=>{if(epoch===session)return native('timerDock',{action:'write',collapsed:value});}).catch(()=>{});}
+function changeDock(value){
+    preferences.timerDockMode=value?.hidden?'hidden':value?'collapsed':'expanded';
+    if(!persistPreferences(true))toast('Не удалось сохранить режим плашки таймера');
+    // Keep the legacy per-device record for clients using the old settings format.
+    const epoch=session;
+    dockWrite=dockWrite.catch(()=>{}).then(()=>{
+        if(epoch===session)return native('timerDock',{action:'write',collapsed:value});
+    }).catch(()=>{});
+}
 // Keep the dock measurable while parked so restoring it never depends on a guessed breakpoint.
 let dockLayoutFrame=0;
 const dockSizes=new ResizeObserver(queueDockLayout);
@@ -4813,8 +4834,7 @@ function refreshTimerDock() {
     }
     const routeHidden=!model||(!side&&route.name==='task'&&String(route.id)===String(model.id));
     const signature=model?timerSignature(model):null;
-    const matches=!!dockCollapsed&&!!signature&&!!model;
-    const inHeader=!routeHidden&&!side&&matches&&dockCollapsed.hidden===true;
+    const inHeader=!routeHidden&&!side&&preferences.timerDockMode==='hidden';
     const head=app.querySelector('.topbar');
     head?.classList.toggle('with-timer-title',inHeader);
     const oldTitle=head?.querySelector('.header-timer');
@@ -4827,7 +4847,7 @@ function refreshTimerDock() {
         if(!oldTitle)head.append(button);
     }else oldTitle?.remove();
     const hidden=routeHidden||inHeader;
-    const collapsed=side?(compact?!sideTimerExpanded:wideDockCollapsed):matches&&!dockCollapsed.hidden;
+    const collapsed=side?(compact?!sideTimerExpanded:wideDockCollapsed):preferences.timerDockMode==='collapsed';
     app.classList.toggle('dock-collapsed',!hidden&&collapsed&&!side);
     app.classList.toggle('has-timer-dock',!hidden&&!side);
     if(hidden){previous?.remove();return;}
