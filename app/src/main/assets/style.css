@@ -2525,3 +2525,10 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   }
   .comment-composer.writer-full .format-button {flex:none}
 }
+
+/* Keep the conversation visible behind the sliding editor until it covers it. */
+#app .writer-moving > :is(.ai-composer,.comment-composer).writer-full {
+  top:auto;bottom:0;overflow:hidden;
+}
+#app .task-thread-pane.writer-moving > .task-thread-scroll,
+#app .ai-panel.writer-moving > :not(.writer-full) {visibility:visible;pointer-events:none}

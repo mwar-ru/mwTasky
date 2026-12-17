@@ -213,10 +213,20 @@ with sync_playwright() as pw:
     expect(expand_prompt).to_be_visible()
     expand_prompt.click()
     expect(expand_prompt).to_have_attribute('aria-expanded','true')
+    page.wait_for_function("()=>document.querySelector('.writer-full') && !document.querySelector('.writer-moving')")
+
     assert prompt_box.evaluate("el=>el.getBoundingClientRect().top>=el.parentNode.querySelector('.ai-send').getBoundingClientRect().bottom")
     page.keyboard.press('Escape')
     expect(prompt_box).to_have_value(long_prompt)
     expect(expand_prompt).to_have_attribute('aria-expanded','false')
+    expand_prompt.click()
+    page.wait_for_function("()=>document.querySelector('.writer-full') && !document.querySelector('.writer-moving')")
+    prompt_box.fill('Кратко')
+    expand_prompt.click()
+    expect(expand_prompt).to_be_hidden()
+    expect(prompt_box).to_have_value('Кратко')
+    expect(page.locator('.ai-composer.writer-full')).to_have_count(0)
+
     page.get_by_label('Сообщение для ИИ').fill('Дай краткое резюме')
     def composer_geometry():
         return page.locator('.ai-composer').evaluate("""node=>{

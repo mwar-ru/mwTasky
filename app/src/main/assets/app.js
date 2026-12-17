@@ -6485,11 +6485,32 @@ function hasFourRows(editor){
 }
 function writingMode(box,input,ai=false){
     const panel=box.parentElement;
-    const toggle=b('',()=>setFull(!full),'writer-toggle icon-btn',{hidden:true});
+    const toggle=b('',()=>setFull(closing||!full),'writer-toggle icon-btn',{hidden:true});
     (ai?box:input.parentElement).append(toggle);
     let full=false,frame=0,lastWidth=0;
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+    const motionOK=()=>!reduced.matches&&typeof box.animate==='function';
+    let grow=null,slide=null,previous=0,closing=false;
+    function animateHeight(from,to){
+        if(!from||!to||from===to||!motionOK())return;
+        const size=height=>({height:height+'px',minHeight:'0px',maxHeight:'none'});
+        const animation=input.animate([size(from),size(to)],{
+            duration:Math.abs(to-from)>45?180:115,easing:'cubic-bezier(.22,.7,.25,1)'
+        });
+        grow=animation;
+        animation.onfinish=()=>{if(grow===animation)grow=null;};
+    }
+    function stopMotion(){
+        grow?.cancel();grow=null;
+        slide?.cancel();slide=null;
+        closing=false;
+        panel.classList.remove('writer-moving');
+    }
     function measure(){
         if(full||!input.isConnected||!input.clientWidth)return;
+        // Read the intrinsic height without restarting an in-flight transition on each key.
+        const current=grow?input.offsetHeight:previous;
+        if(grow)grow.effect.target=null;
         let long;
         if(ai){
             const top=input.scrollTop;
@@ -6504,6 +6525,13 @@ function writingMode(box,input,ai=false){
         }else long=hasFourRows(input);
         box.classList.toggle('writer-long',long);
         toggle.hidden=!long;
+        const target=input.offsetHeight;
+        if(grow&&previous===target&&motionOK())grow.effect.target=input;
+        else{
+            grow?.cancel();grow=null;
+            animateHeight(current,target);
+        }
+        previous=target;
     }
     function icon(){
         const label=full?'Свернуть редактор':'Развернуть редактор';
@@ -6513,20 +6541,59 @@ function writingMode(box,input,ai=false){
         replace(toggle,ico(full?'compress':'expandWriter'));
     }
     function setFull(next,focus=true){
-        if(full===next)return;
-        const top=input.scrollTop;
-        if(next){
-            // Preserve the scrollport behind the overlay when the composer leaves flow.
+        if(full===next&&!closing)return;
+        const start=box.offsetHeight,top=input.scrollTop;
+        stopMotion();
+        if(next&&!full){
             panel.style.setProperty('--writer-space',box.offsetHeight+'px');
             if(!ai)box.classList.add('expanded');
-        }else panel.style.removeProperty('--writer-space');
-        full=next;
-        box.classList.toggle('writer-full',full);
-        icon();
-        if(!next)measure();
+            full=true;
+            box.classList.add('writer-full');
+            icon();
+        }
+        function finish(){
+            slide=null;
+            closing=false;
+            panel.classList.remove('writer-moving');
+            if(!next){
+                const scroll=input.scrollTop;
+                panel.style.removeProperty('--writer-space');
+                full=false;
+                box.classList.remove('writer-full');
+                previous=0;
+                measure();
+                icon();
+                input.scrollTop=scroll;
+            }
+            queueDockLayout();
+        }
+        // Re-measure the draft at its normal width. The user may have deleted
+        // most of it or rotated the device while the overlay was open.
+        let end=box.offsetHeight;
+        if(!next&&motionOK()&&start){
+            full=false;
+            box.classList.remove('writer-full');
+            previous=0;
+            measure();
+            end=box.offsetHeight;
+            full=true;
+            box.classList.add('writer-full');
+            toggle.hidden=false;
+        }
         if(focus)input.focus({preventScroll:true});
         input.scrollTop=top;
-        queueDockLayout();
+        if(!motionOK()||!start||!end||Math.abs(end-start)<2){finish();return;}
+        closing=!next;
+        panel.classList.add('writer-moving');
+        const animation=box.animate([{height:start+'px'},{height:end+'px'}],{
+            duration:next?230:190,easing:'cubic-bezier(.22,.7,.25,1)',fill:'both'
+        });
+        slide=animation;
+        animation.onfinish=()=>{
+            if(slide!==animation)return;
+            animation.cancel();
+            finish();
+        };
     }
     function schedule(){
         if(!frame)frame=requestAnimationFrame(()=>{frame=0;measure();});
@@ -6537,13 +6604,14 @@ function writingMode(box,input,ai=false){
     });
     observer.observe(input);
     if(ai)window.addEventListener('resize',schedule);
-    else input.addEventListener('input',schedule);
+    else input.addEventListener('input',measure);
     icon();measure();
     box.collapseWriter=()=>setFull(false);
     return {measure,dispose(){
+        stopMotion();
         observer.disconnect();
         if(ai)window.removeEventListener('resize',schedule);
-        else input.removeEventListener('input',schedule);
+        else input.removeEventListener('input',measure);
         cancelAnimationFrame(frame);
         panel.style.removeProperty('--writer-space');
         box.classList.remove('writer-long','writer-full');

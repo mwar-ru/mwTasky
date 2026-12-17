@@ -684,9 +684,12 @@ with sync_playwright() as pw:
     expand_comment=page.locator('.comment-composer .writer-toggle')
     expect(expand_comment).to_be_visible()
     expect(expand_comment).to_have_attribute('aria-expanded','false')
+    editor.evaluate("el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{})))")
     short_height=editor.bounding_box()['height']
     expand_comment.click()
     expect(expand_comment).to_have_attribute('aria-expanded','true')
+    page.wait_for_function("()=>document.querySelector('.writer-full') && !document.querySelector('.writer-moving')")
+
     assert editor.bounding_box()['height']>short_height
     assert editor.evaluate('''input=>{
         const box=input.closest('.comment-composer'),r=input.getBoundingClientRect();
