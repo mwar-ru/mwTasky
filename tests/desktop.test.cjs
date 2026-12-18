@@ -391,3 +391,21 @@ test('mobile dock mode survives shared configuration round trips',()=>{
     }
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('project stage changes and personal participant additions have distinct notification filters',()=>{
+ const me=179,kind=(type,data)=>P.category({type,data,owner_id:62},me);
+ assert.equal(kind('project_moved',{project_id:1234,old_id:7868,new_id:7873}),'stage');
+ assert.equal(kind('task_projects_changed',{old_val:[{id:7,stage_id:5}],new_val:[{id:7,stage_id:6}]}),'stage');
+ assert.notEqual(kind('task_status_changed_actived',{new_val:'open'}),'stage');
+ assert.notEqual(kind('project_added',{stage_id:6}),'stage');
+ assert.equal(kind('task_coworker_attach',{users:[4647,'179',161],coworker_id:4647}),'joined');
+ assert.equal(kind('coworkers_added',{users:[{user_id:179}]}),'joined');
+ assert.equal(kind('coworker_attach',{coworker_id:179}),'joined');
+ assert.notEqual(kind('coworker_attach',{users:[62,61]}),'joined');
+ assert.notEqual(kind('coworker_detach',{users:[179]}),'joined');
+ assert.notEqual(kind('coworkers_changed',{old_val:[179],new_val:[179,62]}),'joined');
+ assert.equal(P.feedTone({type:'coworker_attach',data:{users:[62,179]}},me),'joined');
+ assert.equal(P.feedTone({type:'project_moved',data:{old_id:10,new_id:20}},me),'stage');
+ assert.ok(P.settings({types:['tasks']}).types.includes('stage'));
+ assert.deepEqual(P.settings({types:['tasks'],typeVersion:2}).types,['tasks']);
+});

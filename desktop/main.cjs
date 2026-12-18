@@ -165,7 +165,11 @@ function run(options={}){
             if(!stillCurrent())return;
             const previouslyRead=new Set(vault.get(id).feed?.localReads||[]);
             scan.fresh=scan.fresh.filter(e=>!previouslyRead.has(e.id));
-            if(scan.fresh.length)signal('feedArrived',{profile:id,events:scan.fresh.map(({id,type,date,owner_id,readed})=>({id,type,date,owner_id,readed}))});
+            if(scan.fresh.length)signal('feedArrived',{profile:id,events:scan.fresh.map(event=>{
+                // Only pass the classification needed by the sound player, no comment or member list.
+                const {id,date,owner_id,readed}=event;
+                return {id,date,owner_id,readed,sound:P.feedTone(event,identity.user.id)};
+            })});
             const events=await F.enrichFeed(get,identity,scan,{...cfg,unreadOnly:true});
             if(!stillCurrent())return;
             vault.transaction(()=>{

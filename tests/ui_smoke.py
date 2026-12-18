@@ -1372,6 +1372,18 @@ with sync_playwright() as pw:
         return [high,p.prioritySound(batch,cfg,10),p.prioritySound(batch,cfg,17)??null];
     }''')==['mention','comment',None]
     page.get_by_text('Сигналы по событиям',exact=True).click()
+    assert page.evaluate('''() => {
+        const p=window.TaskyPreferences,c=p.defaults().sounds;
+        c.enabled=true;
+        const move={type:'project_moved',data:{old_id:1,new_id:2},owner_id:17,readed:0};
+        const join={type:'task_coworker_attach',data:{users:[17,10],coworker_id:17},owner_id:17,readed:0};
+        const result=[p.prioritySound([move,join],c,10),p.prioritySound([join],c,22)];
+        c.events.joined.tone=0;
+        return [...result,p.prioritySound([join,move],c,10),p.prioritySound([join],c,10)??null];
+    }''')==['joined','member','stage',None]
+    page.get_by_label('Звук · Меня добавили в участники',exact=True).select_option('11')
+    page.get_by_label('Звук · Смена статуса (этап проекта)',exact=True).select_option('12')
+    page.get_by_role('checkbox',name='Смена статуса (этап проекта)',exact=True).uncheck()
     page.get_by_label('Звук · Ответ ИИ',exact=True).select_option('5')
     page.get_by_label('График уведомлений', exact=True).select_option('week')
     unread_only = page.get_by_text('Только непрочитанные в Tasky и на этом устройстве.', exact=False)
@@ -1389,6 +1401,9 @@ with sync_playwright() as pw:
     expect(sounds).to_be_checked()
     page.get_by_text('Сигналы по событиям',exact=True).click()
     expect(page.get_by_label('Звук · Ответ ИИ',exact=True)).to_have_value('5')
+    expect(page.get_by_label('Звук · Меня добавили в участники',exact=True)).to_have_value('11')
+    expect(page.get_by_label('Звук · Смена статуса (этап проекта)',exact=True)).to_have_value('12')
+    expect(page.get_by_role('checkbox',name='Смена статуса (этап проекта)',exact=True)).not_to_be_checked()
     expect(page.get_by_label('Сб', exact=True)).to_be_checked()
     page.get_by_label('График уведомлений', exact=True).select_option('cycle')
     page.get_by_label('Рабочих дней подряд', exact=True).fill('2')

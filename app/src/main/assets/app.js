@@ -7602,8 +7602,8 @@ function notificationsScreen(host,alive){
         if(count)skipped.textContent='Не удалось проверить дату создания задач: '+count+'. Их события пропущены.';
     }});
 }
-const toneNames=['Без звука','Капля','Искра','Колокол','Ступени','Созвучие','Отголосок','Готово','Спад'];
-const toneNotes=[[],[740,980],[1150,1440],[660,990,1320],[500,630,750],[523,784],[587,440],[784,988,1175],[494,370,294]];
+const toneNames=['Без звука','Капля','Искра','Колокол','Ступени','Созвучие','Отголосок','Готово','Спад','Приглашение','Переход','Роса','Перелив'];
+const toneNotes=[[],[740,980],[1150,1440],[660,990,1320],[500,630,750],[523,784],[587,440],[784,988,1175],[494,370,294],[659,880,1319],[392,587],[1175,880,1175],[523,659,784,1047]];
 let soundContext,soundSource,playSerial=0;
 async function playTone(key,preview=false,cfg=preferences.sounds){
     if(!cfg||(!preview&&!cfg.enabled)||!cfg.volume)return;
@@ -7647,7 +7647,7 @@ function soundSettings(cfg){
     const unread=h('input',{type:'checkbox',checked:cfg.unreadOnly});
     unread.onchange=()=>cfg.unreadOnly=unread.checked;
     function paint(){
-        replace(options,...Object.entries({mention:'Упоминание',responsible:'Назначение ответственным',comment:'Комментарий',member:'Участники',done:'Завершение задачи',other:'Другие уведомления',answer:'Ответ ИИ',error:'Ошибка ИИ'}).map(([key,title])=>{
+        replace(options,...Object.entries({mention:'Упоминание',joined:'Меня добавили в участники',responsible:'Назначение ответственным',comment:'Комментарий',stage:'Смена статуса (этап проекта)',member:'Другие изменения участников',done:'Завершение задачи',other:'Другие уведомления',answer:'Ответ ИИ',error:'Ошибка ИИ'}).map(([key,title])=>{
             const item=cfg.events[key];
             const select=h('select',{'aria-label':'Звук · '+title},toneNames.map((name,i)=>h('option',{value:String(i)},name)));
             select.value=String(item.tone);select.onchange=()=>item.tone=Number(select.value);
@@ -7836,7 +7836,7 @@ function unreadBadge(){
     const n=feedWatch?.count||0;
     return h('span',{class:'feed-count','aria-hidden':'true',hidden:!n,text:n>99?'99+':String(n)});
 }
-function hearFeed(events){
+function hearFeed(events,classified=false){
     const w=feedWatch;
     if(!w?.ready||!preferences.sounds.enabled||!Array.isArray(events))return;
     const fresh=events.filter(e=>{
@@ -7845,7 +7845,7 @@ function hearFeed(events){
         w.seen.add(e.id);
         return true;
     });
-    const key=P.prioritySound(fresh,preferences.sounds,me.user.id);
+    const key=P.prioritySound(fresh,preferences.sounds,me.user.id,classified);
     if(key)void playTone(key);
 }
 async function scanNotifications(){
@@ -7897,7 +7897,7 @@ async function scanNotifications(){
     finally{w.busy=false;}
 }
 
-const noticeTypeNames={comments:'Комментарии',mentions:'Упоминания',tasks:'Действия с задачами',other:'Другие события'};
+const noticeTypeNames={comments:'Комментарии',mentions:'Упоминания',joined:'Меня добавили в участники',stage:'Смена статуса (этап проекта)',tasks:'Другие действия с задачами',other:'Другие события'};
 function notificationScheduleEditor(raw={}){
     const cfg=raw||{},mode=h('select',{'aria-label':'График уведомлений'},[['always','Всегда'],['week','Рабочие дни недели'],['cycle','Циклический график']].map(([value,text])=>h('option',{value,text})));mode.value=cfg.mode||'always';
     const asTime=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
@@ -7925,7 +7925,7 @@ async function deviceFeedScreen(host,alive){
     const interval=h('select',{'aria-label':'Интервал проверки'},[30,60,120,300,900,1800,3600].map(seconds=>h('option',{value:String(seconds)},seconds<60?seconds+' сек.':seconds/60+' мин.')));interval.value=String(cfg.seconds||900);if(!interval.value)interval.value='900';
     const checks=Object.entries(noticeTypeNames).map(([id,title])=>({id,check:h('input',{type:'checkbox',checked:(cfg.types||Object.keys(noticeTypeNames)).includes(id)}),title}));
     const schedule=notificationScheduleEditor(cfg.schedule);
-    const osSettings=()=>({enabled:enabled.checked,unreadOnly:true,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()});
+    const osSettings=()=>({typeVersion:2,enabled:enabled.checked,unreadOnly:true,fast:desktop||fast.checked,seconds:Number(interval.value),types:checks.filter(x=>x.check.checked).map(x=>x.id),schedule:schedule.value()});
     const originalSettings=JSON.stringify(osSettings());
     host._pageAction=b('Сохранить настройки',async event=>{const save=event.currentTarget;if(save.disabled||!alive())return;save.disabled=true;try{
         const settings=osSettings();
@@ -8314,7 +8314,7 @@ async function reportFilter(r){
     filterForm('Период и фильтры',fields,v=>{if(project){route={...r,query:v};runFilter();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
-if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='feedTick')void scanNotifications();else if(kind==='feedArrived'){if(value.profile===activeProfileId)hearFeed(value.events);}else if(kind==='startDockTask')void startDockTask(value);else if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
+if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='feedTick')void scanNotifications();else if(kind==='feedArrived'){if(value.profile===activeProfileId)hearFeed(value.events,true);}else if(kind==='startDockTask')void startDockTask(value);else if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
 let aiPanel=null, aiView=null, aiOpening=0, aiDatabase=null, aiRestoredProfile=null;
 const aiJobs=new Map(), aiRunning=new Map();
 const aiUnread=new Map();

@@ -63,7 +63,47 @@
             autoSplit:source.autoSplit!==false,
             compactionThreshold:Number.isInteger(threshold)&&threshold>=10&&threshold<=99?threshold:85};
     }
-    function feedTone(event){
+    // Classify the recipient independently of the event author.
+    function noticeKind(event,userId){
+        const type=String(event.type||'').replace(/^task_/,'');
+        const d=event.data||{};
+        if(['project_moved','project_move','stage_changed','stage_moved','project_stage_changed','moved_in_project'].includes(type)){
+            const a=d.old_stage_id??d.from_stage_id??d.old_id,b=d.new_stage_id??d.to_stage_id??d.new_id;
+            return a!=null&&b!=null&&String(a)===String(b)?null:'stage';
+        }
+        if(type==='projects_changed'){
+            const before=d.old_val??d.from,after=d.new_val??d.to;
+            const stages=items=>{
+                const map=new Map();
+                for(const p of Array.isArray(items)?items:[items]){
+                    const project=id(p?.project_id??p?.project?.id??p?.id??d.project_id);
+                    const stage=id(p?.stage_id??p?.stage?.id);
+                    if(project&&stage)map.set(project,stage);
+                }
+                return map;
+            };
+            const old=stages(before);
+            for(const [key,value] of stages(after))if(old.has(key)&&old.get(key)!==value)return 'stage';
+        }
+        if(!id(userId)||!/^(coworkers?|members?|participants?)_(attach|add|added|changed)$/.test(type))return null;
+        const includesMe=value=>(Array.isArray(value)?value:[value]).some(v=>
+            id(v?.user_id??v?.id??v?.user?.id??v)===id(userId));
+        const first=keys=>keys.map(k=>d[k]).find(x=>x!=null);
+        const explicit=first(['added','add','added_ids','coworkers_added','coworkers_add','added_user_ids']);
+        if(explicit!=null)return includesMe(explicit)?'joined':null;
+        const before=first(['old_val','old_ids','old_coworkers','old','from']);
+        if(includesMe(before))return null;
+        if(type.endsWith('_changed')&&before==null)return null;
+        const added=first(['new_val','new_ids','new_coworkers','new','to','users','user_ids','coworkers','coworker_ids','coworkers_ids','participants','members','ids']);
+        return includesMe(added??d.coworker_id??d.user_id??d.new_id??d.user)?'joined':null;
+    }
+    if(typeof window==='undefined'&&typeof module!=='undefined'){
+        module.exports={noticeKind,feedTone};
+        return;
+    }
+    function feedTone(event,userId){
+        const special=noticeKind(event,userId);
+        if(special)return special;
         const type=String(event.type||'').replace(/^task_/,'');
         if(/mention/.test(type))return 'mention';
         if(/resp|assign/.test(type))return 'responsible';
@@ -72,20 +112,20 @@
         if(/^(closed|done|completed|complete)$/.test(type)||['done','closed'].includes(event.data?.new_state))return 'done';
         return 'other';
     }
-    function prioritySound(events,cfg,userId){
+    function prioritySound(events,cfg,userId,classified=false){
         if(!cfg.enabled)return;
         const found=new Set(events.filter(e=>Number(e.owner_id)!==Number(userId)&&
-            (!cfg.unreadOnly||Number(e.readed)===0)).map(feedTone));
-        return ['mention','responsible','comment','member','done','other'].find(k=>{
+            (!cfg.unreadOnly||Number(e.readed)===0)).map(e=>classified?e.sound:feedTone(e,userId)));
+        return ['mention','joined','responsible','comment','stage','member','done','other'].find(k=>{
             const item=cfg.events[k];
             return found.has(k)&&(item.file||item.tone);
         });
     }
     function normalizeSounds(value){
         const cfg=object(value),events={},raw=object(cfg.events);
-        for(const [key,fallback] of Object.entries({mention:3,responsible:4,comment:1,member:5,done:7,other:6,answer:2,error:8})){
+        for(const [key,fallback] of Object.entries({mention:3,joined:9,responsible:4,comment:1,stage:10,member:5,done:7,other:6,answer:2,error:8})){
             const item=object(raw[key]);
-            events[key]={tone:Number.isInteger(item.tone)&&item.tone>=0&&item.tone<=8?item.tone:fallback,file:text(item.file,2048)};
+            events[key]={tone:Number.isInteger(item.tone)&&item.tone>=0&&item.tone<=12?item.tone:fallback,file:text(item.file,2048)};
         }
         return {enabled:cfg.enabled===true,unreadOnly:cfg.unreadOnly===true,volume:Number.isInteger(cfg.volume)?Math.max(0,Math.min(100,cfg.volume)):65,events};
     }

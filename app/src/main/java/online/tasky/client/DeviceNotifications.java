@@ -24,7 +24,7 @@ final class DeviceNotifications {
     static final ExecutorService EXECUTOR=Executors.newSingleThreadExecutor();
     private static final Object LOCK=new Object();
     private static final AtomicBoolean POLLING=new AtomicBoolean();
-    private static final String[] TYPES={"comments","mentions","tasks","other"};
+    private static final String[] TYPES={"comments","mentions","joined","stage","tasks","other"};
     private static final OkHttpClient HTTP=new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
         .connectTimeout(12,TimeUnit.SECONDS).readTimeout(20,TimeUnit.SECONDS).callTimeout(30,TimeUnit.SECONDS).retryOnConnectionFailure(false).build();
     private static volatile long nextAllowed=0;
@@ -33,8 +33,8 @@ final class DeviceNotifications {
     static JSONObject settings(JSONObject state)throws JSONException{
         JSONObject input=state.optJSONObject("settings"), out=new JSONObject();if(input==null)input=new JSONObject();
         JSONArray old=input.optJSONArray("types"),types=new JSONArray();
-        for(String t:TYPES){boolean selected=old==null; if(old!=null)for(int i=0;i<old.length();i++)if(t.equals(old.optString(i)))selected=true;if(selected)types.put(t);}
-        return out.put("enabled",input.optBoolean("enabled",false)).put("fast",input.optBoolean("fast",false))
+        for(String t:TYPES){boolean selected=old==null; if(old!=null)for(int i=0;i<old.length();i++)if(t.equals(old.optString(i))||(input.optInt("typeVersion")<2&&("joined".equals(t)||"stage".equals(t))&&"tasks".equals(old.optString(i))))selected=true;if(selected)types.put(t);}
+        return out.put("typeVersion",2).put("enabled",input.optBoolean("enabled",false)).put("fast",input.optBoolean("fast",false))
             .put("unreadOnly",true)
             .put("seconds",Math.max(30,Math.min(3600,input.optInt("seconds",900)))).put("types",types).put("schedule",schedule(input.optJSONObject("schedule")));
     }
@@ -146,8 +146,63 @@ final class DeviceNotifications {
         }
     }
     private static String limit(String value,int max){return value.length()>max?value.substring(0,max):value;}
-    private static String category(JSONObject e){String type=e.optString("type");if(type.contains("mention"))return "mentions";if(type.contains("comment"))return "comments";if(type.startsWith("task_")||type.contains("status")||type.contains("resp"))return "tasks";return "other";}
-    private static boolean accepted(JSONObject cfg,JSONObject e){JSONArray a=cfg.optJSONArray("types");String cat=category(e);if(a!=null)for(int i=0;i<a.length();i++)if(cat.equals(a.optString(i)))return true;return false;}
+    private static Object firstValue(JSONObject data,String... keys){
+        for(String key:keys)if(!data.isNull(key))return data.opt(key);
+        return null;
+    }
+    private static long numberId(Object value){
+        try{return Long.parseLong(String.valueOf(value));}catch(NumberFormatException ignored){return 0;}
+    }
+    private static boolean includesMe(Object value,long me){
+        JSONArray list=value instanceof JSONArray?(JSONArray)value:null;
+        for(int i=0;i<(list==null?1:list.length());i++){
+            Object v=list==null?value:list.opt(i);
+            if(v instanceof JSONObject){
+                JSONObject person=(JSONObject)v;
+                v=firstValue(person,"user_id","id");
+                if(v==null&&person.optJSONObject("user")!=null)v=person.optJSONObject("user").opt("id");
+            }
+            if(me>0&&numberId(v)==me)return true;
+        }
+        return false;
+    }
+    private static Map<Long,Long> stageMap(Object values,long common){
+        Map<Long,Long> map=new HashMap<>();
+        JSONArray list=values instanceof JSONArray?(JSONArray)values:null;
+        for(int i=0;i<(list==null?1:list.length());i++){
+            Object raw=list==null?values:list.opt(i);
+            if(!(raw instanceof JSONObject))continue;
+            JSONObject p=(JSONObject)raw,project=p.optJSONObject("project"),stage=p.optJSONObject("stage");
+            long pid=p.optLong("project_id",project==null?p.optLong("id",common):project.optLong("id",common));
+            long sid=p.optLong("stage_id",stage==null?0:stage.optLong("id"));
+            if(pid>0&&sid>0)map.put(pid,sid);
+        }
+        return map;
+    }
+    private static String category(JSONObject e,long me){
+        String type=e.optString("type").replaceFirst("^task_","");
+        JSONObject d=e.optJSONObject("data");if(d==null)d=new JSONObject();
+        if(type.matches("project_moved|project_move|stage_changed|stage_moved|project_stage_changed|moved_in_project")){
+            Object a=firstValue(d,"old_stage_id","from_stage_id","old_id"),b=firstValue(d,"new_stage_id","to_stage_id","new_id");
+            if(a==null||b==null||!a.toString().equals(b.toString()))return "stage";
+        }
+        if(type.equals("projects_changed")){
+            long common=d.optLong("project_id");
+            Map<Long,Long> old=stageMap(firstValue(d,"old_val","from"),common);
+            for(Map.Entry<Long,Long> n:stageMap(firstValue(d,"new_val","to"),common).entrySet())
+                if(old.containsKey(n.getKey())&&!n.getValue().equals(old.get(n.getKey())))return "stage";
+        }
+        if(me>0&&type.matches("(coworkers?|members?|participants?)_(attach|add|added|changed)")){
+            Object added=firstValue(d,"added","add","added_ids","coworkers_added","coworkers_add","added_user_ids");
+            Object before=firstValue(d,"old_val","old_ids","old_coworkers","old","from");
+            if(added==null&&!includesMe(before,me)&&(!type.endsWith("_changed")||before!=null))
+                added=firstValue(d,"new_val","new_ids","new_coworkers","new","to","users","user_ids","coworkers","coworker_ids","coworkers_ids","participants","members","ids","coworker_id","user_id","new_id","user");
+            if(includesMe(added,me))return "joined";
+        }
+        return generalCategory(e);
+    }
+    private static String generalCategory(JSONObject e){String type=e.optString("type");if(type.contains("mention"))return "mentions";if(type.contains("comment"))return "comments";if(type.startsWith("task_")||type.contains("status")||type.contains("resp"))return "tasks";return "other";}
+    private static boolean accepted(JSONObject cfg,JSONObject e,long me){JSONArray a=cfg.optJSONArray("types");String cat=category(e,me);if(a!=null)for(int i=0;i<a.length();i++)if(cat.equals(a.optString(i)))return true;return false;}
     private static String comment(JSONObject e){
         if(!e.optString("type").contains("comment")&&!e.optString("type").contains("mention"))return "";
         JSONObject data=e.optJSONObject("data");if(data==null)return "";
@@ -157,7 +212,7 @@ final class DeviceNotifications {
         }return "";
     }
     private static String commentId(JSONObject e){JSONObject data=e.optJSONObject("data");if(data==null)return "";String id=data.optString("comment_id");JSONObject comment=data.optJSONObject("comment");if(id.isEmpty()&&comment!=null)id=comment.optString("id");return id.matches("[0-9a-f]{24}")?id:"";}
-    private static String title(JSONObject e){String title=e.optString("title");return title.isEmpty()?e.optString("type","Событие"):title;}
+    private static String title(JSONObject e,long me){String kind=category(e,me);if("joined".equals(kind))return "Вас добавили в участники";if("stage".equals(kind))return "Изменён этап проекта";String title=e.optString("title");return title.isEmpty()?e.optString("type","Событие"):title;}
     private static final class Feed {
         final Map<String,JSONObject> fresh=new LinkedHashMap<>();final Map<Long,String> taskNames=new HashMap<>();
         final Map<String,Boolean> unread=new HashMap<>();
@@ -218,10 +273,11 @@ final class DeviceNotifications {
             boolean verifyPending=allowed(cfg);
             Feed feed=scan(c,id,token,old,verifyPending);Map<Long,String> people=new HashMap<>();JSONObject self=identity.optJSONObject("user");if(self!=null)people.put(self.optLong("id"),self.optString("name"));
             Set<String> localRead=readIds(c,id);
+            long selfId=self==null?0:self.optLong("id");
             List<JSONObject> selected=new ArrayList<>();
             for(JSONObject e:feed.fresh.values()){
                 String eventId=e.optString("id");
-                if(accepted(cfg,e)&&!localRead.contains(eventId)&&Boolean.TRUE.equals(feed.unread.get(eventId)))selected.add(e);
+                if(accepted(cfg,e,selfId)&&!localRead.contains(eventId)&&Boolean.TRUE.equals(feed.unread.get(eventId)))selected.add(e);
             }
             if(usersAllowed&&!selected.isEmpty())try{JSONArray users=get(token,"/account/users",null).optJSONArray("users");if(users!=null)for(int i=0;i<users.length();i++){JSONObject u=users.optJSONObject(i);if(u!=null)people.put(u.optLong("id"),limit(u.optString("name"),160));}}catch(Exception ignored){}
             // Resolve comment text if the notification contains a comment ID and the key permits reading comments.
@@ -244,7 +300,7 @@ final class DeviceNotifications {
                 Set<String> pendingIds=new HashSet<>(readIds(c,id));for(int i=0;i<pending.length();i++)pendingIds.add(pending.getJSONObject(i).optString("id"));
                 long seq=latest.optLong("sequence");if(!latest.has("alertedSequence"))latest.put("alertedSequence",seq);int added=0;
                 for(JSONObject e:selected){String eid=e.optString("id");if(!pendingIds.add(eid))continue;long tid=e.optLong("task_id"),actor=e.optLong("owner_id");String text=comment(e);if(text.isEmpty()&&comments.containsKey(tid))text=comments.get(tid).getOrDefault(commentId(e),"");
-                    JSONObject item=new JSONObject().put("id",eid).put("seq",++seq).put("date",e.optString("date")).put("type",limit(e.optString("type"),100)).put("title",limit(title(e),300))
+                    JSONObject item=new JSONObject().put("id",eid).put("seq",++seq).put("date",e.optString("date")).put("type",limit(e.optString("type"),100)).put("title",limit(title(e,selfId),300))
                         .put("task_id",tid).put("task",tid>0?"#"+tid+(feed.taskNames.containsKey(tid)?" "+feed.taskNames.get(tid):""):"Другие события").put("actor",people.getOrDefault(actor,actor>0?"Сотрудник #"+actor:"Tasky")).put("comment",text);
                     pending.put(item);added++;
                 }

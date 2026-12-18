@@ -1,7 +1,8 @@
 'use strict';
 const net = require('node:net');
 const BASE = 'https://api.tasky.online/v2';
-const TYPES = ['comments','mentions','tasks','other'];
+const {noticeKind,feedTone}=require('../app/src/main/assets/ui-state.js');
+const TYPES = ['comments','mentions','joined','stage','tasks','other'];
 const LIMIT = 15 * 1024 * 1024;
 const pos = value => Number.isSafeInteger(value) && value > 0;
 const clip = (value, n) => typeof value === 'string' ? value.slice(0,n) : '';
@@ -23,8 +24,8 @@ function publicUrl(raw){const url=httpsUrl(raw);const host=url.hostname.toLowerC
 function taskyHost(url){return url.hostname==='tasky.online'||url.hostname.endsWith('.tasky.online');}
 function taskLink(raw){try{const u=httpsUrl(raw);return /^([a-z0-9-]+\.)+tasky\.online$/i.test(u.hostname)&&/^\/tasks\/[1-9]\d*\/?$/.test(u.pathname)&&!u.search?u.href:null;}catch{return null;}}
 function safeName(raw){let n=String(raw||'tasky-file').replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g,'_').trim().replace(/[. ]+$/g,'').slice(0,180);if(!n||/^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(n))n='tasky-'+n;return n;}
-function settings(input={}){return {enabled:input.enabled===true,unreadOnly:input.unreadOnly===true,fast:true,seconds:Math.max(30,Math.min(3600,Math.floor(Number(input.seconds)||900))),types:TYPES.filter(t=>!Array.isArray(input.types)||input.types.includes(t)),schedule:require('./schedule.cjs').normalize(input.schedule)};}
-function category(event){const type=String(event.type||'');return type.includes('mention')?'mentions':type.includes('comment')?'comments':type.startsWith('task_')||type.includes('status')||type.includes('resp')?'tasks':'other';}
+function settings(input={}){return {typeVersion:2,enabled:input.enabled===true,unreadOnly:input.unreadOnly===true,fast:true,seconds:Math.max(30,Math.min(3600,Math.floor(Number(input.seconds)||900))),types:TYPES.filter(t=>!Array.isArray(input.types)||input.types.includes(t)||(input.typeVersion!==2&&['joined','stage'].includes(t)&&input.types.includes('tasks'))),schedule:require('./schedule.cjs').normalize(input.schedule)};}
+function category(event,userId){const special=noticeKind(event,userId);if(special)return special;const type=String(event.type||'');return type.includes('mention')?'mentions':type.includes('comment')?'comments':type.startsWith('task_')||type.includes('status')||type.includes('resp')?'tasks':'other';}
 function comment(event){if(!['comments','mentions'].includes(category(event)))return '';const d=event.data||{};for(const k of ['text','comment_text','body_markdown','body','comment']){const text=typeof d[k]==='string'?d[k]:d[k]?.text;if(text)return clip(text,8000);}return '';}
 function commentId(e){const id=e.data?.comment_id||e.data?.comment?.id;return typeof id==='string'&&/^[a-f0-9]{24}$/.test(id)?id:null;}
 function groupSummary(pending,overflow=0){const groups=new Map();for(const event of [...pending].reverse()){const key=String(event.task_id);if(!groups.has(key))groups.set(key,{name:pos(event.task_id)?'#'+event.task_id+(String(event.task||'').replace(/^(?:Задача )?#\d+\s*/, '').trim()?' '+String(event.task||'').replace(/^(?:Задача )?#\d+\s*/, '').trim():''):event.task||'Tasky',actors:new Map()});const a=groups.get(key).actors;if(!a.has(event.actor))a.set(event.actor,[]);a.get(event.actor).push(event);}let lines=[];for(const {name,actors} of groups.values()){lines.push(name);for(const [actor,events] of actors){const last=events[0];lines.push(`${actor} · ${events.length} · ${last.date} — ${last.title}`);for(const e of events)if(e.comment||category(e)==='comments')lines.push(`  ${e.date}: ${e.comment||'Текст комментария недоступен'}`);}lines.push('');}if(overflow)lines.push(`+ ${overflow} более ранних событий — в ленте Tasky`);return lines.join('\n');}
@@ -32,4 +33,4 @@ function trimPending(feed){feed.pending=feed.pending||[];while(feed.pending.leng
 function acknowledge(feed,through){feed.pending=(feed.pending||[]).filter(e=>e.seq>through);if((feed.overflowThrough||0)<=through){feed.overflow=0;feed.overflowThrough=0;}return feed;}
 function semver(tag){const m=/^v?(\d+)\.(\d+)\.(\d+)$/.exec(tag||'');return m?m.slice(1).map(Number):null;}
 function newer(a,b){const x=semver(a),y=semver(b);if(!x||!y)return false;for(let i=0;i<3;i++){if(x[i]!==y[i])return x[i]>y[i];}return false;}
-module.exports={BASE,TYPES,LIMIT,pos,clip,sameIdentity,validMe,token,httpsUrl,apiUrl,operationFor,publicIPv4,publicIP,routedIP,publicUrl,taskyHost,taskLink,safeName,settings,category,comment,commentId,groupSummary,trimPending,acknowledge,newer};
+module.exports={noticeKind,feedTone,BASE,TYPES,LIMIT,pos,clip,sameIdentity,validMe,token,httpsUrl,apiUrl,operationFor,publicIPv4,publicIP,routedIP,publicUrl,taskyHost,taskLink,safeName,settings,category,comment,commentId,groupSummary,trimPending,acknowledge,newer};
