@@ -295,11 +295,12 @@ const deadline=Date.now()+60000;
     await js(`document.querySelector('.task-actions-menu button[aria-label="Закрыть"]').click()`);
     await wait('!document.querySelector(".overlay")');
  }
- await toggleTaskHistory();
  await wait('!!document.querySelector(".comment-list .task-history-event[data-list-key]")');
  assert.equal(await js('document.querySelector(".comment-list").textContent.includes("Latest CI comment")'),true);
  await toggleTaskHistory();
  await wait('!document.querySelector(".comment-list .task-history-event[data-list-key]")');
+ await toggleTaskHistory();
+ await wait('!!document.querySelector(".comment-list .task-history-event[data-list-key]")');
  await js(`(()=>{const title=document.querySelector('.task-inline-title');title.textContent='Desktop Ctrl+S fixture';title.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  assert.equal(task.title,'Desktop fixture task');
  await js(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}))`);

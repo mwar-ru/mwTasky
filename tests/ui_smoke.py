@@ -549,6 +549,13 @@ with sync_playwright() as pw:
     button('Старт').wait_for()
     assert request_body('taskTimer') == {'action': 'pause'}
 
+    # New installations include events. Opt out before the comments-only checks.
+    page.locator('.task-topbar > .task-more-control').click()
+    initial_events=page.get_by_role('checkbox',name='События',exact=True)
+    expect(initial_events).to_be_checked()
+    initial_events.uncheck()
+    page.keyboard.press('Escape')
+    expect(page.locator('.overlay')).to_have_count(0)
     page.evaluate('''window.__fixtureExtraNotifications=[{
         id:'thread-notice',task_id:5513,readed:0,type:'task_comment_created',
         date:'2026-12-01 09:00:00',data:{comment_id:'66f1c0a2b3e4d5f6a7b8c9d0'}
@@ -1661,6 +1668,35 @@ with sync_playwright() as pw:
         screen.evaluate('window.__taskyFixture.seedProfiles()')
         screen.add_script_tag(content=(assets/'app.js').read_text())
         return screen
+    # Opening a read feed item or a task directly leaves unseen siblings alone.
+    screen=restart({'task-history-visible':'false'})
+    screen.evaluate('''window.__fixtureExtraNotifications=[
+        {id:'old',readed:1,task_id:5513},{id:'fresh',readed:0,task_id:5513},
+        {id:'sibling',readed:0,task_id:5513},{id:'different',readed:0,task_id:5516}
+    ].map(e=>({...e,type:'task_event',owner_id:17,title:e.id,date:'2026-12-17 09:00:00'}))''')
+    screen.get_by_role('navigation',name='Разделы').get_by_role('button',name='Лента',exact=True).click()
+    def open_feed_item(key):
+        screen.locator(f'.notification-card[data-list-key="item:{key}"] .notice-action').first.click()
+        expect(screen.locator('.task-workspace')).to_have_attribute('data-panel','details')
+        expect(screen.locator('.comment-clock').first).to_be_attached()
+    open_feed_item('old')
+    screen.locator('.task-topbar > .task-more-control').click()
+    expect(screen.get_by_role('checkbox',name='События',exact=True)).not_to_be_checked()
+    screen.keyboard.press('Escape')
+    expect(screen.locator('.overlay')).to_have_count(0)
+    assert 'fresh' not in screen.evaluate('window.__taskyFixture.readIds()')
+    screen.evaluate('window.taskyBack()')
+    open_feed_item('fresh')
+    screen.wait_for_function("()=>['fresh','sibling'].every(id=>window.__taskyFixture.readIds().includes(id))")
+    assert not {'different','old'}.intersection(screen.evaluate('window.__taskyFixture.readIds()'))
+    screen.evaluate('window.taskyBack()')
+    expect(screen.locator('[data-list-key="item:fresh"] .notification-dot.local-read')).to_be_visible()
+    screen.evaluate("window.__fixtureExtraNotifications.push({...window.__fixtureExtraNotifications[1],id:'later'})")
+    open_feed_item('fresh')
+    assert 'later' not in screen.evaluate('window.__taskyFixture.readIds()')
+    screen.get_by_role('button',name=re.compile('^Комментарии')).click()
+    screen.wait_for_function("()=>window.__taskyFixture.readIds().includes('later')")
+    screen.close()
     original=restart()
     original.locator('.task-row[data-task-row-id="5513"] .task-row-main').click()
     original.get_by_role('button',name=re.compile('^Комментарии')).click()

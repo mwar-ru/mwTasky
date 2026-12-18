@@ -1039,6 +1039,9 @@ function sameDestination(next){
 function go(name,args={},replaceHistory=false,applyViewState,root=false){
     if(!me||profileBusy)return;
     const next=normalizedRoute(name,args);
+    // A feed click is a one-time action. Never persist it in the route or replay on refresh.
+    const readOnOpen=name==='task'&&next.sourceNotice&&unreadHere(next.sourceNotice);
+    delete next.sourceNotice;
     const same=!applyViewState&&sameDestination(next);
     const panelChange=same&&name==='task'&&next.panel&&next.panel!==(route.panel||'details');
     if(same&&!panelChange&&(root||!replaceHistory)){
@@ -1058,7 +1061,7 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
     leaveView();
     applyViewState?.();
     route=next;
-    draw({restore:true});
+    draw({restore:true,readOnOpen});
 }
 function tab(name){go(name,{},true,undefined,true);}
 function openWriter(){
@@ -1099,10 +1102,10 @@ document.addEventListener('keydown',event=>{
 });
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
 function sideLayout(){return desktop?innerWidth>600:innerWidth>=650&&innerWidth>innerHeight;}
-let sidebarOverlay=false,sidebarCollapsed=false,showTaskHistory=false;
+let sidebarOverlay=false,sidebarCollapsed=false,showTaskHistory=true;
 try{
     sidebarCollapsed=localStorage.getItem('sidebar-collapsed')==='true';
-    showTaskHistory=localStorage.getItem('task-history-visible')==='true';
+    showTaskHistory=localStorage.getItem('task-history-visible')!=='false';
 }catch{}
 function compactSidebar(){return sideLayout()&&((innerWidth<=900?!sidebarOverlay:sidebarCollapsed));}
 function paintSidebarToggle(){
@@ -1515,7 +1518,7 @@ function feedCompanion(recent=route.name!=='task'){
                 p(e.summary||e.title,'feed-rail-summary')
             ],()=>{
                 source.railTop=list.scrollTop;
-                if(e.id)open(e.id,true,e.feedId);
+                if(e.id)openFeedTask({task_id:e.id,id:e.feedId,readed:e.readed},true);
                 else modal('Уведомление',p(e.summary||e.title));
             },'desktop-task-link rail-notice'+(selected?' active':''),{'aria-current':selected?'page':undefined});
             item.feedEntry=e;
@@ -2130,6 +2133,7 @@ function draw(options = {}) {
     const main = div('content');
     view = {relativeWindow:relative,id:++nextViewId, key, node:main, route:{...route}, session, valid:true, scroll:0, refreshers:[], watches:[], listDepth:smooth?previous.listDepth:undefined,localDepth:smooth?{...previous.localDepth}:undefined,autoPages:[]};
     currentView = view;
+    view.readOnOpen=options.readOnOpen;
     if(smooth){previous.node.inert=true;previous.node.setAttribute('aria-busy','true');}
     else{renderShell(main);refreshTimerDock();}
     function commitView(){
@@ -6794,6 +6798,9 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const readable=can('comments:read');
     const historyQuery=()=>historyToggle.checked?{limit:30}:null;
     const reads=threadReadTracker(thread,task.id);
+    // Only after getTask succeeds. Visible comments retain their normal new-items divider.
+    if(owner.readOnOpen&&!host.getClientRects().length)reads.openFromFeed();
+    owner.readOnOpen=false;
     const timeline=listPage(thread,alive,readable?'listComments':'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},readable?'comments':'events',
         readable?comment=>{comments.set(String(comment.id).toLowerCase(),comment);return card(
             row(userAvatar(comment.owner_id),div('grow',h('strong',{},userLabel(comment.owner_id)),commentTime(comment.created_at,'muted comment-clock'))),
@@ -7565,12 +7572,12 @@ function notificationsScreen(host,alive){
             void resolveNotificationComment(e,text).then(full=>{
                 if(!alive())return;
                 if(full!==null){resolved=true;text=full;replace(detail,markdown(full,true,context()));replace(fullState);V.refresh();}
-                else{resolved=true;replace(fullState,p('Полный комментарий не найден. Показан текст уведомления.','muted'),can('tasks:read')?b('Открыть комментарии',()=>go('task',{id:e.task_id,feedId:e.id,fromFeed:true,panel:'comments'}),'quiet'):null);}
+                else{resolved=true;replace(fullState,p('Полный комментарий не найден. Показан текст уведомления.','muted'),can('tasks:read')?b('Открыть комментарии',()=>openFeedTask(e,false,'comments'),'quiet'):null);}
             }).catch(error=>{if(alive())replace(fullState,p('Не удалось загрузить полный комментарий: '+errText(error),'muted'),b('Повторить',loadFull,'quiet'));}).finally(()=>{loading=false;});
         }
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
-        const open=()=>{if(e.task_id&&can('tasks:read'))go('task',{id:e.task_id,feedId:e.id,fromFeed:true});else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
+        const open=()=>{if(e.task_id&&can('tasks:read'))openFeedTask(e);else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
         const reaction=reactionEvent(e),owner=reaction?.actor||e.owner_id;
         const heading=reaction?[
             row(h('strong',{class:'reaction-event'},reaction.actor?[userBadge(reaction.actor),' '+reaction.phrase]:reaction.title)),
@@ -7664,6 +7671,10 @@ function notificationState(e){
     if(e.readed!==0&&e.readed!=='0')return 'server-read';
     return feedWatch?.local.has(String(e.id))?'local-read':'unread';
 }
+function openFeedTask(e,replace=false,panel='details'){
+    go('task',{id:e.task_id,feedId:e.id,fromFeed:true,panel,
+        sourceNotice:{id:e.id,readed:e.readed}},replace);
+}
 function unreadHere(e){return notificationState(e)==='unread';}
 function noticeDot(state){
     const label=state==='unread'?'Непрочитанное уведомление':
@@ -7743,8 +7754,8 @@ function threadReadTracker(thread,taskId){
         top=thread.scrollTop;
         timer=setTimeout(clear,Math.max(0,5000-(performance.now()-entered)));
     }
-    async function enter(){
-        if(!visible||!rows||started||!w||w!==feedWatch||!can('notifications:read'))return;
+    async function enter(fromFeed=false){
+        if((!fromFeed&&(!visible||!rows))||started||!w||w!==feedWatch||!can('notifications:read'))return;
         started=true;
         const ticket=++run;
         try{
@@ -7776,7 +7787,7 @@ function threadReadTracker(thread,taskId){
     thread.addEventListener('scroll',scrolled,{passive:true});
     document.addEventListener('visibilitychange',check);
     window.addEventListener('tasky-visibility',check);
-    return {check,render(entries){
+    return {check,openFromFeed:()=>enter(true),render(entries){
         rows=entries.filter(e=>e.item);
         cancelAnimationFrame(frame);frame=requestAnimationFrame(check);
     },dispose(){
