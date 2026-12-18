@@ -2134,6 +2134,9 @@ function draw(options = {}) {
     view = {relativeWindow:relative,id:++nextViewId, key, node:main, route:{...route}, session, valid:true, scroll:0, refreshers:[], watches:[], listDepth:smooth?previous.listDepth:undefined,localDepth:smooth?{...previous.localDepth}:undefined,autoPages:[]};
     currentView = view;
     view.readOnOpen=options.readOnOpen;
+    // Share the unread boundary only across redraws of this open task.
+    view.feedBoundary=options.readOnOpen?{}:
+        smooth&&route.name==='task'&&String(previous.route.id)===String(route.id)?previous.feedBoundary:null;
     if(smooth){previous.node.inert=true;previous.node.setAttribute('aria-busy','true');}
     else{renderShell(main);refreshTimerDock();}
     function commitView(){
@@ -6797,7 +6800,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     });
     const readable=can('comments:read');
     const historyQuery=()=>historyToggle.checked?{limit:30}:null;
-    const reads=threadReadTracker(thread,task.id);
+    const reads=threadReadTracker(thread,task.id,owner.feedBoundary);
     // Only after getTask succeeds. Visible comments retain their normal new-items divider.
     if(owner.readOnOpen&&!host.getClientRects().length)reads.openFromFeed();
     owner.readOnOpen=false;
@@ -7727,7 +7730,7 @@ function updateReadViews(w,ids){
     }
     for(const view of allViews())if(view.route.name==='notifications'&&view.valid)view.repaintRead?.();
 }
-function threadReadTracker(thread,taskId){
+function threadReadTracker(thread,taskId,boundary){
     let rows=null,visible=false,run=0,timer,divider,top=0,frame,started=false,entered=0;
     const w=feedWatch;
     function clear(){
@@ -7752,23 +7755,52 @@ function threadReadTracker(thread,taskId){
         element.before(divider);
         if(pinned)thread.scrollTop=thread.scrollHeight;
         top=thread.scrollTop;
-        timer=setTimeout(clear,Math.max(0,5000-(performance.now()-entered)));
+        timer=setTimeout(clear,5000);
     }
-    async function enter(fromFeed=false){
-        if((!fromFeed&&(!visible||!rows))||started||!w||w!==feedWatch||!can('notifications:read'))return;
+    async function mark(events){
+        for(let i=0;i<events.length;i+=500){
+            if(w!==feedWatch)return;
+            const ids=events.slice(i,i+500).map(e=>e.id);
+            await native('deviceNotifications',{action:'markRead',ids});
+            if(w!==feedWatch)return;
+            updateReadViews(w,ids);
+        }
+    }
+    function openFromFeed(){
+        if(!boundary||!w||w!==feedWatch||!can('notifications:read'))return;
+        // Retain only the earliest position. A fast tab switch can join the pending lookup.
+        boundary.lookup=unreadForTask(w,taskId).then(events=>{
+            if(w!==feedWatch)return;
+            boundary.first=events.reduce((first,e)=>!first||e.date<first.date?e:first,null);
+            return mark(events);
+        }).catch(error=>{
+            if(w===feedWatch&&thread.isConnected)toast('Не удалось отметить уведомления прочитанными. '+errText(error));
+        }).finally(()=>{boundary.lookup=null;});
+    }
+    async function enter(){
+        if(!visible||!rows||started||!w||w!==feedWatch||!can('notifications:read'))return;
         started=true;
         const ticket=++run;
+        const active=()=>ticket===run&&w===feedWatch&&thread.isConnected&&thread.clientHeight>0;
+        let restored=false;
+        function restore(){
+            if(!boundary?.first||!active()||!rows.length)return;
+            paint([boundary.first]);
+            boundary.first=null;
+            restored=!!divider;
+        }
         try{
+            restore();
+            if(boundary?.lookup){
+                await boundary.lookup;
+                if(!active())return;
+                restore();
+            }
+            // Also read events received while the description was open.
             const events=await unreadForTask(w,taskId);
             if(w!==feedWatch||!events.length)return;
-            if(ticket===run&&thread.isConnected&&thread.clientHeight&&performance.now()-entered<5000)paint(events);
-            for(let i=0;i<events.length;i+=500){
-                if(w!==feedWatch)return;
-                const ids=events.slice(i,i+500).map(e=>e.id);
-                await native('deviceNotifications',{action:'markRead',ids});
-                if(w!==feedWatch)return;
-                updateReadViews(w,ids);
-            }
+            if(!restored&&active()&&performance.now()-entered<5000)paint(events);
+            await mark(events);
         }catch(error){
             started=false;
             if(ticket===run&&w===feedWatch)toast('Не удалось отметить уведомления прочитанными. '+errText(error));
@@ -7787,7 +7819,7 @@ function threadReadTracker(thread,taskId){
     thread.addEventListener('scroll',scrolled,{passive:true});
     document.addEventListener('visibilitychange',check);
     window.addEventListener('tasky-visibility',check);
-    return {check,openFromFeed:()=>enter(true),render(entries){
+    return {check,openFromFeed,render(entries){
         rows=entries.filter(e=>e.item);
         cancelAnimationFrame(frame);frame=requestAnimationFrame(check);
     },dispose(){

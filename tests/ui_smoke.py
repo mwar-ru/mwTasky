@@ -1671,9 +1671,9 @@ with sync_playwright() as pw:
     # Opening a read feed item or a task directly leaves unseen siblings alone.
     screen=restart({'task-history-visible':'false'})
     screen.evaluate('''window.__fixtureExtraNotifications=[
-        {id:'old',readed:1,task_id:5513},{id:'fresh',readed:0,task_id:5513},
+        {id:'old',readed:1,task_id:5513},{id:'fresh',readed:0,task_id:5513,data:{comment_id:'66f1c0a2b3e4d5f6a7b8c9d0'}},
         {id:'sibling',readed:0,task_id:5513},{id:'different',readed:0,task_id:5516}
-    ].map(e=>({...e,type:'task_event',owner_id:17,title:e.id,date:'2026-12-17 09:00:00'}))''')
+    ].map(e=>({...e,type:'task_event',owner_id:17,title:e.id,date:e.id==='fresh'?'2026-12-01 09:00:00':'2026-12-17 09:00:00'}))''')
     screen.get_by_role('navigation',name='Разделы').get_by_role('button',name='Лента',exact=True).click()
     def open_feed_item(key):
         screen.locator(f'.notification-card[data-list-key="item:{key}"] .notice-action').first.click()
@@ -1689,6 +1689,18 @@ with sync_playwright() as pw:
     open_feed_item('fresh')
     screen.wait_for_function("()=>['fresh','sibling'].every(id=>window.__taskyFixture.readIds().includes(id))")
     assert not {'different','old'}.intersection(screen.evaluate('window.__taskyFixture.readIds()'))
+    # The boundary survives local acknowledgement until the first comments visit.
+    comments_tab=screen.get_by_role('button',name=re.compile('^Комментарии'))
+    comments_tab.click()
+    divider=screen.locator('.thread-new-divider')
+    expect(divider).to_have_text('Новые')
+    expect(screen.locator('.thread-new-divider + [data-list-key]')).to_contain_text('Согласовала первый вариант.')
+    screen.locator('.task-panel-switch').get_by_role('button',name='Карточка').click()
+    expect(divider).to_have_count(0)
+    comments_tab.click()
+    expect(screen.locator('.comment-clock').first).to_be_visible()
+    expect(divider).to_have_count(0)
+    screen.locator('.task-panel-switch').get_by_role('button',name='Карточка').click()
     screen.evaluate('window.taskyBack()')
     expect(screen.locator('[data-list-key="item:fresh"] .notification-dot.local-read')).to_be_visible()
     screen.evaluate("window.__fixtureExtraNotifications.push({...window.__fixtureExtraNotifications[1],id:'later'})")
