@@ -950,6 +950,7 @@ window.taskySessionInvalidated = async message => {
 };
 function applyPreferences() {
     const state = preferences;
+    showTaskHistory=state.taskDisplay.events??legacyTaskHistory;
     applyAppearance(state.appearance);
     // Previous releases saved the active selection but had no recall button.
     const defaults=P.defaults();
@@ -1135,10 +1136,10 @@ document.addEventListener('keydown',event=>{
 });
 function rootTab(){if(['task','board'].includes(route.name))return route.name==='board'?'projects':'tasks';if(['tasks','projects','notifications','more'].includes(route.name))return route.name;return 'more';}
 function sideLayout(){return desktop?innerWidth>600:innerWidth>=650&&innerWidth>innerHeight;}
-let sidebarOverlay=false,sidebarCollapsed=false,showTaskHistory=true;
+let sidebarOverlay=false,sidebarCollapsed=false,showTaskHistory=true,legacyTaskHistory=true;
 try{
     sidebarCollapsed=localStorage.getItem('sidebar-collapsed')==='true';
-    showTaskHistory=localStorage.getItem('task-history-visible')!=='false';
+    legacyTaskHistory=showTaskHistory=localStorage.getItem('task-history-visible')!=='false';
 }catch{}
 function compactSidebar(){return sideLayout()&&((innerWidth<=900?!sidebarOverlay:sidebarCollapsed));}
 function paintSidebarToggle(){
@@ -2429,7 +2430,7 @@ function applyMutationToViews(operation, args, result) {
                 }
                 const rows = [...view.node.querySelectorAll('[data-task-row-id="' + result.task.id + '"]')];
                 if (rows.some(node => node.dataset.taskState !== result.task.state)) { invalidateView(view); continue; }
-                for (const node of rows) {const updated=taskRow(result.task);if(node.dataset.listKey!==undefined){updated.dataset.listKey=node.dataset.listKey;updated._listFingerprint=null;}node.replaceWith(updated);animateNode(updated,[{opacity:.65},{opacity:1}],{duration:200});}
+                for (const node of rows) {const updated=taskRow(result.task,view.route.name==='tasks');if(node.dataset.listKey!==undefined){updated.dataset.listKey=node.dataset.listKey;updated._listFingerprint=null;}node.replaceWith(updated);animateNode(updated,[{opacity:.65},{opacity:1}],{duration:200});}
             }
             return;
         }
@@ -4954,18 +4955,40 @@ async function hydrateLoadedActivity(){
 function taskCard(task) {
     return b(h('strong',{class:'task-title',text:task.title||'Без названия'}),()=>go('task',{id:task.id}),'task-card task-row-main',{'aria-label':'Открыть задачу: '+(task.title||'#'+task.id)});
 }
-function taskRow(task) {
+function taskListExtras(task,display){
+    const fields=[];
+    const fact=(label,value)=>fields.push(h('span',{class:'list-task-fact'},h('span',{class:'muted',text:label}),value));
+    if(display.number)fields.push(h('span',{class:'list-task-number',text:'#'+task.id}));
+    if(display.status&&task.state)fields.push(status(task.state));
+    if(display.author&&task.created_by)fact('Автор',userBadge(task.created_by));
+    if(display.created&&task.created_at)fact('Создана',dateText(task.created_at));
+    if(display.deferred&&task.delay_at)fact('Отложена до',dateText(task.delay_at));
+    if(display.participants&&task.coworkers?.length)fact('Участники',
+        h('span',{class:'list-participants'},task.coworkers.map(id=>userAvatar(id,{size:'small'}))));
+    for(const id of display.custom){
+        const def=customFields.find(f=>String(f.id)===id);
+        if(def&&!appliesToProjects(def,task.projects||[]))continue;
+        const named=task.cfields_named?.find(f=>String(f.id)===id);
+        const value=task.cfields?.[id]??named?.value;
+        if(!def&&!named||value==null||value===''||Array.isArray(value)&&!value.length)continue;
+        fact(def?.name||named?.name||id,customDisplay(def,value,named));
+    }
+    return fields;
+}
+function taskRow(task,inList=false) {
+    const display=inList?preferences.taskDisplay:null;
     task={...(timerTasks.get(String(task.id))||{}),...task};
     const canChange=can('tasks:write')&&(task.state!=='review'||canReviewTask(task));
     const action=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
     const marker=h('span',{class:'status-dot state-'+task.state,'aria-hidden':'true'},task.state==='done'?'✓':'');
     const stateButton=b(marker,()=>canChange?quickState(task.id,task.state==='done'?'open':'done'):go('task',{id:task.id}),'task-state-button',{title:stateNames[task.state]||task.state,'aria-label':(stateNames[task.state]||task.state)+'. '+(canChange?action:'Открыть')+' задачу #'+task.id});
-    return h('div',{class:'task-row','data-task-row-id':String(task.id),'data-task-state':task.state},stateButton,taskCard(task),
+    return h('div',{class:'task-row'+(display&&!display.time?' hide-row-time':''),'data-task-row-id':String(task.id),'data-task-state':task.state},stateButton,taskCard(task),
         div('task-row-actions',b(h('span',{class:'task-menu-dots','aria-hidden':'true',text:'⋯'}),()=>taskActions(task),'task-row-menu',{'aria-label':'Действия с задачей #'+task.id}),taskTimerPart(task,'row')),
-        div('task-row-meta',div('task-subline',div('row-projects',(task.projects||[]).reduceRight((tail,link)=>div('project-strip-part',projectBadge(link),tail),null)),
-            div('row-facts',task.resp_id?h('span',{class:'task-assignee'},userBadge(task.resp_id)):null,
-                task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null,
-                task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null,activityLine(task.id)))));
+        div('task-row-meta',div('task-subline',div('row-projects',(display&&!display.projects?[]:task.projects||[]).reduceRight((tail,link)=>div('project-strip-part',projectBadge(link),tail),null)),
+            div('row-facts',display?.assignee!==false&&task.resp_id?h('span',{class:'task-assignee'},userBadge(task.resp_id)):null,
+                display?.deadline!==false&&task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null,
+                display?.closed!==false&&task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null,
+                display?taskListExtras(task,display):null,display?.activity!==false?activityLine(task.id):null))));
 }
 function taskActions(task,details=false,historyToggle=null) {
     const showLink=!details||!app.querySelector('.task-topbar > .task-copy-link')?.offsetWidth;
@@ -5908,7 +5931,13 @@ async function tasksScreen(host, alive) {
     if(!filters.query&&plan.none){host.querySelector('.filter-results .list-summary').textContent='Найдено: 0';add(host,empty('Нет сотрудников, соответствующих выбранным отделам и ответственным.'));return;}
     const query = filters.query ? {query:filters.query, limit:20} : plan.query;
     const extra=mineActive&&hours>0?{name:'recent',heading:'Недавно завершённые',query:()=>recentDoneQuery(hours,userId),accept:task=>recentDoneAccept(task,hours,userId)}:null;
-    listPage(host, alive, filters.query ? 'searchTasks' : 'listTasks', {query}, 'tasks', taskRow,
+    if(preferences.taskDisplay.custom.length&&!customFields.length){
+        try{await call('listCustomFields');}catch(error){
+            if(alive())add(host,p('Не удалось загрузить названия полей. '+errText(error),'muted'));
+        }
+        if(!alive())return;
+    }
+    listPage(host, alive, filters.query ? 'searchTasks' : 'listTasks', {query}, 'tasks', task=>taskRow(task,true),
         {all:!filters.query&&shortCalendarPeriod(filters.filters),empty:'По выбранным условиям задач нет',listClass:'tasks-list',extra,accept:filters.query?undefined:plan.accept,queryFactory:!filters.query&&filters.preset==='overdue'?()=>({...query,complete_to:localCalendarTime()}):undefined});
 }
 async function taskFilterForm() {
@@ -7391,7 +7420,8 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     thread.addEventListener('scroll',schedulePageLoad,{passive:true});
     historyToggle.addEventListener('change',()=>{
         showTaskHistory=historyToggle.checked;
-        try{localStorage.setItem('task-history-visible',String(showTaskHistory));}catch{}
+        preferences.taskDisplay.events=showTaskHistory;
+        persistPreferences(true);
         void timeline.updateSources();
     });
     if(writable){
@@ -8936,6 +8966,86 @@ async function manualNotice(){
         extra.onchange=update;update();send.disabled=false;
     }catch{if(valid())preview.textContent='Не удалось подготовить сведения.';}
 }
+function displaySettings(){
+    const epoch=session,display=preferences.taskDisplay,appearance=preferences.appearance;
+    const defaults=P.defaults().taskDisplay;
+    const labels={projects:'Проекты и этапы',assignee:'Ответственный',deadline:'Срок выполнения',
+        closed:'Дата завершения',time:'Учтённое время',activity:'Последнее событие',
+        number:'Номер задачи',status:'Статус',author:'Автор задачи',participants:'Участники',
+        created:'Дата создания',deferred:'Дата отложенной задачи'};
+    const check=checked=>h('input',{type:'checkbox',checked:!!checked});
+    const choice=(input,text)=>h('label',{class:'choice'},input,text);
+    const fields=Object.entries(labels).map(([key,title])=>({key,title,input:check(display[key])}));
+    const custom=div('display-custom',busyBox()),selected=new Set(display.custom);
+    const events=check(showTaskHistory),description=check(appearance.smallDescriptionImages);
+    const comments=check(appearance.smallCommentImages),map=check(appearance.boardMinimap!==false);
+    const shared=check(preferences.sharedFeeds),compact=check(preferences.feedDisplay==='compact');
+    const rail=check(preferences.railFeedDisplay==='compact');
+    const separate=choice(rail,'Компактная минилента');
+    const sync=()=>{separate.hidden=shared.checked;};
+    shared.onchange=sync;sync();
+    const reset=b('По умолчанию',()=>{
+        for(const field of fields)field.input.checked=defaults[field.key];
+        selected.clear();
+        for(const input of custom.querySelectorAll('input[type=checkbox]'))input.checked=false;
+    },'quiet',{'aria-label':'Сбросить поля списка задач'});
+    const content=div('display-options',
+        can('tasks:read')?card(row(H('Список задач',3),reset),
+            div('display-grid',fields.map(f=>choice(f.input,f.title))),
+            H('Кастомные поля',3),custom):null,
+        card(H('Карточка задачи',3),choice(events,'События в комментариях'),
+            choice(description,'Маленькие превью в описании задачи'),choice(comments,'Маленькие превью в комментариях')),
+        can('notifications:read')?card(H('Лента',3),choice(shared,'Общие фильтры и режим отображения для обеих лент'),
+            choice(compact,'Компактная лента'),separate):null,
+        can('projects:read')?card(H('Доска проекта',3),choice(map,'Миникарта доски проекта')):null);
+    let saving=false;
+    const save=b('Сохранить',async()=>{
+        if(saving||epoch!==session)return;
+        if(selected.size>512){toast('Выберите до 512 полей');return;}
+        const next={taskDisplay:{...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected],events:events.checked},
+            appearance:P.normalizeAppearance({...appearance,smallDescriptionImages:description.checked,
+                smallCommentImages:comments.checked,boardMinimap:map.checked}),
+            sharedFeeds:shared.checked,feedDisplay:compact.checked?'compact':'full',railFeedDisplay:rail.checked?'compact':'full'};
+        const before=Object.fromEntries(Object.keys(next).map(key=>[key,preferences[key]]));
+        saving=save.disabled=true;
+        Object.assign(preferences,next);
+        const ok=persistPreferences(true)&&await P.flush();
+        if(epoch!==session)return;
+        saving=save.disabled=false;
+        if(!ok){
+            Object.assign(preferences,before);persistPreferences(true);toast('Не удалось сохранить настройки отображения');return;
+        }
+        showTaskHistory=events.checked;
+        for(const view of allViews())if(['tasks','notifications'].includes(view.route.name))invalidateView(view);
+        applyAppearance();closeModal();draw();
+    },'primary');
+    if(!modal('Отображение',content,null,[b('Отмена',()=>closeModal(),'quiet'),save]))return;
+    activeModal.beforeClose=()=>!saving;
+    async function load(){
+        replace(custom,busyBox());
+        try{
+            const data=await call('listCustomFields');
+            if(!content.isConnected||epoch!==session)return;
+            const options=(data.custom_fields||[]).map(field=>{
+                const key=String(field.id),input=check(selected.has(key));
+                input.onchange=()=>input.checked?selected.add(key):selected.delete(key);
+                return choice(input,field.name);
+            });
+            if(!options.length){replace(custom,p('Кастомных полей нет','muted'));return;}
+            const search=h('input',{type:'search',placeholder:'Найти поле','aria-label':'Найти кастомное поле'});
+            const empty=p('Совпадений нет','muted');empty.hidden=true;
+            search.oninput=()=>{
+                const query=search.value.trim().toLocaleLowerCase();
+                for(const option of options)option.hidden=!option.textContent.toLocaleLowerCase().includes(query);
+                empty.hidden=options.some(option=>!option.hidden);
+            };
+            replace(custom,options.length>6?search:null,div('display-grid',options),empty);
+        }catch(error){
+            if(content.isConnected&&epoch===session)replace(custom,p(errText(error),'error'),b('Повторить',load,'quiet'));
+        }
+    }
+    if(can('tasks:read'))void load();
+}
 function feedSettings(){
     const toggle=h('input',{type:'checkbox',checked:preferences.sharedFeeds});
     const note=p('','muted');
@@ -8979,6 +9089,7 @@ function moreScreen(host) {
         menu('Приложение','Ссылки Tasky, изображения и иконки проектов',applicationSettings),
         div('settings-update-row',menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),updateControl(true)),
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
+        menu('Отображение','Поля списка задач, комментарии, лента и доска',displaySettings,'tasks'),
         menu('Настройки ленты',preferences.sharedFeeds?'Общие фильтры и режим отображения':'Основная лента и минилента настраиваются отдельно',feedSettings,'notifications'),
         menu('Уведомления устройства','Звуки приложения и системные уведомления',()=>go('deviceFeed'),'notifications'),
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,

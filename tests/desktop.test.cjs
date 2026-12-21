@@ -257,6 +257,14 @@ test('schema 2 feed-mode migration preserves existing settings and keeps descrip
  a.uiState.railNotifications={category:'archive',readed:1,created_period:'threeMonths'};
  a.uiState.sharedFeeds=true;C.sync(a);C.sync(b);
  assert.equal(b.uiState.sharedFeeds,true);
+ const field='65a1f0c2e4b0a1b2c3d4e5f7';
+ b.uiState.taskDisplay={author:true,events:false,assignee:false,custom:[field,field,'invalid']};
+ C.sync(b);C.sync(a);
+ assert.equal(a.uiState.taskDisplay.author,true);
+ assert.equal(a.uiState.taskDisplay.assignee,false);
+ assert.equal(a.uiState.taskDisplay.events,false);
+ assert.deepEqual(a.uiState.taskDisplay.custom,[field]);
+ assert.equal(a.uiState.taskDisplay.activity,true);
  assert.equal(b.uiState.notifications.category,'active');
  assert.deepEqual(b.uiState.railNotifications,a.uiState.railNotifications);
  b.uiState.sharedFeeds=false;C.sync(b);C.sync(a);

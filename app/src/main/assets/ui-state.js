@@ -136,6 +136,8 @@
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
+            taskDisplay:{projects:true,assignee:true,deadline:true,closed:true,activity:true,time:true,
+                number:false,author:false,created:false,participants:false,status:false,deferred:false,custom:[]},
             boards:{}, filterShelf:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', railFeedDisplay:'compact', sharedFeeds:false, railNotifications:{}, userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
         };
     }
@@ -270,6 +272,12 @@
         result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
         result.railFeedDisplay=source.railFeedDisplay==='full'?'full':'compact';
         result.sharedFeeds=source.sharedFeeds===true;
+        const display=object(source.taskDisplay);
+        for(const key of [...Object.keys(result.taskDisplay),'events']){
+            if(key!=='custom'&&typeof display[key]==='boolean')result.taskDisplay[key]=display[key];
+        }
+        if(Array.isArray(display.custom))result.taskDisplay.custom=[...new Set(display.custom
+            .filter(key=>typeof key==='string'&&/^[a-f0-9]{24}$/i.test(key)).map(key=>key.toLowerCase()))].slice(0,512);
         if(source.railNotifications?.category)result.railNotifications=normalizeSnapshot('notifications',source.railNotifications);
         result.userPresets=normalizeUserPresets(source.userPresets);
         normalizeFilters(source,result);

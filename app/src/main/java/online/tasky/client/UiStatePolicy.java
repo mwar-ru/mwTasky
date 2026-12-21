@@ -71,6 +71,25 @@ final class UiStatePolicy {
         }
         if (source.containsKey("tasks")) out.put("tasks", tasks(object(source.get("tasks"))));
         if (source.containsKey("projects")) out.put("projects", projects(object(source.get("projects"))));
+        if (source.containsKey("taskDisplay")) {
+            Map<String,Object> input = object(source.get("taskDisplay")), display = new LinkedHashMap<>();
+            for (String key : new String[]{"projects","assignee","deadline","closed","activity","time",
+                    "number","author","created","participants","status","deferred","events"}) {
+                if (!input.containsKey(key)) continue;
+                if (!(input.get(key) instanceof Boolean)) throw invalid();
+                display.put(key, input.get(key));
+            }
+            if (input.containsKey("custom")) {
+                List<String> custom = new ArrayList<>();
+                for (Object value : list(input.get("custom"), 512)) {
+                    String field = text(value, 24);
+                    if (!field.matches("[0-9a-f]{24}")) throw invalid();
+                    if (!custom.contains(field)) custom.add(field);
+                }
+                display.put("custom", custom);
+            }
+            out.put("taskDisplay", display);
+        }
         if (source.containsKey("sharedFeeds")) {
             if (!(source.get("sharedFeeds") instanceof Boolean)) throw invalid();
             out.put("sharedFeeds",source.get("sharedFeeds"));

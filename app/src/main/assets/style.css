@@ -2697,3 +2697,16 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app.page-shell.side-layout.rail-visible.dual-rails > .desktop-companion:not(.extra-rail) {
   left:calc(var(--side-nav) + var(--extra-list,300px));
 }
+
+.display-options {display:grid;gap:8px;min-width:0}
+.display-options .card {display:grid;grid-template-columns:minmax(0,1fr);gap:3px;padding:10px 12px}
+.display-options .row {justify-content:space-between}
+.display-options .choice {min-width:0;min-height:36px;padding:5px 2px;gap:8px;cursor:pointer}
+.display-options .choice[hidden],.tasks-list .hide-row-time .task-time {display:none!important}
+.display-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,184px),1fr));column-gap:10px}
+.display-custom {min-width:0}
+.tasks-list .list-task-fact,.tasks-list .list-participants {display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.tasks-list .list-task-fact {font-size:11px;color:var(--text)}
+.tasks-list .list-participants .avatar {width:20px;min-width:20px;height:20px}
+.tasks-list .list-task-fact .enum-values {flex-wrap:wrap;min-width:0;max-width:100%}
+.tasks-list .row-facts:empty,.tasks-list .task-row-meta:not(:has(.task-project)):has(.row-facts:empty) {display:none!important}

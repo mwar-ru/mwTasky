@@ -168,6 +168,7 @@ function sanitizeState(value){
  readPeriods(value.reports?.query,out.reports?.query,['created','closed']);
  readPeriods(value.notifications,out.notifications,['created','task_created']);
  for(const key of ['feedDisplay','railFeedDisplay'])if(own(value,key))out[key]=choice(value[key],['compact','full']);
+ if(own(value,'taskDisplay'))out.taskDisplay=window.TaskyPreferences.normalize({taskDisplay:value.taskDisplay}).taskDisplay;
  if(own(value,'sharedFeeds'))out.sharedFeeds=choice(value.sharedFeeds,[false,true]);
  if(own(value,'railNotifications'))out.railNotifications=window.TaskyPreferences.normalize({railNotifications:value.railNotifications}).railNotifications;
  if(own(value,'timerDockMode'))out.timerDockMode=choice(value.timerDockMode,['expanded','collapsed','hidden']);
