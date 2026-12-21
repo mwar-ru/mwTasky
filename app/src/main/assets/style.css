@@ -2691,9 +2691,9 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 }
 
 #app.page-shell.side-layout.rail-visible.dual-rails {
-  padding-left:calc(var(--side-nav) + 300px + var(--desktop-list));
+  padding-left:calc(var(--side-nav) + var(--extra-list,300px) + var(--desktop-list));
 }
-#app.page-shell.side-layout.rail-visible.dual-rails > .extra-rail {width:300px}
+#app.page-shell.side-layout.rail-visible.dual-rails > .extra-rail {z-index:13;width:var(--extra-list,300px)}
 #app.page-shell.side-layout.rail-visible.dual-rails > .desktop-companion:not(.extra-rail) {
-  left:calc(var(--side-nav) + 300px);
+  left:calc(var(--side-nav) + var(--extra-list,300px));
 }

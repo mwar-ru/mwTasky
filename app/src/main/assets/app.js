@@ -1255,8 +1255,22 @@ function setupSidebarRange(range){
     range.measureSidebar=()=>{if(box)for(const project of box.children)observer.observe(project);measure();};
     range.measureSidebar();
 }
-let preferredRailWidth=0;
-try{preferredRailWidth=Number(localStorage.getItem('mwTasky.railWidth'))||0;}catch{}
+const railWidths={feed:0,recent:0,tasks:0};
+const railLabels={feed:'Ширина миниленты',recent:'Ширина недавних задач',tasks:'Ширина списка задач'};
+function railKind(panel){
+    return panel.classList.contains('notice-rail')?'feed':panel.classList.contains('feed-companion')?'recent':'tasks';
+}
+function readRailWidths(){
+    try{
+        const legacy=localStorage.getItem('mwTasky.railWidth');
+        for(const kind of Object.keys(railWidths)){
+            // Explicit zero means reset, even when a pre-0.9.47 preference exists.
+            const value=Number(localStorage.getItem('mwTasky.railWidth.'+kind)??legacy);
+            railWidths[kind]=Number.isFinite(value)&&value>=260?Math.min(800,Math.round(value)):0;
+        }
+    }catch{}
+}
+readRailWidths();
 function railReserve(){
     return route.name==='task'?832:route.name==='board'?1080:route.name==='notifications'?640:860;
 }
@@ -1264,48 +1278,71 @@ function dualRails(){
     return !windowTask&&sideLayout()&&route.name!=='notifications'&&can('tasks:read')&&can('notifications:read')&&
         app.clientWidth>=1900&&app.clientWidth-228-railReserve()>=640;
 }
-function sizeRail(panel){
+function fitRails(available,main,extra){
+    if(!extra)return [Math.min(main,available),0];
+    if(main+extra<=available)return [main,extra];
+    // Distribute only the space above both minimums. Never overwrite saved widths.
+    const width=260+Math.round((available-520)*(main-260)/(main+extra-520));
+    return [width,available-width];
+}
+function sizeRail(panel,edited=null){
     const side=sideLayout();
     const navWidth=side?parseFloat(getComputedStyle(app).getPropertyValue('--desktop-nav'))||0:0;
-    const reserve=railReserve()+(app.classList.contains('dual-rails')?300:0);
-    const max=Math.min(800,Math.floor(app.clientWidth-navWidth-reserve));
-    const show=!!panel&&side&&max>=260&&(desktop||innerWidth>=1100&&innerWidth>innerHeight);
+    const available=Math.floor(app.clientWidth-navWidth-railReserve());
+    const extra=app.querySelector(':scope > .extra-rail');
+    const show=!!panel&&side&&available>=(extra?520:260)&&(desktop||innerWidth>=1100&&innerWidth>innerHeight);
     app.classList.toggle('rail-visible',show);
     app.classList.toggle('task-priority',!!panel&&!show);
-    if(!show){app.style.removeProperty('--desktop-list');return;}
-    const width=Math.min(max,Math.max(260,preferredRailWidth||(route.name==='task'?288:320)));
+    if(!show){
+        app.style.removeProperty('--desktop-list');
+        app.style.removeProperty('--extra-list');
+        return;
+    }
+    const wanted=p=>railWidths[railKind(p)]||(p===extra?300:route.name==='task'?288:320);
+    let [width,left]=fitRails(available,wanted(panel),extra?wanted(extra):0);
+    if(edited&&extra){
+        // Keep the neighbouring pane still when dragging in a constrained window.
+        if(edited===extra){width=panel.offsetWidth;left=Math.min(wanted(extra),available-width);}
+        else{left=extra.offsetWidth;width=Math.min(wanted(panel),available-left);}
+    }
     app.style.setProperty('--desktop-list',width+'px');
-    panel.classList.toggle('rail-wide',width>=420);
-    if(panel.loadWhenVisible){
-        const load=panel.loadWhenVisible;
-        panel.loadWhenVisible=null;
-        void load();
+    app.style.setProperty('--extra-list',left+'px');
+    function update(p,value,other){
+        p.classList.toggle('rail-wide',value>=420);
+        const handle=p.querySelector('.rail-resize');
+        if(handle){
+            handle.setAttribute('aria-valuemax',String(Math.min(800,available-other)));
+            handle.setAttribute('aria-valuenow',String(value));
+        }
+        if(p.loadWhenVisible){
+            const load=p.loadWhenVisible;
+            p.loadWhenVisible=null;
+            void load();
+        }
     }
-    const handle=panel.querySelector('.rail-resize');
-    if(handle){
-        handle.setAttribute('aria-valuemax',String(max));
-        handle.setAttribute('aria-valuenow',String(width));
-    }
+    update(panel,width,left);
+    if(extra)update(extra,left,width);
 }
 function resizableRail(panel){
     if(!panel||!desktop)return panel;
-    const grip=h('div',{class:'rail-resize',role:'separator',tabindex:0,'aria-label':'Ширина бокового списка',
+    const kind=railKind(panel);
+    const grip=h('div',{class:'rail-resize',role:'separator',tabindex:0,'aria-label':railLabels[kind],
         'aria-orientation':'vertical','aria-valuemin':'260',title:'Потяните для изменения ширины. Двойной щелчок — исходная ширина'});
     panel.append(grip);
     const resize=value=>{
-        preferredRailWidth=value?Math.max(260,Math.min(Number(grip.getAttribute('aria-valuemax')),Math.round(value))):0;
-        sizeRail(panel);
+        railWidths[kind]=value?Math.max(260,Math.min(Number(grip.getAttribute('aria-valuemax')),Math.round(value))):0;
+        sizeRail(app.querySelector(':scope > .desktop-companion:not(.extra-rail)'),value?panel:null);
     };
-    const save=()=>{try{localStorage.setItem('mwTasky.railWidth',String(preferredRailWidth));}catch{}};
+    const save=()=>{try{localStorage.setItem('mwTasky.railWidth.'+kind,String(railWidths[kind]));}catch{}};
     let drag;
     grip.addEventListener('pointerdown',event=>{
         if(event.button!==0||drag)return;
         event.preventDefault();
         grip.setPointerCapture(event.pointerId);
-        drag={id:event.pointerId,x:event.clientX,width:panel.offsetWidth};
+        drag={id:event.pointerId,x:event.clientX,width:panel.offsetWidth,scale:panel.getBoundingClientRect().width/panel.offsetWidth||1};
     });
     grip.addEventListener('pointermove',event=>{
-        if(drag?.id===event.pointerId)resize(drag.width+event.clientX-drag.x);
+        if(drag?.id===event.pointerId)resize(drag.width+(event.clientX-drag.x)/drag.scale);
     });
     grip.addEventListener('lostpointercapture',()=>{drag=null;save();});
     grip.addEventListener('dblclick',()=>{resize(0);save();});
@@ -1338,11 +1375,9 @@ function syncLayout(){
             primary=replacement;
         }
         if(dual){
-            extra=feedCompanion(primary.classList.contains('notice-rail'));
+            extra=resizableRail(feedCompanion(primary.classList.contains('notice-rail')));
             extra.classList.add('extra-rail');
             primary.before(extra);
-            extra.loadWhenVisible?.();
-            extra.loadWhenVisible=null;
         }
     }
     sizeRail(primary);

@@ -1763,7 +1763,13 @@ with sync_playwright() as pw:
     desktop_errors=[]
     desktop_page.on('pageerror', lambda error: desktop_errors.append(str(error)))
     desktop_page.set_content(html.replace('</head>', '<style>'+(assets/'desktop.css').read_text()+'</style></head>'))
-    desktop_page.evaluate('window.__taskyDesktopPreview=true;window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true')
+    desktop_page.evaluate('''() => {
+        window.__taskyDesktopPreview=true;window.__fixtureDisableAutoRefresh=true;window.__fixtureManualPagination=true;
+        const store=window.__railStore={};
+        Object.defineProperty(window,'localStorage',{configurable:true,value:{
+            getItem:key=>store[key]??null,setItem:(key,value)=>{store[key]=String(value)},removeItem:key=>{delete store[key]}
+        }});
+    }''')
     for path in [assets/'spec.js',assets/'project-icons.js',assets/'api.js',ROOT/'tests/mock-bridge.js',assets/'avatars.js',assets/'reports.js',assets/'ui-state.js']:
         desktop_page.add_script_tag(content=path.read_text())
     desktop_page.evaluate('''() => {
@@ -1915,9 +1921,27 @@ with sync_playwright() as pw:
         const main=document.querySelector('.page-scroll').getBoundingClientRect();
         return left.width>=260 && right.width>=260 && left.right<=right.left+1 && right.right<=main.left+1 && main.width>=832;
     }''')
+    recent_grip=desktop_page.get_by_role('separator',name='Ширина недавних задач')
+    feed_grip=desktop_page.get_by_role('separator',name='Ширина миниленты')
+    def sizes():
+        return tuple(int(g.get_attribute('aria-valuenow')) for g in (recent_grip,feed_grip))
+    recent0,feed0=sizes()
+    recent_grip.press('ArrowRight')
+    assert sizes()==(recent0+16,feed0)
+    feed_grip.press('ArrowRight')
+    assert sizes()==(recent0+16,feed0+16)
+    assert desktop_page.evaluate("['recent','feed'].map(k=>Number(window.__railStore['mwTasky.railWidth.'+k]))")==[recent0+16,feed0+16]
     desktop_page.set_viewport_size({'width':1680,'height':860})
     expect(rail).to_have_count(1)
     expect(rail.locator('.rail-notice.active')).to_have_attribute('data-notice-id','rail-2')
+    expect(feed_grip).to_have_attribute('aria-valuenow',str(feed0+16))
+    desktop_page.set_viewport_size({'width':2100,'height':900})
+    expect(rail).to_have_count(2)
+    assert sizes()==(recent0+16,feed0+16)
+    recent_grip.dblclick()
+    assert sizes()==(recent0,feed0+16)
+    feed_grip.dblclick()
+    assert sizes()==(recent0,feed0)
     assert not desktop_errors, desktop_errors
     desktop_page.close()
     # Cold start with a fresh JS context and only device storage carried over.
