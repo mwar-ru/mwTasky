@@ -610,19 +610,20 @@ with sync_playwright() as pw:
     expect(latest).to_be_hidden()
     assert thread.evaluate("el=>el.scrollHeight-el.clientHeight-el.scrollTop<=2")
     # Late media sizing should keep the last row visible only while following it.
-    assert thread.evaluate('''async pane=>{
+    follow_result=thread.evaluate('''async pane=>{
         const list=pane.querySelector('.comment-list'),old=list.style.paddingBottom;
         const frame=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
         try{
             await frame();
             list.style.paddingBottom='47px';await frame();
-            if(pane.scrollHeight-pane.clientHeight-pane.scrollTop>1)return false;
+            const gap=pane.scrollHeight-pane.clientHeight-pane.scrollTop;
             pane.scrollTop-=115;await frame();
             const top=pane.scrollTop;
             list.style.paddingBottom='93px';await frame();
-            return Math.abs(pane.scrollTop-top)<2;
+            return {gap,top,after:pane.scrollTop,range:pane.scrollHeight-pane.clientHeight};
         }finally{list.style.paddingBottom=old;await frame();}
     }''')
+    assert abs(follow_result['gap'])<=1 and abs(follow_result['after']-follow_result['top'])<2,follow_result
     thread.evaluate("el=>{el.querySelector('#thread-pad').remove();el.scrollTop=el.scrollHeight}")
     expect(comment_list.locator('.markdown a.md-link').filter(has_text='Инструкция')).to_have_attribute('href','https://example.test/guide_(new)')
     guide = comment_list.locator('.markdown a.md-link').filter(has_text='Инструкция')
@@ -1938,23 +1939,49 @@ with sync_playwright() as pw:
     assert not {'different','old'}.intersection(screen.evaluate('window.__taskyFixture.readIds()'))
     # The boundary survives local acknowledgement until the first comments visit.
     comments_tab=screen.get_by_role('button',name=re.compile('^Комментарии'))
+    # Force both older content above the boundary and a long unread tail.
+    screen.locator('.comment-list').evaluate("list=>{list.style.paddingTop='380px';list.style.paddingBottom='1200px'}")
     comments_tab.click()
     divider=screen.locator('.thread-new-divider')
     expect(divider).to_have_text('Новые')
     expect(screen.locator('.thread-new-divider + [data-list-key]')).to_contain_text('Согласовала первый вариант.')
+    anchor=divider.evaluate('''async line=>{
+        const pane=line.closest('.task-thread-scroll'),list=line.parentElement;
+        const frame=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+        const y=()=>line.getBoundingClientRect().top-pane.getBoundingClientRect().top-pane.clientTop;
+        await frame();
+        const initial=y(),tail=pane.scrollHeight-pane.scrollTop-pane.clientHeight;
+        list.style.paddingTop='470px';await frame();
+        return {initial,tail,after:y()};
+    }''')
+    assert anchor['tail']>100 and abs(anchor['initial']-8)<2 and abs(anchor['after']-8)<2,anchor
     screen.locator('.task-panel-switch').get_by_role('button',name='Карточка').click()
     expect(divider).to_have_count(0)
     comments_tab.click()
     expect(screen.locator('.comment-clock').first).to_be_visible()
     expect(divider).to_have_count(0)
+    screen.wait_for_function('''()=>{const p=document.querySelector('.task-thread-scroll');
+        return p.clientHeight>0 && p.scrollHeight-p.clientHeight-p.scrollTop<=1}''')
+    screen.locator('.comment-list').evaluate("list=>{list.style.paddingTop='';list.style.paddingBottom=''}")
     screen.locator('.task-panel-switch').get_by_role('button',name='Карточка').click()
     screen.evaluate('window.taskyBack()')
     expect(screen.locator('[data-list-key="item:fresh"] .notification-dot.local-read')).to_be_visible()
     screen.evaluate("window.__fixtureExtraNotifications.push({...window.__fixtureExtraNotifications[1],id:'later'})")
     open_feed_item('fresh')
     assert 'later' not in screen.evaluate('window.__taskyFixture.readIds()')
+    # A short unread tail should end flush with the bottom, even with a long history.
+    screen.locator('.comment-list').evaluate('''list=>{
+        list.style.paddingTop='1200px';
+        for(const row of list.querySelectorAll('.thread-message'))row.style.cssText='height:55px;overflow:hidden';
+    }''')
     screen.get_by_role('button',name=re.compile('^Комментарии')).click()
     screen.wait_for_function("()=>window.__taskyFixture.readIds().includes('later')")
+    expect(divider).to_be_visible()
+    short_tail=divider.evaluate('''line=>{
+        const p=line.closest('.task-thread-scroll');
+        return {top:p.scrollTop,gap:p.scrollHeight-p.clientHeight-p.scrollTop};
+    }''')
+    assert short_tail['top']>0 and abs(short_tail['gap'])<=1,short_tail
     screen.close()
     original=restart()
     original.locator('.task-row[data-task-row-id="5513"] .task-row-main').click()

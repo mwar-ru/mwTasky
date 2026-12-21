@@ -4758,7 +4758,24 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
             if(!live())return;
         }
     };
-    return {async findEarlier(lookup){
+    return {async loadToNotice(first,active){
+        await initial;
+        if(pending)await pending;
+        // Comments and history have independent cursors. Stop each stream
+        // once it covers the boundary, including the actual comment if known.
+        for(let i=0;i<streams.length;i++){
+            while(active()&&alive()&&currentView===owner){
+                const stream=streams[i];
+                if(!stream.query||!stream.pages.length)break;
+                const comment=stream.config.id==='listComments'&&first.comment;
+                if(comment&&stream.pages.some(p=>p.items.some(item=>String(item.id).toLowerCase()===comment)))break;
+                const dates=stream.pages.at(-1).items.map(activityDate).filter(Boolean);
+                if((!first.date&&!comment)||dates.some(d=>d<first.date))break;
+                await loadNext(stream.config.name);
+                if(autoFailed||streams[i]===stream)break;
+            }
+        }
+    },async findEarlier(lookup){
         await initial;
         if(pending)await pending;
         while(alive()&&currentView===owner&&!lookup()){
@@ -7205,7 +7222,8 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const readable=can('comments:read');
     const historyQuery=()=>historyToggle.checked?{limit:30}:null;
     if(windowTask)owner.feedBoundary??={};
-    const reads=threadReadTracker(thread,task.id,owner.feedBoundary);
+    const reads=threadReadTracker(thread,task.id,owner.feedBoundary,
+        (first,active)=>timeline.loadToNotice(first,active));
     if(windowTask)owner.readFromFeed=()=>reads.openFromFeed();
     // Only after getTask succeeds. Visible comments retain their normal new-items divider.
     if(owner.readOnOpen&&!host.getClientRects().length)reads.openFromFeed();
@@ -7257,24 +7275,24 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     thread.addEventListener('scroll',trackPosition,{passive:true});
     const visibility=new ResizeObserver(()=>{
         const height=thread.clientHeight,composerHeight=node.offsetHeight,shown=height>0;
-        if(shown){
+        if(shown&&!reads.keepPosition()){
             // A scroll can precede its event. Never pull a reader back after
             // they moved up, even if an image finishes loading in this frame.
             if(visible)trackPosition();
             if(follow){
                 if(!atEnd()||thread.scrollHeight-height-thread.scrollTop>0.5){
                     thread.scrollTop=thread.scrollHeight;
-                    reads.alignDivider();
                 }
             }else if(visible&&height<lastHeight&&composerHeight>lastComposer){
                 thread.scrollTop+=Math.min(lastHeight-height,composerHeight-lastComposer);
             }
             lastTop=thread.scrollTop;
-        }else if(visible)follow=true;
+        }else if(!shown&&visible)follow=true;
         visible=shown;lastHeight=height;lastComposer=composerHeight;reads.check();
     });
     visibility.observe(thread);
-    for(const child of thread.children)visibility.observe(child);
+    // Padding, borders and late media can all change the available scroll range.
+    for(const child of thread.children)visibility.observe(child,{box:'border-box'});
     const previousDispose=owner.dispose;
     owner.dispose=()=>{
         thread.removeEventListener('scroll',trackPosition);delete thread._restoreEnd;
@@ -8308,8 +8326,8 @@ function updateReadViews(w,ids){
     }
     for(const view of allViews())if(view.route.name==='notifications'&&view.valid)view.repaintRead?.();
 }
-function threadReadTracker(thread,taskId,boundary){
-    let rows=null,visible=false,run=0,timer,divider,top=0,frame,started=false,entered=0;
+function threadReadTracker(thread,taskId,boundary,loadToNotice){
+    let rows=null,visible=false,run=0,timer,divider,top=0,frame,started=false,targetKey;
     const w=feedWatch;
     function clear(){
         clearTimeout(timer);
@@ -8320,19 +8338,39 @@ function threadReadTracker(thread,taskId,boundary){
         if(shift)thread.scrollTop=before-(height-thread.scrollHeight);
     }
     function dismiss(){run++;clear();}
-    function paint(events){
-        if(!events.length||!rows?.length)return;
-        const first=events.sort((a,b)=>a.date.localeCompare(b.date))[0];
-        const target=(first.comment&&rows.find(r=>String(r.item.id)===first.comment))||
+    function align(){
+        if(!divider?.isConnected||!thread.clientHeight)return false;
+        const rect=thread.getBoundingClientRect(),scale=rect.height/thread.offsetHeight||1;
+        const delta=(divider.getBoundingClientRect().top-rect.top)/scale-thread.clientTop-8;
+        const end=Math.max(0,thread.scrollHeight-thread.clientHeight);
+        const desired=Math.max(0,Math.min(end,thread.scrollTop+delta));
+        if(Math.abs(desired-thread.scrollTop)>0.5)thread.scrollTop=desired;
+        top=thread.scrollTop;
+        thread._restoreEnd?.(end-top<=2);
+        return true;
+    }
+    function keepPosition(){
+        if(!divider?.isConnected)return false;
+        // Respect manual movement even before the scroll event arrives.
+        if(Math.abs(thread.scrollTop-top)>1&&thread.scrollHeight-thread.clientHeight-thread.scrollTop>2)return false;
+        return align();
+    }
+    function attachDivider(){
+        const element=[...thread.querySelectorAll('[data-list-key]')].find(n=>n.dataset.listKey===targetKey);
+        if(!element)return false;
+        if(element.previousElementSibling!==divider)element.before(divider);
+        return align();
+    }
+    async function paint(first,active){
+        if(!first||!active())return;
+        await loadToNotice(first,active);
+        if(!active()||!rows?.length)return;
+        const target=(first.comment&&rows.find(r=>r.key==='item:'+first.comment))||
             rows.find(r=>activityDate(r.item)>=first.date);
         if(!target)return;
-        const element=[...thread.querySelectorAll('[data-list-key]')].find(n=>n.dataset.listKey===target.key);
-        if(!element)return;
-        const pinned=thread.scrollHeight-thread.scrollTop-thread.clientHeight<=4;
+        targetKey=target.key;
         divider=div('thread-new-divider','Новые');
-        element.before(divider);
-        if(pinned)thread.scrollTop=thread.scrollHeight;
-        top=thread.scrollTop;
+        if(!attachDivider()){clear();return;}
         timer=setTimeout(clear,5000);
     }
     async function mark(events){
@@ -8360,24 +8398,19 @@ function threadReadTracker(thread,taskId,boundary){
         started=true;
         const ticket=++run;
         const active=()=>ticket===run&&w===feedWatch&&thread.isConnected&&thread.clientHeight>0;
-        let restored=false;
-        function restore(){
-            if(!boundary?.first||!active()||!rows.length)return;
-            paint([boundary.first]);
-            boundary.first=null;
-            restored=!!divider;
-        }
         try{
-            restore();
-            if(boundary?.lookup){
-                await boundary.lookup;
-                if(!active())return;
-                restore();
+            if(boundary?.lookup)await boundary.lookup;
+            if(!active())return;
+            const saved=boundary?.first;
+            if(saved){
+                await paint(saved,active);
+                if(active())boundary.first=null;
             }
-            // Also read events received while the description was open.
+            // Events may have arrived after opening the card from the feed.
             const events=await unreadForTask(w,taskId);
             if(w!==feedWatch||!events.length)return;
-            if(!restored&&active()&&performance.now()-entered<5000)paint(events);
+            const first=events.reduce((a,b)=>a.date<=b.date?a:b);
+            if(!saved&&active())await paint(first,active);
             await mark(events);
         }catch(error){
             started=false;
@@ -8387,18 +8420,20 @@ function threadReadTracker(thread,taskId,boundary){
     function check(){
         const shown=thread.isConnected&&thread.clientHeight>0&&foreground&&!document.hidden&&!aiPanel&&!activeImageScreen;
         if(!shown){if(visible)dismiss();visible=false;started=false;return;}
-        if(!visible)entered=performance.now();
         visible=true;void enter();
     }
-    function scrolled(){if(divider&&Math.abs(thread.scrollTop-top)>1)dismiss();}
+    function scrolled(){
+        if(divider&&Math.abs(thread.scrollTop-top)>1)dismiss();
+    }
     function userScroll(){if(visible&&started)dismiss();}
     thread.addEventListener('wheel',userScroll,{passive:true});
     thread.addEventListener('touchmove',userScroll,{passive:true});
     thread.addEventListener('scroll',scrolled,{passive:true});
     document.addEventListener('visibilitychange',check);
     window.addEventListener('tasky-visibility',check);
-    return {check,openFromFeed,alignDivider(){if(divider)top=thread.scrollTop;},render(entries){
+    return {check,openFromFeed,keepPosition,render(entries){
         rows=entries.filter(e=>e.item);
+        if(divider&&!attachDivider())clear();
         cancelAnimationFrame(frame);frame=requestAnimationFrame(check);
     },dispose(){
         dismiss();cancelAnimationFrame(frame);
