@@ -217,7 +217,9 @@ with sync_playwright() as pw:
     assert account.evaluate("""el=>{
         const rect=s=>el.querySelector(s).getBoundingClientRect();
         const avatar=rect('.avatar'),recent=rect('.sidebar-recent'),gear=rect('.settings-link');
-        return avatar.right<=recent.left+1 && recent.bottom<=gear.top+1 &&
+        return avatar.width>recent.width && Math.abs(avatar.width-avatar.height)<1 &&
+            Math.abs(avatar.right-recent.left)<1 && Math.abs(avatar.left-el.getBoundingClientRect().left)<=1.5 &&
+            recent.bottom<=gear.top+1 &&
             Math.abs(recent.left-gear.left)<1 && gear.right<=el.getBoundingClientRect().right+1;
     }""")
     expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')

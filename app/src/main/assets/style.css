@@ -2057,8 +2057,8 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .tasky-desktop .image-screen .image-viewer:not(.zoomed) {cursor:default}
 /* A single sidebar card. The workspace button covers the text as well as the avatar. */
 #app.side-layout .sidebar-account-row {
-    position:relative;display:grid;grid-template-columns:36px 32px minmax(0,1fr);
-    gap:4px;align-items:center;padding:5px;min-width:0;
+    position:relative;display:grid;grid-template-columns:64px 32px minmax(0,1fr);
+    gap:0;align-items:center;padding:2px 0;min-width:0;
     background:var(--surface);border:1px solid var(--line);border-radius:13px;
 }
 #app.side-layout .sidebar-account-row .desktop-account {
@@ -2078,14 +2078,19 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app.side-layout .sidebar-account-actions .nav-btn:not(.active):hover {background:var(--tint);color:var(--text)}
 #app.side-layout .sidebar-account-row .desktop-account-copy {
     display:grid;grid-template-columns:minmax(0,1fr);grid-auto-flow:row;align-items:center;
-    min-width:0;pointer-events:none;line-height:1.28;font-size:12px;padding-left:2px;
+    min-width:0;pointer-events:none;line-height:1.28;font-size:12px;padding-inline:5px;
 }
 #app.side-compact:not(.sidebar-overlay) .sidebar-account-row .desktop-account-copy {display:none}
 #app.side-layout .desktop-account-copy > * {display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #app.side-layout .desktop-account-copy .workspace-name {margin-top:3px}
 .identity-id {font-size:11px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-#app.side-compact:not(.sidebar-overlay) .sidebar-account-row {grid-template-columns:minmax(0,1fr) 29px;gap:1px;padding:2px}
-#app.side-compact:not(.sidebar-overlay) .sidebar-account-row .avatar {width:25px;height:25px;font-size:11px}
+#app.side-layout .sidebar-account-row .desktop-account > .avatar {
+    width:100%;height:auto;aspect-ratio:1;max-width:none;min-width:0;font-size:22px;
+}
+#app.side-compact:not(.sidebar-overlay) .sidebar-account-row {
+    grid-template-columns:minmax(0,1fr) 28px;margin-inline:-4px;
+}
+#app.side-compact:not(.sidebar-overlay) .sidebar-account-row .desktop-account > .avatar {font-size:15px}
 .settings-identity {min-width:0}
 .settings-identity :is(h2,.settings-workspace) {display:flex;align-items:baseline;gap:2px 8px;flex-wrap:wrap;margin:0;overflow-wrap:anywhere}
 .settings-identity .settings-workspace {margin:3px 0}

@@ -706,7 +706,10 @@ with sync_playwright() as pw:
     page.keyboard.insert_text('Два')
     expect(storage).to_have_value('1. Один\n2. Два')
     editor.fill('')
+    expect(editor.locator('ol,ul,li')).to_have_count(0)
+    expect(storage).to_have_value('')
     editor.press_sequentially('1)')
+    expect(editor.locator('li')).to_have_count(0)
     editor.press('Enter')
     page.keyboard.insert_text('Строка')
     expect(storage).to_have_value('1)\nСтрока')
@@ -1833,6 +1836,10 @@ with sync_playwright() as pw:
             type:'timer_pause',readed:0,date:date+' 11:10:00',data:{work_time:1}});
     }''')
     desktop_page.get_by_role('navigation',name='Разделы').get_by_role('button',name='Лента',exact=True).click()
+    main_mode=desktop_page.locator('.content .feed-display-switch')
+    if main_mode.get_attribute('aria-pressed')=='true':
+        main_mode.click()
+    expect(main_mode).to_have_attribute('aria-pressed','false')
     timers=desktop_page.locator('.content .notification-card').filter(has_text='Таймер запущен · 00:12:31')
     timers.nth(1).locator('.notice-action').click()
     selected=rail.locator('.rail-notice.active')
@@ -1844,15 +1851,19 @@ with sync_playwright() as pw:
             getComputedStyle(el).boxShadow!=='none' && el.scrollWidth<=el.clientWidth+1;
     }''')
     switch=rail.locator('.feed-display-switch')
-    previous_mode=switch.get_attribute('aria-pressed')
+    expect(switch).to_have_attribute('aria-pressed','true')
     switch.click()
-    expect(switch).to_have_attribute('aria-pressed','false' if previous_mode=='true' else 'true')
+    expect(switch).to_have_attribute('aria-pressed','false')
+    switch.click()
+    expect(switch).to_have_attribute('aria-pressed','true')
     expect(rail.locator('.feed-mark-read')).to_be_visible()
     rail.locator('.feed-mark-read').click()
     expect(rail.locator('.feed-mark-read')).to_be_hidden()
     expect(rail.locator('[data-notice-id="rail-other"] .notification-dot.local-read')).to_be_visible()
     expect(rail.locator('.filter-reset')).to_be_visible()
     expect(rail.locator('.rail-filter-open')).to_be_visible()
+    rail.get_by_role('button',name='К ленте',exact=True).click()
+    expect(main_mode).to_have_attribute('aria-pressed','false')
     assert not desktop_errors, desktop_errors
     desktop_page.close()
     # Cold start with a fresh JS context and only device storage carried over.

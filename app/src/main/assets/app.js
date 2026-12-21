@@ -3640,6 +3640,16 @@ function markdownEditor(el,contextTask=null,comment=false){
     }
     visual.addEventListener('input',event=>{
         if(linking||listEditing)return;
+        // Chromium can leave an empty LI after Select All + Delete. The next
+        // keystroke would otherwise inherit the list even without a marker.
+        if(!event.isComposing&&(event.inputType?.startsWith('delete')||!event.inputType)&&
+           visual.querySelector('li')&&!visual.textContent&&
+           !visual.querySelector('[data-md-atom],img,input,hr,table,pre,blockquote')){
+            const line=h(comment?'div':'p',{},h('br'));
+            visual.replaceChildren(line);
+            remembered=null;
+            if(document.activeElement===visual)getSelection().collapse(line,0);
+        }
         if(event.inputType==='historyUndo'){
             const range=currentRange();
             if(range&&!range.collapsed&&/^(?:[1-9]\d{0,8}[.)]|[-*+])[ \u00a0]$/.test(range.toString()))
@@ -7995,6 +8005,7 @@ function feedReadControl(host,alive,filter,selection,mode,seed){
 function notificationsScreen(host,alive){renderFeed(host,alive);}
 function renderFeed(host,alive,rail=null){
     const f=rail?rail.source.context.notifications:notificationFilters;
+    const displayKey=rail?'railFeedDisplay':'feedDisplay';
     const seed=rail?.seed;
     const fullComments=seed?.fullComments||new Map();
     const openNotice=(event,panel='details')=>{
@@ -8002,11 +8013,10 @@ function renderFeed(host,alive,rail=null){
         openFeedTask(event,!!rail,panel);
     };
     const mode=b([ico('compress'),h('span',{text:'Компактно'})],()=>{
-        preferences.feedDisplay=preferences.feedDisplay==='full'?'compact':'full';
+        preferences[displayKey]=preferences[displayKey]==='full'?'compact':'full';
         syncDisplay();
         if(currentView?.node===host)currentView.key=viewKey();
         if(rail){
-            rail.source.key=undefined;
             requestAnimationFrame(()=>{
                 const active=host.querySelector('.rail-notice.active');
                 if(!active||!alive())return;
@@ -8015,13 +8025,13 @@ function renderFeed(host,alive,rail=null){
             });
         }
         persistPreferences(true);
-        if(preferences.feedDisplay==='full'){
+        if(preferences[displayKey]==='full'){
             for(const node of host.querySelectorAll('.notification-card'))node._loadFullComment?.();
         }
         schedulePageLoad();
     },'filter-chip feed-display-switch',{'aria-label':'Компактно'});
     function syncDisplay(){
-        const compact=preferences.feedDisplay!=='full';
+        const compact=preferences[displayKey]!=='full';
         host.classList.toggle('feed-compact',compact);
         mode.classList.toggle('selected',compact);
         mode.setAttribute('aria-pressed',String(compact));
@@ -8045,7 +8055,7 @@ function renderFeed(host,alive,rail=null){
         const detail=text||comment?div('feed-event-body',eventBodyView(e,text,context())):null;
         const fullState=comment?div('feed-full-status muted'):null;let resolved=false,loading=false;
         function loadFull(){
-            if(!comment||resolved||loading||!alive()||preferences.feedDisplay!=='full')return;
+            if(!comment||resolved||loading||!alive()||preferences[displayKey]!=='full')return;
             loading=true;replace(fullState,p('Загружаем полный комментарий…','muted'));
             const key=JSON.stringify([e.id,e.task_id,e.date,text]);
             if(!fullComments.has(key)){
@@ -8080,7 +8090,7 @@ function renderFeed(host,alive,rail=null){
         const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
         node.feedEntry={id:e.task_id,feedId:e.id,owner,readed:e.readed,title,[pairedNotice]:e[pairedNotice],
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:e.date};
-        if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
+        if(comment){node._loadFullComment=loadFull;if(preferences[displayKey]==='full')queueMicrotask(loadFull);}
         return node;
     },{seed,railPane:rail?.list,all:shortCalendarPeriod(f),unavailable:selection.unavailable,empty:'Уведомлений нет',prepare:selection.prepare,accept,afterRender(entries,loaded,stream){
         if(loaded){

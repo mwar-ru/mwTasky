@@ -248,9 +248,12 @@ test('timer notice: verified active run, pause/resume, dismissal and profile iso
 test('schema 2 feed-mode migration preserves existing settings and keeps description drafts private',()=>{
  const C=require('../desktop/profile-config.cjs'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'tasky-feed-migration-'));try{
  const a={accountId:7,userId:18,keyId:'feed-fixture',token:'tasky_feed_fixture_long_token',uiState:{feedDisplay:'full',descriptionDrafts:{99:{text:'private-description',base:'1:123:456',updatedAt:1}}},sharedConfig:{folder:dir}};
- C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));legacy.schema=2;delete legacy.settings.ui.feedDisplay;delete legacy.settings.ui.userPresets;delete a.sharedConfig.base.ui.feedDisplay;delete a.sharedConfig.base.ui.userPresets;fs.writeFileSync(file,JSON.stringify(legacy));
+ C.sync(a);const file=path.join(dir,C.fileName(a)),legacy=JSON.parse(fs.readFileSync(file,'utf8'));legacy.schema=2;delete legacy.settings.ui.railFeedDisplay;delete legacy.settings.ui.feedDisplay;delete legacy.settings.ui.userPresets;delete a.sharedConfig.base.ui.feedDisplay;delete a.sharedConfig.base.ui.userPresets;fs.writeFileSync(file,JSON.stringify(legacy));
  C.sync(a);const migrated=JSON.parse(fs.readFileSync(file,'utf8'));assert.equal(migrated.schema,6);assert.equal(migrated.settings.ui.feedDisplay,'full');assert.ok(!JSON.stringify(migrated).includes('private-description'));
  const b={...structuredClone(a),uiState:{feedDisplay:'compact'},sharedConfig:{folder:dir}};C.sync(b);assert.equal(b.uiState.feedDisplay,'full');b.uiState.feedDisplay='compact';C.sync(b);C.sync(a);assert.equal(a.uiState.feedDisplay,'compact');assert.equal(a.uiState.descriptionDrafts['99'].text,'private-description');
+ assert.equal(a.uiState.railFeedDisplay,'compact');
+ b.uiState.railFeedDisplay='full';C.sync(b);C.sync(a);
+ assert.equal(a.uiState.feedDisplay,'compact');assert.equal(a.uiState.railFeedDisplay,'full');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 

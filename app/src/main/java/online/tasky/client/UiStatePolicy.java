@@ -82,6 +82,7 @@ final class UiStatePolicy {
         if (source.containsKey("userPresets")) out.put("userPresets", userPresets(source.get("userPresets")));
         if (source.containsKey("timerDockMode")) out.put("timerDockMode", choice(source.get("timerDockMode"), "expanded", "collapsed", "hidden"));
         if (source.containsKey("feedDisplay")) out.put("feedDisplay", choice(source.get("feedDisplay"), "compact", "full"));
+        if (source.containsKey("railFeedDisplay")) out.put("railFeedDisplay", choice(source.get("railFeedDisplay"), "compact", "full"));
         if (source.containsKey("descriptionDrafts")) out.put("descriptionDrafts", descriptionDrafts(object(source.get("descriptionDrafts"))));
         return out;
     }

@@ -136,7 +136,7 @@
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
-            boards:{}, filterShelf:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
+            boards:{}, filterShelf:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', railFeedDisplay:'compact', userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
         };
     }
     function sort(value, project) {
@@ -267,6 +267,7 @@
         if(Number.isInteger(source.recentDoneHours)&&source.recentDoneHours>=0&&source.recentDoneHours<=168)result.recentDoneHours=source.recentDoneHours;
         if(['expanded','collapsed','hidden'].includes(source.timerDockMode))result.timerDockMode=source.timerDockMode;
         result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
+        result.railFeedDisplay=source.railFeedDisplay==='full'?'full':'compact';
         result.userPresets=normalizeUserPresets(source.userPresets);
         normalizeFilters(source,result);
         result.filterShelf=normalizeShelf(source.filterShelf);
