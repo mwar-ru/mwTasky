@@ -1942,6 +1942,16 @@ with sync_playwright() as pw:
     assert sizes()==(recent0,feed0+16)
     feed_grip.dblclick()
     assert sizes()==(recent0,feed0)
+    first_recent=desktop_page.locator('.recent-rail .desktop-companion-list > .desktop-task-link:first-child.active')
+    expect(first_recent).to_have_attribute('data-recent-id','5513')
+    desktop_page.locator('.notice-rail [data-notice-id="rail-other"] .notice-action').click()
+    expect(first_recent).to_have_attribute('data-recent-id','5516')
+    desktop_page.wait_for_function("()=>Number(window.__taskyFixture.preferences().recentTaskIds?.[0])===5516")
+    expect(desktop_page.locator('.recent-rail [data-recent-id="5516"]')).to_have_count(1)
+    desktop_page.locator('.recent-rail [data-recent-id="5513"]').click()
+    expect(first_recent).to_have_attribute('data-recent-id','5513')
+    desktop_page.wait_for_function("()=>Number(window.__taskyFixture.preferences().recentTaskIds?.[0])===5513")
+    expect(desktop_page.locator('.recent-rail [data-recent-id="5513"]')).to_have_count(1)
     assert not desktop_errors, desktop_errors
     desktop_page.close()
     # Cold start with a fresh JS context and only device storage carried over.

@@ -90,6 +90,14 @@ const deadline=Date.now()+60000;
  await wait('document.querySelector(".desktop-menu-popup").hidden');
  win.setSize(1380,900);
  assert.equal((await js('window.TaskyDesktop.request("desktopMenuAction",{action:"unknown"})')).ok,false);
+ // Exercise Electron's window event handlers even on Xvfb without a window manager.
+ const menuHidden='document.querySelector(".desktop-menubar").offsetHeight===0 && getComputedStyle(document.body).paddingTop==="0px"';
+ const menuShown='document.querySelector(".desktop-menubar").offsetHeight>0 && parseFloat(getComputedStyle(document.body).paddingTop)>0';
+ await js('document.querySelector(".desktop-menu-trigger").click()');
+ win.emit('enter-full-screen');
+ await wait(menuHidden+' && document.querySelector(".desktop-menu-popup").hidden');
+ win.emit('leave-full-screen');
+ await wait(menuShown);
  console.log('Themed desktop menu passed');
  // The UI's actual login form must go through the preload/main bridge.
  await js(`(()=>{const i=document.querySelector('input[type="password"]');if(!i)throw Error('missing token field');i.value='fixture-desktop-token';i.dispatchEvent(new Event('input',{bubbles:true}));const b=document.querySelector('[data-profile-action=login]');if(!b)throw Error('missing login button');b.click();})()`);
@@ -101,7 +109,17 @@ const deadline=Date.now()+60000;
  const summary=await js('window.TaskyDesktop.request("profiles",{action:"list"})');assert.ok(summary.ok);assert.equal(summary.value.profiles[0].userName,'CI User');assert.equal(Object.hasOwn(summary.value.profiles[0],'token'),false);assert.equal(fs.readFileSync(path.join(dir,'connections.enc')).includes(Buffer.from('fixture-desktop-token')),false);
  const scope=await js('window.TaskyDesktop.request("uiState",{action:"read",expectedProfileId:"different"})');assert.equal(scope.ok,false);
  const desktopSettings=await js('window.TaskyDesktop.request("desktopSettings",{action:"read"})');assert.equal(desktopSettings.ok,true);assert.equal(desktopSettings.value.autoCheckUpdates,true);assert.equal(desktopSettings.value.autoDownloadUpdates,false);assert.equal(desktopSettings.value.autoInstallUpdates,false);
+ assert.equal(desktopSettings.value.showMenuBar,true);
+ const setMenuBar=showMenuBar=>js('window.TaskyDesktop.request("desktopSettings",'+JSON.stringify({action:'write',showMenuBar})+')');
+ assert.equal((await setMenuBar(false)).value.showMenuBar,false);
+ await wait(menuHidden);
+ win.emit('enter-full-screen');win.emit('leave-full-screen');
+ assert.equal((await js('window.TaskyDesktop.request("desktopMenuReady",{})')).value.visible,false);
  const enabled=await js('window.TaskyDesktop.request("desktopSettings",{action:"write",autoDownloadUpdates:true,autoInstallUpdates:true})');assert.equal(enabled.ok,true);assert.equal(enabled.value.autoDownloadUpdates,true);assert.equal(enabled.value.autoInstallUpdates,true);
+ assert.equal(enabled.value.showMenuBar,false);
+ await wait(menuHidden);
+ assert.equal((await setMenuBar(true)).value.showMenuBar,true);
+ await wait(menuShown);
  // Test real IPC temporary-file lifecycle and clipboard without using Tasky data.
  const profileId=summary.value.profiles[0].id;
  const bridge=(command,p)=>js(`window.TaskyDesktop.request(${JSON.stringify(command)},${JSON.stringify({...p,expectedProfileId:profileId})})`);

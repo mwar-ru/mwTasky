@@ -1589,28 +1589,48 @@ function feedCompanion(recent=route.name!=='task'){
         div('desktop-companion-head',H(recent?'Недавние задачи':'Лента'),recent?null:b('К ленте',linked?back:()=>tab('notifications'),'quiet')),list);
     const open=(id,replace,feedId)=>go('task',{id,fromFeed:!recent||route.name==='notifications',feedId},replace);
     if(recent){
-        const ids=[...preferences.recentTaskIds],epoch=session;
-        const show=tasks=>replace(list,...(tasks.length?tasks.map(task=>b([h('strong',{text:task.title||'Задача #'+task.id}),
-            row(task.resp_id?userBadge(task.resp_id):null,status(task.state))],
-            ()=>{if(route.name!=='task'||Number(task.id)!==Number(route.id))open(task.id,route.name==='task');},
-            'desktop-task-link'+(route.name==='task'&&Number(task.id)===Number(route.id)?' active':''))):[empty(ids.length?'Недавних задач нет.':'Нет активных задач.')]));
-        const cached=ids.map(id=>timerTasks.get(String(id))).filter(Boolean);
-        panel.loadWhenVisible=()=>show(cached);
-        if(!ids.length||cached.length<ids.length){
-            if(!ids.length){
-                panel.querySelector('h2').textContent='Мои активные задачи';
-                panel.setAttribute('aria-label','Мои активные задачи');
-            }
-            const load=()=> (ids.length?loadRecentTasks(ids,()=>epoch===session&&panel.isConnected):
-                call('listTasks',{query:{'resp_id[]':[me.user.id],'state[]':['open'],limit:12}}).then(result=>result.tasks||[]))
-                .then(tasks=>{if(epoch===session&&panel.isConnected)show(tasks);})
-                .catch(error=>{if(panel.isConnected)replace(list,p(errText(error),'error'),b('Повторить',load,'quiet'));});
-            // Defer all requests until the pane actually fits on screen.
-            panel.loadWhenVisible=()=>{
-                if(cached.length)show(cached);else list.append(busyBox());
-                return load();
+        panel.classList.add('recent-rail');
+        const current=route.name==='task'?Number(route.id):0,epoch=session;
+        const ids=preferences.recentTaskIds.filter(id=>Number(id)!==current).slice(0,current?11:12);
+        const fallback=!current&&!ids.length;
+        const link=(task,active=false)=>b([h('strong',{text:task.title||'Задача #'+task.id}),
+            task.state?row(task.resp_id?userBadge(task.resp_id):null,status(task.state)):null],
+            ()=>{if(!active)open(task.id,route.name==='task');},
+            'desktop-task-link'+(active?' active':''),{'data-recent-id':task.id,'aria-current':active?'page':undefined});
+        // Keep the open task outside the asynchronous history results. It already
+        // has a getTask request in flight and must never be displaced by a late page.
+        let first;
+        if(current){
+            panel.updateCurrent=task=>{
+                if(Number(task.id)!==current)return;
+                const next=link(task,true);
+                if(first)first.replaceWith(next);else list.prepend(next);
+                first=next;
             };
         }
+        const show=tasks=>{
+            for(const child of [...list.children])if(child!==first)child.remove();
+            for(const task of tasks)if(Number(task.id)!==current)list.append(link(task));
+            if(!list.childElementCount)list.append(empty(fallback?'Нет активных задач.':'Недавних задач нет.'));
+        };
+        const cached=ids.map(id=>timerTasks.get(String(id))).filter(Boolean);
+        if(fallback){
+            panel.querySelector('h2').textContent='Мои активные задачи';
+            panel.setAttribute('aria-label','Мои активные задачи');
+        }
+        const alive=()=>epoch===session&&panel.isConnected;
+        const load=()=> (fallback?
+            call('listTasks',{query:{'resp_id[]':[me.user.id],'state[]':['open'],limit:12}}).then(result=>result.tasks||[]):
+            loadRecentTasks(ids,alive))
+            .then(tasks=>{if(alive())show(tasks);})
+            .catch(error=>{if(alive())list.append(div('error',p(errText(error)),b('Повторить',e=>{
+                e.currentTarget.parentElement.remove();void load();
+            },'quiet')));});
+        panel.loadWhenVisible=()=>{
+            if(current)panel.updateCurrent(timerTasks.get(String(current))||{id:current});
+            if(cached.length||current)show(cached);else list.append(busyBox());
+            if(fallback||cached.length<ids.length)return load();
+        };
     }else{
         panel.classList.add('notice-rail');
         const source=linked?parent:{context:filterContext()};
@@ -1790,7 +1810,8 @@ function renderShell(main){
     releaseScrollControls=attachScrollControls(scroll);
     for(const tile of main.querySelectorAll('[data-preview-pending]'))observePreview(tile);
     paintBoardHeader(main);mountPageAction(main);mountTaskHeader(main);syncLayout();syncFilterHeader(main);schedulePageLoad();
-    if(companion?.isConnected)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;
+    if(companion?.isConnected&&!(route.name==='task'&&companion.classList.contains('recent-rail')))
+        companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;
 }
 
 
@@ -6631,6 +6652,7 @@ async function taskScreen(host, alive, currentRoute) {
     if(desktop&&currentView?.node===host&&host.isConnected)refreshDesktopCompanion();
     const owner=currentView;if(owner&&owner.node===host)owner.watches.push({id:'getTask',args:{path:{task_id:currentRoute.id}},value:JSON.stringify(result)});
     rememberRecentTask(task.id);
+    app.querySelector(':scope > .recent-rail')?.updateCurrent?.(task);
     const writable=can('tasks:write'),draft=writable?taskFieldDraft(task,host,result.linked?.stages||{}):null;
     const needsReview=Boolean(Number(task.verifiable)||task.state==='review')&&!canReviewTask(task);
     const target=task.state==='done'||(needsReview&&task.state==='review')?'open':needsReview?'review':'done';

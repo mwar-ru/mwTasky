@@ -68,7 +68,7 @@ function run(options={}){
         render:showTimerNotice,
         changed:(scope,taskId)=>{if(timerController.current(scope)){vault.transaction(()=>{(vault.get(scope.id).extras||={}).lastTimerTaskId=taskId;});signal('timerChanged');}}
     });
-    function appPrefs(){let autoStart=!!vault.state.appSettings?.autoStart;if(app.isPackaged){try{if(process.platform==='win32')autoStart=app.getLoginItemSettings({path:process.execPath,args:['--hidden']}).openAtLogin;else if(process.platform==='linux')autoStart=fs.existsSync(autostartFile())&&fs.readFileSync(autostartFile(),'utf8').includes('X-mwTaskyAndroid-Owned=true');}catch{}}return {closeToTray:vault.state.appSettings?.closeToTray!==false,autoStart,autoCheckUpdates:vault.state.appSettings?.autoCheckUpdates!==false,autoDownloadUpdates:vault.state.appSettings?.autoDownloadUpdates===true,autoInstallUpdates:vault.state.appSettings?.autoInstallUpdates===true};}
+    function appPrefs(){let autoStart=!!vault.state.appSettings?.autoStart;if(app.isPackaged){try{if(process.platform==='win32')autoStart=app.getLoginItemSettings({path:process.execPath,args:['--hidden']}).openAtLogin;else if(process.platform==='linux')autoStart=fs.existsSync(autostartFile())&&fs.readFileSync(autostartFile(),'utf8').includes('X-mwTaskyAndroid-Owned=true');}catch{}}return {showMenuBar:vault.state.appSettings?.showMenuBar!==false,closeToTray:vault.state.appSettings?.closeToTray!==false,autoStart,autoCheckUpdates:vault.state.appSettings?.autoCheckUpdates!==false,autoDownloadUpdates:vault.state.appSettings?.autoDownloadUpdates===true,autoInstallUpdates:vault.state.appSettings?.autoInstallUpdates===true};}
     let dockTask=null;
     function syncTray(){if(!tray||tray.isDestroyed())return;const p=vault.active(),count=(p?.feed?.pending?.length||0)+(p?.feed?.overflow||0),scope=timerScope();
         const dock=dockTask?.profile===p?.id?dockTask:null;
@@ -379,6 +379,9 @@ function run(options={}){
             return {revealed:true};
         }finally{revealing=false;}
     }
+    function menuVisible(fullscreen=win.isFullScreen()){
+        return !fullscreen&&vault.state.appSettings?.showMenuBar!==false;
+    }
     async function dispatch(command,p={},child=null){if(!p||typeof p!=='object'||Array.isArray(p)||Buffer.byteLength(JSON.stringify(p))>2*1024*1024)throw Error('Invalid bridge request');const profile=SCOPED.has(command)?scoped(p,command):vault.active(),id=profile?.id,epoch=generation;
         switch(command){
         case 'desktopMenuPalette':{
@@ -392,7 +395,7 @@ function run(options={}){
             // Preserve the application menu and its native accelerators; hide
             // only the native bar once the renderer's own menu is available.
             if(!win||win.isDestroyed())throw Error('Window unavailable');
-            win.setAutoHideMenuBar(false);win.setMenuBarVisibility(false);return {ready:true};}
+            win.setAutoHideMenuBar(false);win.setMenuBarVisibility(false);return {ready:true,visible:menuVisible()};}
         case 'interfaceScale':{
             if(!win||win.isDestroyed())throw Error('Window unavailable');
             if(p.percent!==undefined){
@@ -556,7 +559,9 @@ function run(options={}){
             if(p.action==='historySeen'){markUpdateHistorySeen();return {};}
             if(p.action==='settings')return appPrefs();
             if(p.action==='configure')return dispatch('desktopSettings',{...p,action:'write'});if(p.action&&!['check','install'].includes(p.action))throw Error('Invalid update action');return checkUpdates({action:p.action||'check'});
-        case 'desktopSettings':{if(p.action==='read')return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning,updateProgress};if(p.action!=='write')throw Error('Invalid settings action');const previous=appPrefs();if(p.autoStart!==undefined&&!!p.autoStart!==previous.autoStart)setAutostart(!!p.autoStart);const result=vault.transaction(()=>{vault.state.appSettings={closeToTray:p.closeToTray===undefined?previous.closeToTray:p.closeToTray!==false,autoStart:p.autoStart===undefined?previous.autoStart:!!p.autoStart,autoCheckUpdates:p.autoCheckUpdates===undefined?previous.autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===undefined?previous.autoDownloadUpdates:p.autoDownloadUpdates===true,autoInstallUpdates:p.autoInstallUpdates===undefined?previous.autoInstallUpdates:p.autoInstallUpdates===true};return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning};});return result;}
+        case 'desktopSettings':{if(p.action==='read')return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning,updateProgress};if(p.action!=='write')throw Error('Invalid settings action');const previous=appPrefs();if(p.autoStart!==undefined&&!!p.autoStart!==previous.autoStart)setAutostart(!!p.autoStart);const result=vault.transaction(()=>{vault.state.appSettings={showMenuBar:p.showMenuBar===undefined?previous.showMenuBar:p.showMenuBar!==false,closeToTray:p.closeToTray===undefined?previous.closeToTray:p.closeToTray!==false,autoStart:p.autoStart===undefined?previous.autoStart:!!p.autoStart,autoCheckUpdates:p.autoCheckUpdates===undefined?previous.autoCheckUpdates:p.autoCheckUpdates===true,autoDownloadUpdates:p.autoDownloadUpdates===undefined?previous.autoDownloadUpdates:p.autoDownloadUpdates===true,autoInstallUpdates:p.autoInstallUpdates===undefined?previous.autoInstallUpdates:p.autoInstallUpdates===true};return {...appPrefs(),trayAvailable:!!tray&&!tray.isDestroyed(),storageWarning:vault.warning};});
+            if(result.showMenuBar!==previous.showMenuBar&&win&&!win.isDestroyed())signal('menuVisibility',menuVisible());
+            return result;}
         case 'networkDiagnostics':return networkDiagnostics();
         case 'retryNetwork':retryNetwork();return {done:true};
         case 'deviceNotifications':{if(!profile)throw Error('No connection');
@@ -648,6 +653,8 @@ function run(options={}){
         return child.loadURL(HOME).then(()=>({opened:true}),error=>{if(!child.isDestroyed())child.destroy();throw error;});
     }
     function createWindow(){const icon=nativeImage.createFromBuffer(iconPng());win=new BrowserWindow({title:'mwTasky',width:1280,height:840,minWidth:320,minHeight:360,show:false,icon,webPreferences:{autoplayPolicy:'no-user-gesture-required',preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,webviewTag:false,allowRunningInsecureContent:false,devTools:!app.isPackaged}});const wc=win.webContents;
+        win.on('enter-full-screen',()=>signal('menuVisibility',false));
+        win.on('leave-full-screen',()=>signal('menuVisibility',menuVisible(false)));
         wc.on('before-input-event',(event,input)=>{
             if(input.type!=='keyDown'||input.alt||input.shift||input.isComposing)return;
             if(!(input.control||input.meta)||input.code!=='KeyR'&&input.key.toLowerCase()!=='r')return;

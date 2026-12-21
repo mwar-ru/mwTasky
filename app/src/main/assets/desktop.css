@@ -106,6 +106,8 @@
 /* The real Electron renderer supplies a compact menu above the existing UI.
    Native window controls remain in the operating-system frame. */
 :root.desktop-chrome { --desktop-menu-height:30px; }
+:root.desktop-chrome.desktop-menu-hidden { --desktop-menu-height:0px; }
+.desktop-chrome .desktop-menubar[hidden] { display:none; }
 .desktop-chrome body { padding-top:var(--desktop-menu-height); }
 .desktop-chrome #app.desktop-session, .desktop-chrome #app.side-layout,
 .desktop-chrome .login-wrap { min-height:calc(100dvh - var(--desktop-menu-height)); }
