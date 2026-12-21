@@ -1257,10 +1257,17 @@ function setupSidebarRange(range){
 }
 let preferredRailWidth=0;
 try{preferredRailWidth=Number(localStorage.getItem('mwTasky.railWidth'))||0;}catch{}
+function railReserve(){
+    return route.name==='task'?832:route.name==='board'?1080:route.name==='notifications'?640:860;
+}
+function dualRails(){
+    return !windowTask&&sideLayout()&&route.name!=='notifications'&&can('tasks:read')&&can('notifications:read')&&
+        app.clientWidth>=1900&&app.clientWidth-228-railReserve()>=640;
+}
 function sizeRail(panel){
     const side=sideLayout();
     const navWidth=side?parseFloat(getComputedStyle(app).getPropertyValue('--desktop-nav'))||0:0;
-    const reserve=route.name==='task'?832:route.name==='board'?1080:route.name==='notifications'?640:860;
+    const reserve=railReserve()+(app.classList.contains('dual-rails')?300:0);
     const max=Math.min(800,Math.floor(app.clientWidth-navWidth-reserve));
     const show=!!panel&&side&&max>=260&&(desktop||innerWidth>=1100&&innerWidth>innerHeight);
     app.classList.toggle('rail-visible',show);
@@ -1316,7 +1323,29 @@ function syncLayout(){
     const side=sideLayout(),compact=compactSidebar();
     const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
-    sizeRail(app.querySelector(':scope > .desktop-companion'));
+    let primary=app.querySelector(':scope > .desktop-companion:not(.extra-rail)');
+    const dual=!!primary&&dualRails();
+    let extra=app.querySelector(':scope > .extra-rail');
+    app.classList.toggle('dual-rails',dual);
+    if(primary&&dual!==!!extra){
+        extra?.remove();
+        // Keep a feed opened from an event next to its task. On other screens
+        // the recent list stays next to the content and the feed goes on the left.
+        if(primary.dataset.signature||primary.dataset.wasTaskList){
+            const replacement=resizableRail(dual?feedCompanion(true):desktopCompanion());
+            if(dual)replacement.dataset.wasTaskList='1';
+            primary.replaceWith(replacement);
+            primary=replacement;
+        }
+        if(dual){
+            extra=feedCompanion(primary.classList.contains('notice-rail'));
+            extra.classList.add('extra-rail');
+            primary.before(extra);
+            extra.loadWhenVisible?.();
+            extra.loadWhenVisible=null;
+        }
+    }
+    sizeRail(primary);
     const navRoot=app.querySelector('.bottom-nav');
     if(navRoot){
         if(['reports','reportProject'].includes(route.name)){
@@ -1327,10 +1356,10 @@ function syncLayout(){
             }
         }
         const target=navRoot.querySelector(side?'.sidebar-account-actions':'.nav-sections');
-        for(const selector of ['.sidebar-recent','.settings-link']){
+        for(const selector of ['.reports-link','.settings-link']){
             const button=navRoot.querySelector(selector);
             if(!button||!target||button.parentNode===target)continue;
-            const before=selector==='.sidebar-recent'?'.reports-link,.sidebar-projects':'.sidebar-projects';
+            const before='.sidebar-projects';
             target.insertBefore(button,side?null:target.querySelector(before));
         }
     }
@@ -1350,7 +1379,6 @@ function syncLayout(){
 }
 function nav(){
     const items=[['tasks','Задачи','tasks:read','tasks'],['projects','Проекты','projects:read','projects'],['notifications','Лента','notifications:read','notifications']];
-    items.push(['recent','Недавние','tasks:read','clock']);
     items.push(['reports','Отчёты','reports:read','reports']);
     items.push(['more','Настройки',null,'gear']);
     const active=sideLayout()&&['reports','reportProject'].includes(route.name)?'reports':rootTab();
@@ -1361,7 +1389,7 @@ function nav(){
             try{localStorage.setItem('sidebar-collapsed',String(sidebarCollapsed));}catch{}
             syncLayout();
         },'desktop-brand sidebar-toggle'),
-        div('sidebar-range',div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>k==='recent'?recentTasks():tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='recent'?'sidebar-recent ':'')+(k==='reports'?'reports-link ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'||k==='recent'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
+        div('sidebar-range',div('nav-sections',items.filter(x=>can(x[2])).map(([k,t,scope,icon])=>b([ico(icon),h('span',{text:t}),k==='notifications'?unreadBadge():null],()=>tab(k),'nav-btn '+(k==='more'?'settings-link ':'')+(k==='reports'?'reports-link ':'')+(active===k?'active':''),{'aria-current':active===k?'page':undefined,title:t,'aria-label':k==='more'||k==='reports'?t:undefined,style:'--accent-angle:'+accentAngle('nav:'+k)})),
             can('projects:read')?h('div',{class:'sidebar-projects',role:'group','aria-label':'Избранные проекты',hidden:true}):null)),
         div('sidebar-bottom',div('sidebar-timer-slot'),sidebarAccount()));
 }
@@ -1518,9 +1546,12 @@ function groupFeedRows(rows){
     }
 }
 function feedCompanion(recent=route.name!=='task'){
+    const parent=history.at(-1);
+    const linked=!recent&&route.name==='task'&&route.fromFeed&&parent?.feedEvents;
+
     const list=div('desktop-companion-list');
     const panel=h('aside',{class:'desktop-companion feed-companion','aria-label':recent?'Недавние задачи':'Лента'},
-        div('desktop-companion-head',H(recent?'Недавние задачи':'Лента'),recent?null:b('К ленте',back,'quiet')),list);
+        div('desktop-companion-head',H(recent?'Недавние задачи':'Лента'),recent?null:b('К ленте',linked?back:()=>tab('notifications'),'quiet')),list);
     const open=(id,replace,feedId)=>go('task',{id,fromFeed:!recent||route.name==='notifications',feedId},replace);
     if(recent){
         const ids=[...preferences.recentTaskIds],epoch=session;
@@ -1546,7 +1577,8 @@ function feedCompanion(recent=route.name!=='task'){
             };
         }
     }else{
-        const source=history.at(-1);
+        panel.classList.add('notice-rail');
+        const source=linked?parent:{context:filterContext()};
         panel.loadWhenVisible=()=>{
             const shared=preferences.sharedFeeds===true;
             const key=shared?'notifications':'railNotifications';
@@ -1560,7 +1592,7 @@ function feedCompanion(recent=route.name!=='task'){
                 // Never reuse another filter's rows, cursor or unread IDs.
                 if(seed?.filterKey!==feedFilterKey(filter))seed=null;
                 list.onscroll=null;
-                const host=div('rail-feed-view'),alive=()=>host.isConnected&&history.at(-1)===source;
+                const host=div('rail-feed-view'),alive=()=>host.isConnected&&(!linked||history.at(-1)===source);
                 replace(list,host);
                 const apply=f=>{
                     if(!alive())return;
@@ -1713,7 +1745,7 @@ function renderShell(main){
     releaseScrollControls();
     taskHeaderResize?.disconnect();
     aiClose();
-    const oldScroll=app.querySelector('.desktop-companion-list')?.scrollTop||0;
+    const oldScroll=app.querySelector('.desktop-companion:not(.extra-rail) .desktop-companion-list')?.scrollTop||0;
     const companion=resizableRail(desktopCompanion());
     app.classList.add('page-shell');
     if(desktop){app.classList.add('desktop-session');app.classList.toggle('desktop-companion-open',!!companion);}
@@ -1723,7 +1755,7 @@ function renderShell(main){
     releaseScrollControls=attachScrollControls(scroll);
     for(const tile of main.querySelectorAll('[data-preview-pending]'))observePreview(tile);
     paintBoardHeader(main);mountPageAction(main);mountTaskHeader(main);syncLayout();syncFilterHeader(main);schedulePageLoad();
-    if(companion)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;
+    if(companion?.isConnected)companion.querySelector('.desktop-companion-list').scrollTop=oldScroll;
 }
 
 
@@ -8084,7 +8116,7 @@ function renderFeed(host,alive,rail=null){
     const fullComments=seed?.fullComments||new Map();
     const openNotice=(event,panel='details')=>{
         if(rail)rail.source.railTop=rail.list.scrollTop;
-        openFeedTask(event,!!rail,panel);
+        openFeedTask(event,!!rail&&route.name==='task',panel);
     };
     const mode=b([ico('compress'),h('span',{text:'Компактно'})],()=>{
         preferences[displayKey]=preferences[displayKey]==='full'?'compact':'full';
@@ -8329,7 +8361,14 @@ function updateReadViews(w,ids){
 function threadReadTracker(thread,taskId,boundary,loadToNotice){
     let rows=null,visible=false,run=0,timer,divider,top=0,frame,started=false,targetKey;
     const w=feedWatch;
+    // A row can move without resizing the scroll pane or its flex children.
+    // Follow the marker itself only during its five-second lifetime.
+    let anchorFrame;
+    function followMarker(){
+        if(keepPosition())anchorFrame=requestAnimationFrame(followMarker);
+    }
     function clear(){
+        cancelAnimationFrame(anchorFrame);
         clearTimeout(timer);
         if(!divider)return;
         const before=thread.scrollTop,shift=divider.getBoundingClientRect().top<thread.getBoundingClientRect().top;
@@ -8371,6 +8410,7 @@ function threadReadTracker(thread,taskId,boundary,loadToNotice){
         targetKey=target.key;
         divider=div('thread-new-divider','Новые');
         if(!attachDivider()){clear();return;}
+        anchorFrame=requestAnimationFrame(followMarker);
         timer=setTimeout(clear,5000);
     }
     async function mark(events){

@@ -192,7 +192,7 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':393,'height':852})
     page.set_viewport_size({'width':852,'height':393})
     expect(page.locator('#app')).to_have_class(re.compile('side-compact'))
-    expect(page.locator('.nav-sections .reports-link')).to_be_visible()
+    expect(page.locator('.sidebar-account-actions .reports-link')).to_be_visible()
     account=page.locator('.sidebar-account-row')
     def check_account_layout():
         copy=account.locator('.desktop-account-copy')
@@ -212,15 +212,15 @@ with sync_playwright() as pw:
         page.mouse.move(350,150)
 
     expect(account.locator('.desktop-account-copy')).to_be_hidden()
-    expect(account.locator('.sidebar-recent')).to_be_visible()
+    expect(account.locator('.reports-link')).to_be_visible()
     expect(account.locator('.settings-link')).to_be_visible()
     assert account.evaluate("""el=>{
         const rect=s=>el.querySelector(s).getBoundingClientRect();
-        const avatar=rect('.avatar'),recent=rect('.sidebar-recent'),gear=rect('.settings-link');
-        return avatar.width>recent.width && Math.abs(avatar.width-avatar.height)<1 &&
-            Math.abs(avatar.right-recent.left)<1 && Math.abs(avatar.left-el.getBoundingClientRect().left)<=1.5 &&
-            recent.bottom<=gear.top+1 &&
-            Math.abs(recent.left-gear.left)<1 && gear.right<=el.getBoundingClientRect().right+1;
+        const avatar=rect('.avatar'),reports=rect('.reports-link'),gear=rect('.settings-link');
+        return avatar.width>reports.width && Math.abs(avatar.width-avatar.height)<1 &&
+            Math.abs(avatar.right-reports.left)<1 && Math.abs(avatar.left-el.getBoundingClientRect().left)<=1.5 &&
+            reports.bottom<=gear.top+1 &&
+            Math.abs(reports.left-gear.left)<1 && gear.right<=el.getBoundingClientRect().right+1;
     }""")
     expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')
     expect(dock.locator('.dock-close')).to_have_count(0)
@@ -293,7 +293,7 @@ with sync_playwright() as pw:
     expect(shared).to_have_count(0)
     check_account_layout()
     expect(account.locator('.identity-id')).to_have_text(['ID 10','ID 2118'])
-    expect(page.locator('.nav-sections .sidebar-recent,.nav-sections .settings-link')).to_have_count(0)
+    expect(page.locator('.nav-sections .reports-link,.nav-sections .settings-link')).to_have_count(0)
     expect(page.locator('.sidebar-timer-slot .timer-dock')).to_have_attribute('data-task-id','5513')
     expect(dock.locator('.dock-close')).to_have_count(0)
     expect(dock.locator('.dock-toggle')).to_have_attribute('aria-expanded','true')

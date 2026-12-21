@@ -1903,6 +1903,21 @@ with sync_playwright() as pw:
     switch.click()
     rail.get_by_role('button',name='К ленте',exact=True).click()
     expect(main_mode).to_have_attribute('aria-pressed','true')
+    # Wide screens keep both lists, but the main feed must not be duplicated.
+    desktop_page.set_viewport_size({'width':2100,'height':900})
+    expect(rail).to_have_count(1)
+    timers.nth(1).locator('.notice-action').click()
+    expect(rail).to_have_count(2)
+    expect(desktop_page.locator('.notice-rail .rail-notice.active')).to_have_attribute('data-notice-id','rail-2')
+    expect(desktop_page.locator('.extra-rail .desktop-task-link').first).to_be_visible()
+    assert desktop_page.evaluate('''()=>{
+        const [left,right]=[...document.querySelectorAll('.desktop-companion')].map(e=>e.getBoundingClientRect());
+        const main=document.querySelector('.page-scroll').getBoundingClientRect();
+        return left.width>=260 && right.width>=260 && left.right<=right.left+1 && right.right<=main.left+1 && main.width>=832;
+    }''')
+    desktop_page.set_viewport_size({'width':1680,'height':860})
+    expect(rail).to_have_count(1)
+    expect(rail.locator('.rail-notice.active')).to_have_attribute('data-notice-id','rail-2')
     assert not desktop_errors, desktop_errors
     desktop_page.close()
     # Cold start with a fresh JS context and only device storage carried over.

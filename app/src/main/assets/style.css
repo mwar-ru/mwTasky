@@ -1714,7 +1714,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app .ai-toggle,#app .ai-toggle:hover:not(:disabled),#app .menu-icon:has(.ai-glyph) {
   background:var(--symbol-back,var(--surface2));border-color:var(--line)
 }
-#app:not(.side-layout) .sidebar-recent,.wide-page-actions {display:none}
+.wide-page-actions {display:none}
 #app.side-layout .quick-access,#app.side-layout.in-ai .wide-page-actions {display:none}
 #app.side-layout > .topbar:has(.wide-page-actions) {position:relative}
 #app.side-layout .wide-page-actions {display:flex;align-items:center;gap:4px;position:absolute;right:52px;top:50%;transform:translateY(-50%);z-index:2}
@@ -2688,4 +2688,12 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 }
 #app .feed-compact .feed-event-body .person-inline > .user-name {
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+
+#app.page-shell.side-layout.rail-visible.dual-rails {
+  padding-left:calc(var(--side-nav) + 300px + var(--desktop-list));
+}
+#app.page-shell.side-layout.rail-visible.dual-rails > .extra-rail {width:300px}
+#app.page-shell.side-layout.rail-visible.dual-rails > .desktop-companion:not(.extra-rail) {
+  left:calc(var(--side-nav) + 300px);
 }
