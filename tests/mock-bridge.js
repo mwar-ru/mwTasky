@@ -280,6 +280,15 @@ function execute(p){window.__requests.push({...p,profileId:contextProfileId,acco
  case 'moveTaskStage':{const link=t.projects.find(l=>l.project_id===body.project_id);link.stage_id=body.stage_id;return response({task_id:taskId,...body});}
  case 'changeTaskProjects':t.projects=t.projects.filter(x=>!(body.remove||[]).includes(x.project_id));for(const x of body.add||[]){const link=t.projects.find(y=>y.project_id===x.project_id);if(link){if(x.stage_id)link.stage_id=x.stage_id;}else t.projects.push({project_id:x.project_id,stage_id:x.stage_id||projects.find(p=>p.id===x.project_id).stages[0].id});}return response({task_id:taskId,projects:t.projects,linked:linkedTask(t)});
  case 'listNotifications':
+  if(window.__fixturePairedComments){
+   const cursor='66f1c0a2b3e4d5f6a7b8c9c1',second=u.searchParams.get('before_id')===cursor;
+   const evt=(id,type,comment_id,readed=0)=>({id,type,task_id:5513,owner_id:17,readed,
+      date:'2026-12-17 09:00:00',title:type.endsWith('mention')?'Упоминание':'Добавлен комментарий',
+      data:{comment_id,text:'Текст сообщения'}});
+   const events=second?[evt('mention1','task_comment_mention',101),evt('mention2','comment_mention',102,1)]:
+      [evt('add1','task_comment_created','101'),evt('other','comment_created',103),evt('add2','comment_created',102)];
+   return response({events,linked:linked(),next_before_id:second?null:cursor});
+  }
   if(window.__fixtureUnreadPages){
    const cursor='66f1c0a2b3e4d5f6a7b8c9c1';
    const second=u.searchParams.get('before_id')===cursor;

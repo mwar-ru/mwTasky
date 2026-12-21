@@ -1513,12 +1513,12 @@ function feedCompanion(recent=route.name!=='task'){
             const selected=route.feedId?route.feedId===e.feedId:e.id&&Number(e.id)===Number(route.id);
             const item=b([
                 div('rail-byline',h('span',{class:'rail-author'},e.owner?userAvatar(e.owner,{size:'small'}):null,e.owner?userLabel(e.owner):'Tasky'),
-                    timelineTime(e.date),noticeDot(notificationState({id:e.feedId,readed:e.readed}))),
+                    timelineTime(e.date),noticeDot(notificationState({id:e.feedId,readed:e.readed,[pairedNotice]:e[pairedNotice]}))),
                 h('strong',{text:e.id?notificationTaskText(e.id):e.title}),
                 p(e.summary||e.title,'feed-rail-summary')
             ],()=>{
                 source.railTop=list.scrollTop;
-                if(e.id)openFeedTask({task_id:e.id,id:e.feedId,readed:e.readed},true);
+                if(e.id)openFeedTask({task_id:e.id,id:e.feedId,readed:e.readed,[pairedNotice]:e[pairedNotice]},true);
                 else modal('Уведомление',p(e.summary||e.title));
             },'desktop-task-link rail-notice'+(selected?' active':''),{'aria-current':selected?'page':undefined});
             item.feedEntry=e;
@@ -4299,7 +4299,11 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                 }
             }
             if(stream.config.heading&&section.length)entries.push({key:'heading:'+stream.config.name,fingerprint:stream.config.heading,node:()=>h('h3',{class:'recent-done-heading',text:stream.config.heading})});
-            entries.push(...section);
+            if(id==='listNotifications'){
+                const merged=mergeFeedComments(section,fingerprint);
+                total=Math.max(0,total-(section.length-merged.length));
+                entries.push(...merged);
+            }else entries.push(...section);
         }
         if(opts.oldestFirst)entries.reverse().sort((a,b)=>activityDate(a.item).localeCompare(activityDate(b.item)));
         if(!entries.length)entries.push({key:'empty',fingerprint:'empty:'+String(streams.some(st=>st.query)),node:()=>empty(opts.accept&&streams.some(st=>st.query)?(auto?'Ищем совпадения на следующих страницах…':'На загруженных страницах совпадений нет. Нажмите «Показать ещё».'):opts.empty||'Ничего не найдено')});
@@ -7382,6 +7386,76 @@ function notificationEventBody(event){
     if(eventChangeTitle(event))return '';
     return [...new Set(Object.entries(data).filter(([k,v])=>!/(?:^id$|_id$)/.test(k)&&typeof v==='string'&&v.trim()).map(([,v])=>v))].join('\n\n');
 }
+// One comment can produce two different notification IDs. Pair only the
+// creation and the mention, never edits, reactions or other comments.
+const pairedNotice=Symbol('pairedNotice');
+function commentPairs(events){
+    const groups=new Map(),secondary=new Map(),seen=new Set(),pairs=new Map();
+    for(const e of events){
+        if(!e?.task_id||e.id==null||seen.has(String(e.id)))continue;
+        seen.add(String(e.id));
+        const type=String(e.type||'').toLowerCase().replace(/^task_/,'');
+        const title=['event','comment','mention',''].includes(type)?String(e.title||'').trim().toLowerCase().replace(/комменатрий/g,'комментарий'):'';
+        const mention=type==='comment_mention'||type==='comment_mentioned'||title==='вас упомянули в комментарии';
+        if(!mention&&!/^comment_(created|added|add)$/.test(type)&&!['добавлен комментарий','новый комментарий'].includes(title))continue;
+        const d=e.data||{},raw=e.comment_id??d.comment_id??d.comment?.id??notificationCommentId(e);
+        const id=typeof raw==='string'||typeof raw==='number'?String(raw).trim():'';
+        const add=(map,key)=>{
+            if(!map.has(key))map.set(key,{created:[],mentioned:[]});
+            map.get(key)[mention?'mentioned':'created'].push({e,id});
+        };
+        if(id)add(groups,JSON.stringify([String(e.task_id),/^[a-f0-9]{24}$/i.test(id)?id.toLowerCase():id]));
+        const date=activityDate(e);
+        if(!e.owner_id||date.length<19)continue;
+        const text=notificationEventBody(e).trim();
+        if(text&&!/(?:…|\.\.\.)$/.test(text))add(secondary,JSON.stringify([String(e.task_id),String(e.owner_id),date,text]));
+    }
+    const used=new Set();
+    function collect(map,fallback){
+        for(const {created,mentioned} of map.values()){
+            if(created.length!==1||mentioned.length!==1)continue;
+            const a=created[0],b=mentioned[0];
+            if(fallback&&a.id&&b.id)continue;
+            if(used.has(a.e)||used.has(b.e))continue;
+            pairs.set(String(b.e.id),a.e);
+            used.add(a.e);used.add(b.e);
+        }
+    }
+    collect(groups,false);
+    collect(secondary,true);
+    return pairs;
+}
+function mergeFeedComments(entries,fingerprint){
+    const pairs=commentPairs(entries.map(row=>row.item));
+    if(!pairs.size)return entries;
+    const skip=new Set([...pairs.values()].map(e=>String(e.id)));
+    const result=[];
+    for(const row of entries){
+        const mention=row.item;
+        if(!mention){result.push(row);continue;}
+        if(skip.has(String(mention.id)))continue;
+        const created=pairs.get(String(mention.id));
+        if(!created){result.push(row);continue;}
+        const item={...mention,type:'task_comment_mention',title:'Вас упомянули в комментарии',
+            owner_id:mention.owner_id??created.owner_id,[pairedNotice]:created};
+        if(!notificationCommentId(mention)&&notificationCommentId(created))item.comment_id=notificationCommentId(created);
+        if(!notificationEventBody(mention)&&notificationEventBody(created))
+            item.data={...mention.data,comment_text:notificationEventBody(created)};
+        result.push({...row,item,fingerprint:fingerprint(item)+fingerprint(created)});
+    }
+    return result;
+}
+// Retain both IDs for local acknowledgement, but use one row for counting.
+function unreadGroups(events){
+    const ids=new Map();
+    for(const e of events)if(e?.id!=null&&unreadHere({id:e.id,readed:e.readed}))ids.set(String(e.id),String(e.id));
+    for(const [mention,created] of commentPairs(events)){
+        if(ids.has(String(created.id)))ids.set(String(created.id),mention);
+    }
+    return ids;
+}
+function unreadCount(ids){return new Set(ids.values()).size;}
+
 const isCommentEvent=event=>!reactionEvent(event)&&/(?:^|_)(?:comment|mention)(?:_|$)/i.test(String(event.type||''));
 function notificationCommentId(event){const d=event.data||{};return [event.comment_id,d.comment_id,d.comment?.id,typeof d.comment==='string'?d.comment:null].find(v=>typeof v==='string'&&/^[a-f0-9]{24}$/i.test(v))||null;}
 function commentPrefix(text){return String(text||'').replace(/\[mention=(\d+)\|([^\]\r\n]+)\]/gi,'@$2').replace(/\[@?([^\]\n]+)\]\(user:\d+\)/gi,'@$1').replace(/\s+/g,' ').trim().replace(/(?:\.{3}|…)+$/,'').trim();}
@@ -7463,21 +7537,22 @@ function feedReadControl(host,alive,filter,selection,mode){
     const button=b([h('span',{class:'notification-dot unread','aria-hidden':'true'}),label],
         mark,'quiet feed-mark-read',{hidden:true});
     mode.before(button);
-    let ids=new Set(),firstPage,run=0,saving=false,failed=false;
+    let ids=new Map(),firstPage,run=0,saving=false,failed=false;
     const live=()=>w===feedWatch&&alive();
     function paint(){
         for(const id of w.local)ids.delete(id);
         button.hidden=!failed&&!ids.size;
         button.disabled=saving;
-        label.textContent=failed?'↻':String(ids.size);
+        const count=unreadCount(ids);
+        label.textContent=failed?'↻':String(count);
         button.title=failed?'Повторить подсчёт непрочитанных':
-            'Отметить прочитанными на этом устройстве все уведомления по фильтру ('+ids.size+')';
+            'Отметить прочитанными на этом устройстве все уведомления по фильтру ('+count+')';
         button.setAttribute('aria-label',button.title);
     }
     async function mark(){
         if(!live()||saving)return;
         if(failed){void scan();return;}
-        const snapshot=[...ids].filter(id=>!w.local.has(id));
+        const snapshot=[...ids.keys()].filter(id=>!w.local.has(id));
         if(!snapshot.length){paint();return;}
         saving=true;paint();
         const saved=[];
@@ -7501,7 +7576,7 @@ function feedReadControl(host,alive,filter,selection,mode){
     async function scan(){
         const ticket=++run,valid=()=>ticket===run&&live();
         failed=false;ids.clear();paint();
-        const found=new Set(),seen=new Set();
+        const found=new Map(),seen=new Set();
         const check=feedSelection(filter,valid);
         let query={...selection.query,readed:0,limit:30};
         try{
@@ -7514,13 +7589,13 @@ function feedReadControl(host,alive,filter,selection,mode){
                 await check.prepare?.(page);
                 if(!valid())return;
                 for(const e of page.events){
-                    if(e.id!=null&&unreadHere(e)&&(!check.accept||check.accept(e)))found.add(String(e.id));
+                    if(e.id!=null&&unreadHere(e)&&(!check.accept||check.accept(e)))found.set(String(e.id),e);
                 }
                 query=A.nextPage('listNotifications',page,query,page.events.length);
             }
             if(!valid())return;
             if(check.unavailable?.size)throw Error('Не удалось проверить даты задач');
-            ids=found;paint();
+            ids=unreadGroups([...found.values()]);paint();
         }catch(error){
             if(valid()){failed=true;paint();button.title+=' · '+errText(error);}
         }
@@ -7530,7 +7605,7 @@ function feedReadControl(host,alive,filter,selection,mode){
         if(!stream.query||Number(filter.readed)===1){
             run++;
             failed=false;
-            ids=new Set(entries.filter(({item})=>item?.id!=null&&unreadHere(item)).map(({item})=>String(item.id)));
+            ids=unreadGroups(entries.flatMap(({item})=>item?.[pairedNotice]?[item,item[pairedNotice]]:[item]));
             paint();
         }else if(firstPage!==stream.pages[0]){
             firstPage=stream.pages[0];
@@ -7591,7 +7666,7 @@ function notificationsScreen(host,alive){
         heading[1].classList.add('notice-when');
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),body,e.task_id&&can('tasks:read')?ico('chevron'):null);
         const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
-        node.feedEntry={id:e.task_id,feedId:e.id,owner,readed:e.readed,title,
+        node.feedEntry={id:e.task_id,feedId:e.id,owner,readed:e.readed,title,[pairedNotice]:e[pairedNotice],
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:e.date};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
@@ -7671,12 +7746,16 @@ function soundSettings(cfg){
 }
 let feedWatch=null;
 function notificationState(e){
+    if(e[pairedNotice]){
+        const states=[notificationState({id:e.id,readed:e.readed}),notificationState(e[pairedNotice])];
+        return states.includes('unread')?'unread':states.includes('local-read')?'local-read':'server-read';
+    }
     if(e.readed!==0&&e.readed!=='0')return 'server-read';
     return feedWatch?.local.has(String(e.id))?'local-read':'unread';
 }
 function openFeedTask(e,replace=false,panel='details'){
     go('task',{id:e.task_id,feedId:e.id,fromFeed:true,panel,
-        sourceNotice:{id:e.id,readed:e.readed}},replace);
+        sourceNotice:{id:e.id,readed:e.readed,[pairedNotice]:e[pairedNotice]}},replace);
 }
 function unreadHere(e){return notificationState(e)==='unread';}
 function noticeDot(state){
@@ -7722,11 +7801,13 @@ async function unreadForTask(w,taskId){
 }
 function updateReadViews(w,ids){
     for(const id of ids){w.local.add(id);w.counted?.delete(id);}
-    if(w.counted)w.count=w.counted.size;
+    if(w.counted)w.count=unreadCount(w.counted);
     if(w.truncated){w.countAt=0;w.next=0;void scanNotifications();}
     for(const node of app.querySelectorAll('.feed-count'))node.replaceWith(unreadBadge());
     for(const item of app.querySelectorAll('.rail-notice')){
-        if(w.local.has(item.dataset.noticeId))item.querySelector('.notification-dot.unread')?.replaceWith(noticeDot('local-read'));
+        const entry=item.feedEntry;
+        if(entry&&notificationState({id:entry.feedId,readed:entry.readed,[pairedNotice]:entry[pairedNotice]})==='local-read')
+            item.querySelector('.notification-dot.unread')?.replaceWith(noticeDot('local-read'));
     }
     for(const view of allViews())if(view.route.name==='notifications'&&view.valid)view.repaintRead?.();
 }
@@ -7877,20 +7958,20 @@ async function scanNotifications(){
             w.ready=true;
         }else w.ready=false;
         if(Date.now()<w.countAt){w.next=Date.now()+28000;return;}
-        const unread=new Set();
+        const unread=new Map();
         cursors.clear();cursor=null;
         do{
             const page=await read({readed:0,...(cursor?{before_id:cursor}:{})});
             if(w!==feedWatch)return;
             hearFeed(page.events);
-            for(const e of page.events)if(unreadHere(e))unread.add(String(e.id));
+            for(const e of page.events)if(unreadHere(e))unread.set(String(e.id),e);
             cursor=page.next_before_id;
             if(!cursor||cursors.has(cursor))break;
             cursors.add(cursor);
         }while(unread.size<100);
         for(const id of w.local)unread.delete(id);
-        w.counted=unread;w.truncated=!!cursor;
-        w.count=unread.size;w.countAt=Date.now()+55000;
+        w.counted=unreadGroups([...unread.values()]);w.truncated=!!cursor;
+        w.count=unreadCount(w.counted);w.countAt=Date.now()+55000;
         for(const node of app.querySelectorAll('.feed-count'))node.replaceWith(unreadBadge());
         w.next=Date.now()+(preferences.sounds.enabled?28000:58000);
     }catch{w.next=Date.now()+60000;}
