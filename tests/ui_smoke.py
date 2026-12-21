@@ -687,6 +687,37 @@ with sync_playwright() as pw:
     editor.click()
     expect(button('Жирный')).to_be_visible()
     storage=editor.locator('..').locator('textarea.markdown-storage')
+    # Real keystrokes: typing a marker, automatic formatting, one native Undo.
+    editor.press_sequentially('1)Text')
+    expect(storage).to_have_value('1)Text')
+    expect(editor.locator('li')).to_have_count(0)
+    editor.fill('')
+    for marker,tag in [('1)','ol'),('1.','ol'),('3)','ol'),('-','ul'),('+','ul'),('*','ul')]:
+        editor.press_sequentially(marker+' ')
+        expect(editor.locator(tag+' > li')).to_have_count(1)
+        editor.press('Control+z')
+        expect(editor.locator('li')).to_have_count(0)
+        page.keyboard.insert_text('Текст')
+        assert storage.input_value().replace('\u00a0',' ')==marker+' Текст',storage.input_value()
+        editor.fill('')
+    editor.press_sequentially('1) ')
+    page.keyboard.insert_text('Один')
+    editor.press('Enter')
+    page.keyboard.insert_text('Два')
+    expect(storage).to_have_value('1. Один\n2. Два')
+    editor.fill('')
+    editor.press_sequentially('1)')
+    editor.press('Enter')
+    page.keyboard.insert_text('Строка')
+    expect(storage).to_have_value('1)\nСтрока')
+    editor.fill('')
+    editor.press_sequentially('A - B')
+    expect(editor.locator('li')).to_have_count(0)
+    editor.fill('')
+    storage.evaluate(r'''el=>{el.value='\\1) Текст';el.dispatchEvent(new Event('input',{bubbles:true}))}''')
+    expect(editor).to_have_text('1) Текст')
+    storage.evaluate("el=>{el.value='';el.dispatchEvent(new Event('input',{bubbles:true}))}")
+    editor.click()
     expect(editor).to_have_attribute('data-empty','true')
     assert editor.evaluate("el=>getComputedStyle(el,'::before').position")== 'absolute'
     editor.press('Enter')
@@ -832,7 +863,8 @@ with sync_playwright() as pw:
             const a=avatar.getBoundingClientRect(),b=bubble.getBoundingClientRect(),r=row.getBoundingClientRect();
             const placed=own ? a.left>=b.right && Math.abs(a.right-r.right)<2 :
                 a.right<=b.left && Math.abs(a.left-r.left)<2;
-            return placed && a.width>0 && row.scrollWidth<=row.clientWidth+1 && getComputedStyle(bubble).backgroundColor;
+            const fits=r.width>520 ? b.width<=r.width*.78+1 : (own?b.left-r.left:r.right-b.right)>=15;
+            return placed && fits && a.width>0 && row.scrollWidth<=row.clientWidth+1 && getComputedStyle(bubble).backgroundColor;
         }''',own)
     expect(incoming.locator('.peer-delete')).to_be_hidden()
     expect(outgoing.get_by_role('button',name='Удалить',exact=True)).to_be_visible()
@@ -957,6 +989,30 @@ with sync_playwright() as pw:
     expect(button('Просмотр second.webp')).to_have_count(1)
     expect(button('Скачать second.webp')).to_have_count(0)
     expect(button('Скачать capture.png')).to_have_count(0)
+
+    # Force a series taller than two viewports without relying on fixture dates.
+    assert comment_list.evaluate('''async list=>{
+        const pane=list.parentElement, saved=pane.scrollTop;
+        const frame=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+        function message(){
+            const row=document.createElement('div'),avatar=document.createElement('span'),bubble=document.createElement('div');
+            row.className='thread-message outgoing';avatar.className='avatar';avatar.dataset.userId='987654';
+            bubble.className='card thread-comment';bubble.style.height=pane.clientHeight+150+'px';
+            row.append(avatar,bubble);return row;
+        }
+        const a=message(),b=message();
+        try{
+            list.append(a,b);await frame();
+            pane.scrollTop=pane.scrollHeight;await frame();
+            const bottom=el=>el.getBoundingClientRect().bottom;
+            const height=pane.scrollHeight;
+            if(getComputedStyle(a.firstChild).visibility!=='hidden'||getComputedStyle(b.firstChild).visibility!=='visible'||
+                Math.abs(bottom(b.firstChild)-bottom(b.lastChild))>2)return false;
+            pane.scrollTop-=b.offsetHeight+55;await frame();
+            const edge=pane.getBoundingClientRect().top+pane.clientTop+pane.clientHeight;
+            return b.getBoundingClientRect().top>edge && Math.abs(bottom(b.firstChild)-edge)<3 && height===pane.scrollHeight;
+        }finally{a.remove();b.remove();pane.scrollTop=saved;await frame();}
+    }''')
 
     # When the upload response omits the CDN URL, use the registered task file.
     page.get_by_label('Комментарий', exact=True).click()
@@ -1767,6 +1823,36 @@ with sync_playwright() as pw:
     finally:
         desktop_page.keyboard.up('Control')
     desktop_page.get_by_role('button',name='Сбросить масштаб превью Макет в описании',exact=True).click()
+    # A rail uses the same event cards and retains the exact click within a group.
+    desktop_page.set_viewport_size({'width':1680,'height':860})
+    desktop_page.evaluate('''() => {
+        const d=new Date(),date=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+        window.__fixtureExtraNotifications=[1,2,3].map(i=>({id:'rail-'+i,owner_id:17,task_id:5513,
+            type:'timer_start',readed:1,date:date+' 12:1'+(7-i)+':00',data:{work_time:751}}));
+        window.__fixtureExtraNotifications.push({id:'rail-other',owner_id:10,task_id:5516,
+            type:'timer_pause',readed:0,date:date+' 11:10:00',data:{work_time:1}});
+    }''')
+    desktop_page.get_by_role('navigation',name='Разделы').get_by_role('button',name='Лента',exact=True).click()
+    timers=desktop_page.locator('.content .notification-card').filter(has_text='Таймер запущен · 00:12:31')
+    timers.nth(1).locator('.notice-action').click()
+    selected=rail.locator('.rail-notice.active')
+    expect(selected).to_have_attribute('data-notice-id','rail-2')
+    expect(rail.locator('.rail-notice.selected-run')).to_have_count(3)
+    assert selected.evaluate('''el=>{
+        const time=el.querySelector('time'),action=el.querySelector('.notice-action');
+        return Math.abs(time.getBoundingClientRect().top-action.getBoundingClientRect().top)<5 &&
+            getComputedStyle(el).boxShadow!=='none' && el.scrollWidth<=el.clientWidth+1;
+    }''')
+    switch=rail.locator('.feed-display-switch')
+    previous_mode=switch.get_attribute('aria-pressed')
+    switch.click()
+    expect(switch).to_have_attribute('aria-pressed','false' if previous_mode=='true' else 'true')
+    expect(rail.locator('.feed-mark-read')).to_be_visible()
+    rail.locator('.feed-mark-read').click()
+    expect(rail.locator('.feed-mark-read')).to_be_hidden()
+    expect(rail.locator('[data-notice-id="rail-other"] .notification-dot.local-read')).to_be_visible()
+    expect(rail.locator('.filter-reset')).to_be_visible()
+    expect(rail.locator('.rail-filter-open')).to_be_visible()
     assert not desktop_errors, desktop_errors
     desktop_page.close()
     # Cold start with a fresh JS context and only device storage carried over.

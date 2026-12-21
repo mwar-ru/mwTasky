@@ -1088,7 +1088,7 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
     persistCurrentUi();
     if(root)history=[];
     else if(!same&&!replaceHistory)history.push({route:{...route},key:currentView?.key,feedEvents:route.name==='notifications'&&next.fromFeed?
-        [...currentView.node.querySelectorAll('.notification-card')].map(node=>node.feedEntry).filter(Boolean):undefined,scroll:pageScroller()?.scrollTop||0,context:filterContext()});
+        currentView.node._feedSnapshot:undefined,scroll:pageScroller()?.scrollTop||0,context:filterContext()});
     sidebarOverlay=false;
     leaveView();
     applyViewState?.();
@@ -1482,11 +1482,13 @@ function groupFeedRows(rows){
             actor=sameActor;task=sameTask;end++;
         }
         const count=end-start;
+        const selected=rows[start].classList.contains('rail-notice')&&rows.slice(start,end).some(row=>row.classList.contains('active'));
         for(let i=start;i<end;i++){
             const item=rows[i],e=item.feedEntry;
             const part=count===1?'single':i===start?'first':i===end-1?'last':'middle';
             item.dataset.cardTone=String(tone%2);
             item.dataset.feedPart=part;
+            item.classList.toggle('selected-run',selected);
             const previous=i>start?rows[i-1].feedEntry:null;
             item.classList.toggle('repeat-actor',count>1&&(actor||matches(previous?.owner,e.owner)));
             item.classList.toggle('repeat-task',count>1&&(task||matches(previous?.id,e.id)));
@@ -1540,31 +1542,46 @@ function feedCompanion(recent=route.name!=='task'){
             };
         }
     }else{
-        const source=history.at(-1),events=source?.feedEvents||[];
-        let current;
-        for(const e of events){
-            const selected=route.feedId?route.feedId===e.feedId:e.id&&Number(e.id)===Number(route.id);
-            const item=b([
-                div('rail-byline',h('span',{class:'rail-author'},e.owner?userAvatar(e.owner,{size:'small'}):null,e.owner?userLabel(e.owner):'Tasky'),
-                    timelineTime(e.date),noticeDot(notificationState({id:e.feedId,readed:e.readed,[pairedNotice]:e[pairedNotice]}))),
-                h('strong',{text:e.id?notificationTaskText(e.id):e.title}),
-                p(e.summary||e.title,'feed-rail-summary')
-            ],()=>{
-                source.railTop=list.scrollTop;
-                if(e.id)openFeedTask({task_id:e.id,id:e.feedId,readed:e.readed,[pairedNotice]:e[pairedNotice]},true);
-                else modal('Уведомление',p(e.summary||e.title));
-            },'desktop-task-link rail-notice'+(selected?' active':''),{'aria-current':selected?'page':undefined});
-            item.feedEntry=e;
-            item.dataset.noticeId=String(e.feedId);
-            if(selected)current=item;
-            list.append(item);
-        }
-        decorateTimeline(list,'feed');
-        requestAnimationFrame(()=>{
-            if(!list.isConnected)return;
-            if(source?.railTop!=null)list.scrollTop=source.railTop;
-            else current?.scrollIntoView({block:'nearest'});
-        });
+        const source=history.at(-1);
+        panel.loadWhenVisible=()=>{
+            const mount=(seed)=>{
+                list.onscroll=null;
+                const host=div('rail-feed-view'),alive=()=>host.isConnected&&history.at(-1)===source;
+                replace(list,host);
+                const apply=f=>{
+                    if(!alive())return;
+                    source.context.notifications=structuredClone(f);
+                    for(const k of Object.keys(notificationFilters))delete notificationFilters[k];
+                    Object.assign(notificationFilters,f);
+                    for(const view of allViews())if(view.route.name==='notifications')invalidateView(view);
+                    source.scroll=0;source.railTop=0;source.key=undefined;
+                    source.feedEvents={};
+                    persistPreferences(true);
+                    list.scrollTop=0;
+                    mount(null);
+                };
+                const reset=()=>apply({...P.defaults().notifications,limit:30});
+                const head=panel.querySelector('.desktop-companion-head');
+                head.querySelector('.rail-filter-open')?.remove();
+                head.lastElementChild.before(b('Фильтры',()=>notificationFilterForm(values=>{
+                    if(!alive())return;
+                    rememberFilter('notifications',values);
+                    apply(values);
+                }),'quiet rail-filter-open',{title:filterCaption('notifications',source.context.notifications)}));
+                add(host,filterResultRow(div('list-summary'),reset));
+                const resetButton=host.querySelector('.filter-reset');
+                resetButton.setAttribute('aria-label','Сбросить фильтр');
+                resetButton.title='Сбросить фильтр';
+                replace(resetButton,ico('close'));
+                renderFeed(host,alive,{source,list,seed});
+                requestAnimationFrame(()=>{
+                    if(!alive())return;
+                    if(source.railTop!=null)list.scrollTop=source.railTop;
+                    else host.querySelector('.rail-notice.active')?.scrollIntoView({block:'nearest'});
+                });
+            };
+            mount(source.feedEvents);
+        };
     }
     return panel;
 }
@@ -1638,7 +1655,7 @@ function attachScrollControls(page){
                 button.hidden=true;continue;
             }
             const rect=pane.getBoundingClientRect();
-            const right=rect.left+pane.clientLeft+pane.clientWidth-10;
+            const right=rect.left+pane.clientLeft+pane.clientWidth-(down?44:10);
             let bottom=Math.min(rect.top+pane.clientTop+pane.clientHeight,viewport.bottom)-10;
             for(const obstacle of obstacles)if(obstacle.left<right&&obstacle.right>right-36&&obstacle.bottom>rect.top)
                 bottom=Math.min(bottom,obstacle.top-8);
@@ -3239,7 +3256,13 @@ function mdInline(value,links=true,depth=0,task=null){
 function mdTableCells(line){return line.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'').split(/(?<!\\)\|/).map(x=>x.trim());}
 function markdown(text,links=true,contextTask=null,depth=0){
     const root=div('markdown'),lines=String(text||'').replace(/\r\n?/g,'\n').split('\n'),edit=links==='edit';
-    const listPattern=/^(\s*)([-*+]|\d+[.)])\s+(.+)$/;
+    // A literal marker uses NBSP after Undo. Only regular spaces and tabs start lists.
+    const listPattern=/^(\s*)([-*+]|\d+[.)])[ \t]+(.+)$/;
+    function paragraphLine(value){
+        // Old editors escaped the digit itself, which Markdown cannot unescape.
+        // Never apply this repair to code, URLs or backslashes inside a line.
+        return mdInline(value.replace(/^([ \t]*)\\(\d+(?:\)|\.(?=[ \t]|$)))/,'$1$2'),links,0,contextTask);
+    }
     if(depth>24){root.append(h('p',{text:lines.join('\n')}));return root;}
     let previousEnd=0;
     function append(node,start,end){
@@ -3268,7 +3291,7 @@ function markdown(text,links=true,contextTask=null,depth=0){
         if(line.includes('|')&&i+1<lines.length){const headers=mdTableCells(line),align=mdTableCells(lines[i+1]);if(headers.length===align.length&&align.length>1&&align.every(x=>/^:?-{3,}:?$/.test(x))){const tr=(values,tag)=>h('tr',{},headers.map((_,j)=>h(tag,{style:'text-align:'+(align[j].endsWith(':')?(align[j].startsWith(':')?'center':'right'):'left')},mdInline(values[j]||'',links,0,contextTask))));const table=h('table',{'data-md-align':align.join(',')},h('thead',{},tr(headers,'th'))),body=h('tbody');i+=2;while(i<lines.length&&lines[i].trim()&&lines[i].includes('|'))body.append(tr(mdTableCells(lines[i++]),'td'));table.append(body);append(table,start,i);continue;}}
         if(listPattern.test(line)){const list=listAt(i);i=list.end;append(list.node,start,i);continue;}
         if(/^\s*>/.test(line)){const quote=[];while(i<lines.length&&/^\s*>/.test(lines[i]))quote.push(lines[i++].replace(/^\s*>\s?/,''));const nested=markdown(quote.join('\n'),links,contextTask,depth+1);append(h('blockquote',{},...nested.childNodes),start,i);continue;}
-        const paragraph=h('p',{},mdInline(line,links,0,contextTask));i++;while(i<lines.length&&!blockStart(i)){paragraph.append(h('br'),mdInline(lines[i],links,0,contextTask));i++;}append(paragraph,start,i);
+        const paragraph=h('p',{},paragraphLine(line));i++;while(i<lines.length&&!blockStart(i)){paragraph.append(h('br'),paragraphLine(lines[i]));i++;}append(paragraph,start,i);
     }
     // Do not discard serialized atoms in an editor. Read views can deduplicate previews.
     dedupeRenderedAttachments(root,edit);return root;
@@ -3321,6 +3344,7 @@ function richInline(node){
     if(node.hasAttribute('data-md-atom'))return node.dataset.mdAtom;
     const tag=node.tagName.toLowerCase();
     if(tag==='br')return '\n';
+    if(tag==='ol'||tag==='ul')return richBlock(node);
     if(tag==='input'&&node.type==='checkbox')return node.checked?'[x] ':'[ ] ';
     if(tag==='code')return richCode(node.textContent);
     const text=[...node.childNodes].map(richInline).join('');
@@ -3340,6 +3364,12 @@ function richInline(node){
     // Tasky exposes Markdown, not arbitrary HTML styles.
     if(tag==='div'||tag==='p')return value+'\n';
     return value;
+}
+function literalListMarkers(value){
+    // A real list is serialized by richBlock(OL/UL). Protect plain paragraphs
+    // without leaking Markdown escape characters into the Tasky web client.
+    return value.replace(/^([ \t]*)([-+]|\d+[.)]|\\\*)([ \t])/gm,
+        (_,indent,marker)=>indent+(marker==='\\*'?'*':marker)+'\u00a0');
 }
 function richBlock(node,original=true){
     if(node.nodeType===Node.TEXT_NODE)return richEscape(node.nodeValue);
@@ -3375,7 +3405,7 @@ function richBlock(node,original=true){
         const align=(node.dataset.mdAlign||'').split(',');
         const width=rows[0].length,render=r=>'| '+Array.from({length:width},(_,i)=>r[i]||'').join(' | ')+' |';
         value=[render(rows[0]),render(Array.from({length:width},(_,i)=>align[i]||'---')),...rows.slice(1).map(render)].join('\n');
-    }else if(tag==='p'||tag==='div')value=inline().replace(/^(\s*)(#{1,6}\s|[-+]\s|\d+[.)]\s)/gm,(_,space,marker)=>space+'\\'+marker);
+    }else if(tag==='p'||tag==='div')value=literalListMarkers(inline().replace(/^([ \t]*)(#{1,6}[ \t])/gm,(_,space,marker)=>space+'\\'+marker));
     else value=richInline(node);
     const record=richSourceRecords.get(node);
     return original&&record&&record.normal===value?record.raw:value;
@@ -3392,7 +3422,9 @@ function richSerialize(root,original=true,stop=null){
             result+='\n'.repeat(1+(record?.previous===previous?record.blankLines:0));
         }
         if(node===stop)return result;
-        result+=isBlock?richBlock(node,original):richInline(node);
+        let part=isBlock?richBlock(node,original):richInline(node);
+        if(!isBlock&&node.nodeType===3&&(!previous||block||previous.nodeName==='BR'))part=literalListMarkers(part);
+        result+=part;
         previous=node;block=isBlock;
     }
     if(comment){
@@ -3432,7 +3464,7 @@ function markdownEditor(el,contextTask=null,comment=false){
     if(comment)visual.setAttribute('data-comment-input','');
     function paintEmpty(value){
         // A blank second line is user input even when textContent is still empty.
-        const empty=!(comment?value:visual.textContent)&&!visual.querySelector('[data-md-atom],img,input,hr');
+        const empty=!(comment?value:visual.textContent)&&!visual.querySelector('[data-md-atom],img,input,hr,li');
         visual.dataset.empty=String(empty);
         if(comment&&empty)visual.scrollTop=0;
     }
@@ -3575,7 +3607,47 @@ function markdownEditor(el,contextTask=null,comment=false){
         if(tail?.nodeType===Node.TEXT_NODE)end.setStart(tail,Math.min(tail.length,match[1].length-raw.length+1));
         end.collapse(true);selection.removeAllRanges();selection.addRange(end);
     }
-    visual.addEventListener('input',event=>{if(linking)return;linkAfterSpace(event);sync();remember();});
+    let listEditing=false;
+    function listAfterSpace(event){
+        if(event.inputType!=='insertText'||event.isComposing||busy||el.readOnly||
+           ![' ','\u00a0'].includes(event.data))return false;
+        const caret=currentRange(),text=caret?.startContainer;
+        if(!caret?.collapsed||text.nodeType!==Node.TEXT_NODE||caret.startOffset!==text.length)return false;
+        const parent=text.parentElement;
+        if(parent!==visual&&(!parent.matches('p,div')||parent.parentElement!==visual))return false;
+        const match=/^(?:([1-9]\d{0,8})[.)]|[-*+])[ \u00a0]$/.exec(text.data);
+        if(!match)return false;
+        const before=text.previousSibling,after=text.nextSibling;
+        if(before&&before.nodeName!=='BR'&&!(parent===visual&&before.matches?.('div,p,ol,ul')))return false;
+        if(after&&after.nodeName!=='BR'&&!(parent===visual&&after.matches?.('div,p,ol,ul')))return false;
+        const list=document.createElement(match[1]?'ol':'ul');
+        if(match[1])list.start=Number(match[1]);
+        const item=document.createElement('li');
+        item.dataset.autoList='new';item.append(h('br'));list.append(item);
+        // Replace only the marker and space in one native undo transaction.
+        const selection=getSelection();
+        selection.setBaseAndExtent(text,0,text,text.length);
+        listEditing=true;
+        try{
+            const inserted=document.execCommand('insertHTML',false,list.outerHTML);
+            const li=visual.querySelector('li[data-auto-list="new"]');
+            if(li){
+                delete li.dataset.autoList;
+                selection.collapse(li,0);
+            }else if(!inserted&&text.isConnected)selection.collapse(text,text.length);
+            return inserted;
+        }finally{listEditing=false;}
+    }
+    visual.addEventListener('input',event=>{
+        if(linking||listEditing)return;
+        if(event.inputType==='historyUndo'){
+            const range=currentRange();
+            if(range&&!range.collapsed&&/^(?:[1-9]\d{0,8}[.)]|[-*+])[ \u00a0]$/.test(range.toString()))
+                getSelection().collapseToEnd();
+        }
+        if(!listAfterSpace(event))linkAfterSpace(event);
+        sync();remember();
+    });
     for(const name of ['keyup','pointerup','focusout'])visual.addEventListener(name,remember);
     visual.addEventListener('keydown',e=>{const range=currentRange(),node=range?.startContainer,code=(node?.nodeType===1?node:node?.parentElement)?.closest('pre');if(code&&(e.key==='Tab'||e.key==='Enter'&&!e.ctrlKey&&!e.metaKey)){e.preventDefault();document.execCommand('insertText',false,e.key==='Tab'?'\t':'\n');sync();remember();}});
     visual.addEventListener('paste',e=>{
@@ -4616,12 +4688,27 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     if(owned&&id==='listNotifications')owner.repaintRead=()=>show(false);
     const depth=owned?Math.max(1,owner.listDepth||1):1;
     if(auto){owner.autoPages??=[];owner.autoPages.push(()=>{if(!initializing&&!pending&&!autoFailed&&alive()&&currentView===owner&&streams.some(st=>st.query)&&(opts.oldestFirst?list.getClientRects().length&&(opts.scroller?.()||pageScroller())?.scrollTop<120:nearPageEnd(footer)))void next();});}
-    const initial=(async()=>{try{for(let i=0;i<depth&&streams.some(st=>st.query);i++){await next();if(!alive()||!streams.some(st=>st.pages.length>i))break;}}finally{
+    const initial=(async()=>{try{
+        if(id==='listNotifications'&&opts.seed?.pages?.length){
+            const {pages,depth,query,total}=opts.seed;
+            Object.assign(streams[0],{pages,depth,query,total});
+            show(false);return;
+        }
+        for(let i=0;i<depth&&streams.some(st=>st.query);i++){await next();if(!alive()||!streams.some(st=>st.pages.length>i))break;}}finally{
         initializing=false;
         if(!streams.some(stream=>stream.pages.length||stream.query))show();
         if(opts.oldestFirst&&alive()&&currentView===owner&&list.getClientRects().length){const scroll=opts.scroller?.()||pageScroller();if(scroll)scroll.scrollTop=scroll.scrollHeight;}
         schedulePageLoad();
     }})();
+    if(opts.railPane&&!opts.all&&!window.__fixtureManualPagination){
+        const pane=opts.railPane;
+        const more=()=>{
+            if(alive()&&!pending&&!initializing&&!autoFailed&&streams[0].query&&
+                pane.clientHeight&&pane.scrollHeight-pane.scrollTop-pane.clientHeight<140)void next();
+        };
+        // One listener per pane, including after an in-place filter change.
+        pane.onscroll=more;
+    }
     if(owned)owner.initialLoads.push(initial);
     list.searchPages=async(live,emit)=>{
         await initial;
@@ -6954,6 +7041,67 @@ function commentForm(taskId, reply, composer, focus=false) {
     if(focus)textarea.__focusMarkdown?.();
 }
 
+function trackThreadAvatars(thread){
+    const list=thread.querySelector(':scope > .comment-list');
+    if(!list)return ()=>{};
+    const groups=[];
+    let frame=0,pinned=null;
+    function position(){
+        frame=0;
+        let next=null,dy=0;
+        if(thread.clientHeight&&groups.length){
+            // offsetTop is relative to the positioned list, independent of entry animations.
+            const rect=thread.getBoundingClientRect(),scale=rect.height/thread.offsetHeight||1;
+            const bottom=(rect.top-list.getBoundingClientRect().top)/scale+thread.clientTop+thread.clientHeight;
+            let lo=0,hi=groups.length;
+            while(lo<hi){
+                const mid=(lo+hi)>>1;
+                if(groups[mid].first.offsetTop<bottom)lo=mid+1;else hi=mid;
+            }
+            const group=groups[lo-1];
+            if(group){
+                const {first,last,avatar}=group,end=last.offsetTop+last.offsetHeight;
+                if(end>bottom){
+                    dy=Math.min(0,Math.max(first.offsetTop+avatar.offsetHeight,bottom)-end);
+                    next=avatar;
+                }
+            }
+        }
+        if(pinned&&pinned!==next)pinned.style.removeProperty('transform');
+        if(next)next.style.transform='translateY('+dy+'px)';
+        pinned=next;
+    }
+    function schedule(){if(!frame)frame=requestAnimationFrame(position);}
+    function rebuild(){
+        groups.length=0;
+        let group=null;
+        for(const row of list.children){
+            if(row.classList.contains('list-exit-ghost'))continue;
+            const avatar=row.matches('.thread-message')&&row.querySelector(':scope > .avatar');
+            const id=avatar?.dataset?.userId;
+            if(!id||id==='0'){group=null;continue;}
+            row.classList.remove('continues');
+            if(group&&group.id===id){
+                group.last.classList.add('continues');
+                group.last=row;group.avatar=avatar;
+            }else{
+                group={id,first:row,last:row,avatar};
+                groups.push(group);
+            }
+        }
+        schedule();
+    }
+    const changes=new MutationObserver(rebuild),size=new ResizeObserver(schedule);
+    changes.observe(list,{childList:true});
+    size.observe(thread);size.observe(list);
+    thread.addEventListener('scroll',schedule,{passive:true});
+    rebuild();
+    return ()=>{
+        thread.removeEventListener('scroll',schedule);
+        changes.disconnect();size.disconnect();cancelAnimationFrame(frame);
+        pinned?.style.removeProperty('transform');
+    };
+}
 function commentsPanel(host,thread,alive,task,historyToggle){
     const writable=can('comments:write'),owner=currentView;
     const node=div('comment-composer');
@@ -7056,6 +7204,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
             queryFactory:readable?null:historyQuery,accept:readable?null:()=>historyToggle.checked,
             extra:readable?{name:'history',id:'getTaskFeed',key:'events',query:historyQuery,accept:()=>historyToggle.checked,render:event=>taskEventCard(event,task)}:null
         });
+    const releaseAvatars=trackThreadAvatars(thread);
     let visible=false,lastHeight=0,lastComposer=0;
     const visibility=new ResizeObserver(()=>{
         const shown=thread.clientHeight>0;
@@ -7067,7 +7216,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     });
     visibility.observe(thread);
     const previousDispose=owner.dispose;
-    owner.dispose=()=>{reads.dispose();visibility.disconnect();previousDispose?.();};
+    owner.dispose=()=>{releaseAvatars();reads.dispose();visibility.disconnect();previousDispose?.();};
     if(!readable&&!historyToggle.checked)add(thread,p('Ключ не позволяет читать комментарии.','muted'));
     thread.addEventListener('scroll',schedulePageLoad,{passive:true});
     historyToggle.addEventListener('change',()=>{
@@ -7758,16 +7907,19 @@ function feedSelection(filter,live,analysis=false,backoff={until:0}){
 function feedTimestamp(value){return timelineTime(value,'notice-time muted');}
 // Count events, not grouped cards. Keep the IDs behind the displayed number
 // so a click cannot acknowledge later arrivals or a different feed filter.
-function feedReadControl(host,alive,filter,selection,mode){
+function feedReadControl(host,alive,filter,selection,mode,seed){
     const w=feedWatch;
     const label=h('span');
     const button=b([h('span',{class:'notification-dot unread','aria-hidden':'true'}),label],
         mark,'quiet feed-mark-read',{hidden:true});
     mode.before(button);
-    let ids=new Map(),firstPage,run=0,saving=false,failed=false;
+    let ids=new Map(seed?.unread),firstPage=seed?.unread?seed.pages[0]:null,run=0,saving=false,failed=false;
+    host.repaintUnread=paint;
     const live=()=>w===feedWatch&&alive();
     function paint(){
         for(const id of w.local)ids.delete(id);
+        host._feedUnread=failed?null:ids;
+        if(host._feedSnapshot)host._feedSnapshot.unread=host._feedUnread;
         button.hidden=!failed&&!ids.size;
         button.disabled=saving;
         const count=unreadCount(ids);
@@ -7840,12 +7992,28 @@ function feedReadControl(host,alive,filter,selection,mode){
         }else paint();
     };
 }
-function notificationsScreen(host,alive){
-    const f=notificationFilters;
+function notificationsScreen(host,alive){renderFeed(host,alive);}
+function renderFeed(host,alive,rail=null){
+    const f=rail?rail.source.context.notifications:notificationFilters;
+    const seed=rail?.seed;
+    const fullComments=seed?.fullComments||new Map();
+    const openNotice=(event,panel='details')=>{
+        if(rail)rail.source.railTop=rail.list.scrollTop;
+        openFeedTask(event,!!rail,panel);
+    };
     const mode=b([ico('compress'),h('span',{text:'Компактно'})],()=>{
         preferences.feedDisplay=preferences.feedDisplay==='full'?'compact':'full';
         syncDisplay();
         if(currentView?.node===host)currentView.key=viewKey();
+        if(rail){
+            rail.source.key=undefined;
+            requestAnimationFrame(()=>{
+                const active=host.querySelector('.rail-notice.active');
+                if(!active||!alive())return;
+                const r=active.getBoundingClientRect(),box=rail.list.getBoundingClientRect();
+                if(r.bottom<box.top||r.top>box.bottom)active.scrollIntoView({block:'nearest'});
+            });
+        }
         persistPreferences(true);
         if(preferences.feedDisplay==='full'){
             for(const node of host.querySelectorAll('.notification-card'))node._loadFullComment?.();
@@ -7860,11 +8028,16 @@ function notificationsScreen(host,alive){
         mode.title=compact?'Показать полный текст':'Включить компактный режим';
     }
     syncDisplay();
-    add(host,quickAccess(newTaskAction()));
-    mountFilters(host,b('Фильтры',notificationFilterForm,'secondary open-filter-form'),stateSwitch(f.category,v=>{f.category=v;runFilter();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);runFilter();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),noticeLegend());
+    if(!rail){
+        add(host,quickAccess(newTaskAction()));
+        mountFilters(host,b('Фильтры',notificationFilterForm,'secondary open-filter-form'),stateSwitch(f.category,v=>{f.category=v;runFilter();},[['active','Активные'],['archive','Архив']]),stateSwitch(f.readed===undefined?'all':String(f.readed),v=>{if(v==='all')delete f.readed;else f.readed=Number(v);runFilter();},[['all','Все'],['0','Непрочитанные'],['1','Прочитанные']]),noticeLegend());
+    }
     host.querySelector(':scope > .filter-results > .filter-reset').before(mode);
     const selection=feedSelection(f,alive);
-    const updateUnread=feedReadControl(host,alive,{...f},selection,mode);
+    const updateUnread=feedReadControl(host,alive,{...f},selection,mode,seed);
+    // Keep the original selection visible when opening a task marks it read.
+    const accepted=new Set(seed?.accepted);
+    const accept=rail&&selection.accept?event=>accepted.has(event)||selection.accept(event):selection.accept;
     const skipped=p('','muted');
     if(selection.prepare){skipped.hidden=true;host.append(skipped);}
     listPage(host,alive,'listNotifications',{query:selection.query},'events',e=>{
@@ -7874,15 +8047,21 @@ function notificationsScreen(host,alive){
         function loadFull(){
             if(!comment||resolved||loading||!alive()||preferences.feedDisplay!=='full')return;
             loading=true;replace(fullState,p('Загружаем полный комментарий…','muted'));
-            void resolveNotificationComment(e,text).then(full=>{
+            const key=JSON.stringify([e.id,e.task_id,e.date,text]);
+            if(!fullComments.has(key)){
+                const job=resolveNotificationComment(e,text);
+                fullComments.set(key,job);
+                job.catch(()=>fullComments.delete(key));
+            }
+            void fullComments.get(key).then(full=>{
                 if(!alive())return;
                 if(full!==null){resolved=true;text=full;replace(detail,markdown(full,true,context()));replace(fullState);V.refresh();}
-                else{resolved=true;replace(fullState,p('Полный комментарий не найден. Показан текст уведомления.','muted'),can('tasks:read')?b('Открыть комментарии',()=>openFeedTask(e,false,'comments'),'quiet'):null);}
+                else{resolved=true;replace(fullState,p('Полный комментарий не найден. Показан текст уведомления.','muted'),can('tasks:read')?b('Открыть комментарии',()=>openNotice(e,'comments'),'quiet'):null);}
             }).catch(error=>{if(alive())replace(fullState,p('Не удалось загрузить полный комментарий: '+errText(error),'muted'),b('Повторить',loadFull,'quiet'));}).finally(()=>{loading=false;});
         }
         // A div avoids nested buttons/links in rendered Markdown. The card still
         // opens the task on click/keyboard; inner links/images keep their own action.
-        const open=()=>{if(e.task_id&&can('tasks:read'))openFeedTask(e);else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
+        const open=()=>{if(e.task_id&&can('tasks:read'))openNotice(e);else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
         const reaction=reactionEvent(e),owner=reaction?.actor||e.owner_id;
         const heading=reaction?[
             row(h('strong',{class:'reaction-event'},reaction.actor?[userBadge(reaction.actor),' '+reaction.phrase]:reaction.title)),
@@ -7892,13 +8071,33 @@ function notificationsScreen(host,alive){
         heading[0].classList.add('notice-action');
         heading[1].classList.add('notice-when');
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),body,e.task_id&&can('tasks:read')?ico('chevron'):null);
+        if(rail){
+            const selected=route.feedId!=null&&String(route.feedId)===String(e.id);
+            node.classList.add('rail-notice');
+            node.dataset.noticeId=String(e.id);
+            if(selected){node.classList.add('active');node.setAttribute('aria-current','page');}
+        }
         const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
         node.feedEntry={id:e.task_id,feedId:e.id,owner,readed:e.readed,title,[pairedNotice]:e[pairedNotice],
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:e.date};
         if(comment){node._loadFullComment=loadFull;if(preferences.feedDisplay==='full')queueMicrotask(loadFull);}
         return node;
-    },{all:shortCalendarPeriod(f),unavailable:selection.unavailable,empty:'Уведомлений нет',prepare:selection.prepare,accept:selection.accept,afterRender(entries,loaded,stream){
-        if(loaded)updateUnread(entries,stream);
+    },{seed,railPane:rail?.list,all:shortCalendarPeriod(f),unavailable:selection.unavailable,empty:'Уведомлений нет',prepare:selection.prepare,accept,afterRender(entries,loaded,stream){
+        if(loaded){
+            updateUnread(entries,stream);
+            const {pages,depth,query,total}=stream;
+            // Do not retain the old DOM or its navigation callbacks in history.
+            if(!rail)accepted.clear();
+            if(accept)for(const page of pages)for(const e of page.items)if(accept(e))accepted.add(e);
+            host._feedSnapshot={pages,depth,query,total,accepted,fullComments,unread:host._feedUnread};
+            if(rail){
+                if(rail.source.feedEvents?.pages?.length!==pages.length)rail.source.key=undefined;
+                if(stream.query&&!window.__fixtureManualPagination)requestAnimationFrame(()=>{
+                    if(alive()&&rail.list.scrollHeight<=rail.list.clientHeight)rail.list.onscroll?.();
+                });
+                rail.source.feedEvents=host._feedSnapshot;
+            }
+        }
         const count=selection.unavailable?.size||0;
         skipped.hidden=!count;
         if(count)skipped.textContent='Не удалось проверить дату создания задач: '+count+'. Их события пропущены.';
@@ -8031,6 +8230,7 @@ function updateReadViews(w,ids){
     if(w.counted)w.count=unreadCount(w.counted);
     if(w.truncated){w.countAt=0;w.next=0;void scanNotifications();}
     for(const node of app.querySelectorAll('.feed-count'))node.replaceWith(unreadBadge());
+    app.querySelector('.rail-feed-view')?.repaintUnread?.();
     for(const item of app.querySelectorAll('.rail-notice')){
         const entry=item.feedEntry;
         if(entry&&notificationState({id:entry.feedId,readed:entry.readed,[pairedNotice]:entry[pairedNotice]})==='local-read')
@@ -8269,7 +8469,7 @@ async function receiveNotificationInbox(){
     if(!me||profileBusy||activeModal)return;const epoch=session;try{const result=await native('takeNotificationInbox');if(result?.show&&epoch===session&&me&&can('notifications:read')&&route.name!=='notifications')go('notifications');}catch{}
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
-async function notificationFilterForm(){
+async function notificationFilterForm(onApply){
     const epoch=session,view=screenEpoch;
     await directory({freshPeople:true});
     if(epoch!==session||view!==screenEpoch)return;
@@ -8289,6 +8489,7 @@ async function notificationFilterForm(){
     ],v=>{
         if((v.task_created_period||v.task_created_from||v.task_created_to)&&!can('tasks:read'))throw Error('Для отбора по задачам нужен доступ tasks:read.');
         for(const key of ['types[]','owner_id[]'])if(!v[key]?.length)delete v[key];
+        if(typeof onApply==='function')return onApply({...v,limit:30});
         for(const k of Object.keys(f))delete f[k];
         Object.assign(f,v,{limit:30});
         runFilter();
