@@ -686,6 +686,49 @@ with sync_playwright() as pw:
     expect(button('Жирный')).to_be_hidden()
     editor.click()
     expect(button('Жирный')).to_be_visible()
+    storage=editor.locator('..').locator('textarea.markdown-storage')
+    expect(editor).to_have_attribute('data-empty','true')
+    assert editor.evaluate("el=>getComputedStyle(el,'::before').position")== 'absolute'
+    editor.press('Enter')
+    expect(editor).to_have_attribute('data-empty','false')
+    expect(storage).to_have_value('\n')
+    page.keyboard.insert_text('Тест')
+    expect(storage).to_have_value('\nТест')
+    editor.press('Control+a')
+    editor.press('Backspace')
+    expect(editor).to_have_attribute('data-empty','true')
+    page.keyboard.insert_text('А')
+    editor.press('Backspace')
+    expect(storage).to_have_value('')
+    expect(editor).to_have_attribute('data-empty','true')
+    assert editor.evaluate('''el=>{
+        const selection=getSelection();
+        if(!selection.isCollapsed||!el.contains(selection.anchorNode))return false;
+        const before=document.createRange();
+        before.setStart(el,0);
+        before.setEnd(selection.anchorNode,selection.anchorOffset);
+        return !before.toString()&&!before.cloneContents().querySelector('br');
+    }''')
+    page.keyboard.insert_text('Один')
+    editor.press('Enter')
+    page.keyboard.insert_text('Два')
+    expect(storage).to_have_value('Один\nДва')
+    editor.press('Shift+Enter')
+    page.keyboard.insert_text('Три')
+    expect(storage).to_have_value('Один\nДва\nТри')
+    assert editor.evaluate('''el=>{
+        const lines=['Один','Два','Три'].map(word=>{
+            const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+            for(let n=walker.nextNode();n;n=walker.nextNode()){
+                const i=n.data.indexOf(word);
+                if(i<0)continue;
+                const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+1);
+                return r.getBoundingClientRect().top;
+            }
+        });
+        const step=parseFloat(getComputedStyle(el).lineHeight);
+        return lines.slice(1).every((y,i)=>Math.abs(y-lines[i]-step)<2);
+    }''')
     long_comment='Один\nДва\nТри\nЧетыре'
     editor.fill(long_comment)
     expand_comment=page.locator('.comment-composer .writer-toggle')

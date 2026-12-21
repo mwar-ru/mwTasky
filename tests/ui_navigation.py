@@ -139,9 +139,16 @@ with sync_playwright() as pw:
     assert page.evaluate('window.__motionEvents.includes("exit")'),page.evaluate('window.__motionEvents')
     page.wait_for_timeout(400)
     page.evaluate('window.__motionEvents=[];document.activeElement?.blur()')
+    page.evaluate('window.__refreshTop=window.__oldRow.getBoundingClientRect().top')
     before=len(requests('listTasks'))
     page.keyboard.press('F5')
-    expect(page.get_by_role('status').filter(has_text='Обновлено')).to_be_visible()
+    expect(page.locator('.content[data-refresh-state="done"]')).to_have_count(1)
+    expect(page.locator('.refresh-complete')).to_have_count(0)
+    assert row(5513).evaluate('''node=>{
+        const r=node.getBoundingClientRect();
+        return node===window.__oldRow && node.classList.contains('refresh-outline') &&
+            Math.abs(r.top-window.__refreshTop)<1 && getComputedStyle(node).transform==='none';
+    }''')
     page.wait_for_function('n=>window.__requests.filter(r=>r.operation==="listTasks").length>n',arg=before)
     expect(page.locator('.pull-indicator')).to_have_count(0)
     assert page.evaluate('window.__motionEvents.length')==0

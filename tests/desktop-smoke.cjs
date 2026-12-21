@@ -97,7 +97,7 @@ const deadline=Date.now()+60000;
  win.focus();win.webContents.focus();
  win.webContents.sendInputEvent({type:'keyDown',keyCode:'R',modifiers:['control']});
  win.webContents.sendInputEvent({type:'keyUp',keyCode:'R',modifiers:['control']});
- await wait('!!document.querySelector(".refresh-complete")');
+ await wait('!!document.querySelector(".content[data-refresh-state=done]")');
  const summary=await js('window.TaskyDesktop.request("profiles",{action:"list"})');assert.ok(summary.ok);assert.equal(summary.value.profiles[0].userName,'CI User');assert.equal(Object.hasOwn(summary.value.profiles[0],'token'),false);assert.equal(fs.readFileSync(path.join(dir,'connections.enc')).includes(Buffer.from('fixture-desktop-token')),false);
  const scope=await js('window.TaskyDesktop.request("uiState",{action:"read",expectedProfileId:"different"})');assert.equal(scope.ok,false);
  const desktopSettings=await js('window.TaskyDesktop.request("desktopSettings",{action:"read"})');assert.equal(desktopSettings.ok,true);assert.equal(desktopSettings.value.autoCheckUpdates,true);assert.equal(desktopSettings.value.autoDownloadUpdates,false);assert.equal(desktopSettings.value.autoInstallUpdates,false);
