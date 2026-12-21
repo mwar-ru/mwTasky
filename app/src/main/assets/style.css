@@ -1862,9 +1862,9 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .rich-editor:not([contenteditable=true]) .remove-inline-image {display:none}
 .rich-editor p:has(> :is(.inline-image,.editor-pending-image):first-child) {padding-inline-end:6px}
 .task-description .markdown .inline-image {width:100%}
-:is([data-small-description-images=true] .task-description,[data-small-comment-images=true] :is(.comment-list,.comment-editor)) :is(.inline-image,.editor-pending-image) {width:min(112px,100%);margin-inline-end:2px}
-:is([data-small-description-images=true] .task-description,[data-small-comment-images=true] :is(.comment-list,.comment-editor)) :is(.attachment-preview,.pending-inline-preview img) {max-height:80px}
-:is([data-small-description-images=true] .task-description,[data-small-comment-images=true] :is(.comment-list,.comment-editor)) .markdown :is(.inline-image,.editor-pending-image) + br:has(+ :is(.inline-image,.editor-pending-image)) {display:none}
+:is([data-small-description-images=true] :is(.task-description,.compose-description),[data-small-comment-images=true] :is(.comment-list,.comment-editor)) :is(.inline-image,.editor-pending-image) {width:min(112px,100%);margin-inline-end:2px}
+:is([data-small-description-images=true] :is(.task-description,.compose-description),[data-small-comment-images=true] :is(.comment-list,.comment-editor)) :is(.attachment-preview,.pending-inline-preview img) {max-height:80px}
+:is([data-small-description-images=true] :is(.task-description,.compose-description),[data-small-comment-images=true] :is(.comment-list,.comment-editor)) .markdown :is(.inline-image,.editor-pending-image) + br:has(+ :is(.inline-image,.editor-pending-image)) {display:none}
 
 #app.page-shell.in-ai > .topbar:has(> .ai-chat-options) {
   display:flex;
@@ -2551,3 +2551,14 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 @media (prefers-reduced-motion:reduce) {
   .refresh-outline:not(:focus-visible) { animation:none; outline-color:var(--accent); }
 }
+
+.compose-description .markdown .inline-image,
+.rich-editor .editor-pending-image {width:100%}
+.rich-editor .pending-inline-preview,
+.rich-editor .local-image-open {display:block;width:100%;min-width:0;margin:0;padding:0;border:0;background:transparent}
+.rich-editor .local-image-open .attachment-preview {display:block;width:100%;max-height:min(360px,48vh);min-height:0;overflow:hidden}
+.rich-editor .local-image-open .attachment-preview.inline-preview-zoom img {max-width:none;max-height:none}
+.rich-editor .local-image-open .attachment-preview:not(.inline-preview-zoom) img {margin:auto;max-height:min(360px,48vh)}
+:is([data-small-description-images=true] :is(.task-description,.compose-description),
+    [data-small-comment-images=true] :is(.comment-editor,[data-comment-input]))
+.rich-editor .local-image-open .attachment-preview:not(.inline-preview-zoom) img {max-height:80px}

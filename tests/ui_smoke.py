@@ -865,6 +865,13 @@ with sync_playwright() as pw:
     expect(page.locator('.picked-files [data-presentation=image]').get_by_text('capture.png',exact=True)).to_be_visible()
     expect(page.locator('.picked-files .row')).to_have_count(1)
     expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
+    pending_preview=editor.locator('.pending-inline-preview')
+    expect(pending_preview.locator('.inline-preview-zoom')).to_be_visible()
+    page.evaluate("document.documentElement.dataset.smallCommentImages='true'")
+    expect(pending_preview.locator('.inline-preview-zoom')).to_have_count(0)
+    expect(pending_preview.locator('img')).to_be_visible()
+    page.evaluate("document.documentElement.dataset.smallCommentImages='false'")
+    expect(pending_preview.locator('.inline-preview-zoom')).to_be_visible()
     # Insert another image after the existing text, then type a caption after it.
     editor.evaluate("el=>{el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'second.webp',{type:'image/webp'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.picked-files [data-presentation=image]').get_by_text('second.webp',exact=True)).to_be_visible()

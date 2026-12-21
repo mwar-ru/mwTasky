@@ -2897,7 +2897,7 @@ function closeImageScreen(){
     if(viewer.trigger?.isConnected)viewer.trigger.focus({preventScroll:true});
     schedulePageLoad();
 }
-function imageViewer(task,file,url,title,trigger=document.activeElement){
+function imageViewer(task,file,url,title,trigger=document.activeElement,localSrc=null){
     if(profileBusy)return;
     closeImageScreen();
     const epoch=session,name=title||file?.name||'Изображение';
@@ -2907,7 +2907,7 @@ function imageViewer(task,file,url,title,trigger=document.activeElement){
     let gestures=null;
     const reset=b('Сброс',()=>gestures?.reset(),'quiet',{'aria-label':'Сбросить масштаб',disabled:true});
     const returnButton=b(ico('back'),back,'icon-btn',{'aria-label':'Назад',title:'Назад'});
-    const action=file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary'):
+    const action=localSrc?null:file?b('Скачать оригинал',()=>downloadFile(task.id,file),'secondary'):
         b('Копировать ссылку',()=>native('copy',{text:url}).then(()=>toast('Ссылка скопирована')).catch(e=>toast(errText(e))),'secondary');
     const screen=h('section',{class:'image-screen','aria-label':'Просмотр изображения'},
         h('header',{class:'image-screen-header'},returnButton,h('h1',{text:name,title:name})),body,
@@ -2922,7 +2922,7 @@ function imageViewer(task,file,url,title,trigger=document.activeElement){
         gestures?.dispose();gestures=null;
         zoom.disabled=true;reset.disabled=true;zoom.value=100;percent.textContent='100%';replace(body,busyBox());
         try{
-            const src=await resolvedPreview(task,file,url,false);
+            const src=localSrc||await resolvedPreview(task,file,url,false);
             if(epoch!==session||activeImageScreen?.node!==screen)return;
             const image=h('img',{src,alt:name,draggable:'false'});
             replace(body,image);zoom.disabled=false;reset.disabled=false;
@@ -2936,6 +2936,36 @@ function imageViewer(task,file,url,title,trigger=document.activeElement){
     void load();
 }
 const inlineGestures=new Map();let inlineCleanup=null;
+// Small previews are plain buttons. Only the full viewer handles zoom there.
+function attachPreviewZoom(preview,image,reset){
+    let gestures=null;
+    function detach(){
+        gestures?.dispose();gestures=null;
+        preview.classList.remove('inline-preview-zoom','zoomed');
+        preview.style.removeProperty('aspect-ratio');
+        for(const key of ['transform','width','height'])image.style.removeProperty(key);
+        reset.hidden=true;
+    }
+    function sync(){
+        if(!image.naturalWidth||!preview.contains(image))return;
+        const settings=document.documentElement.dataset;
+        const small=preview.closest('.comment-list,.comment-editor,[data-comment-input]')?
+            settings.smallCommentImages==='true':
+            settings.smallDescriptionImages==='true'&&!!preview.closest('.task-description,.compose-description');
+        if(small){if(gestures)detach();return;}
+        if(gestures)return;
+        preview.style.aspectRatio=image.naturalWidth+' / '+image.naturalHeight;
+        preview.classList.add('inline-preview-zoom');
+        gestures=imageGestures(preview,image,null,null,{inline:true,onZoom:scale=>{reset.hidden=scale<=1.001;}});
+    }
+    const controller={reset:()=>gestures?.reset(),sync,dispose:detach};
+    trackInlineGesture(preview,controller);
+    sync();
+    return controller;
+}
+new MutationObserver(()=>{
+    for(const ctrl of inlineGestures.values())ctrl.sync();
+}).observe(document.documentElement,{attributes:true,attributeFilter:['data-small-description-images','data-small-comment-images']});
 function trackInlineGesture(node,controller){
     inlineGestures.set(node,controller);
     if(!inlineCleanup)inlineCleanup=new MutationObserver(()=>{for(const [el,ctrl] of inlineGestures)if(!el.isConnected&&!allViews().some(v=>v.valid&&v.node.contains(el))){ctrl.dispose();inlineGestures.delete(el);}});
@@ -3044,7 +3074,7 @@ function imageTile(task,file,url,title){
         try{const src=await resolvedPreview(task,file,url,true);
             if(epoch!==session||!tile.isConnected)return;
             const image=h('img',{src,alt:name,decoding:'async',draggable:'false'});
-            const prepare=()=>{if(epoch!==session||!tile.isConnected||!image.naturalWidth||gestures)return;preview.style.aspectRatio=image.naturalWidth+' / '+image.naturalHeight;preview.classList.add('inline-preview-zoom');gestures=imageGestures(preview,image,null,null,{inline:true,onZoom:scale=>{reset.hidden=scale<=1.001;}});trackInlineGesture(preview,gestures);};
+            const prepare=()=>{if(epoch!==session||!tile.isConnected||!image.naturalWidth||gestures)return;gestures=attachPreviewZoom(preview,image,reset);};
             image.addEventListener('load',prepare,{once:true});loaded=true;replace(preview,image);if(image.complete)prepare();loadButton.hidden=true;
         }catch(e){if(epoch===session&&tile.isConnected){replace(preview,ico('image'),h('span',{text:'Превью недоступно: '+errText(e),title:errText(e)}));loadButton.hidden=false;loadButton.textContent='Повторить превью';loadButton.dataset.previewFailed='true';}}
         finally{loading=false;loadButton.disabled=false;}
@@ -4112,7 +4142,28 @@ function picker({multiple=false,photo=false,accumulate=false}={}){
     const paste=b('Вставить из буфера',()=>pasteAction?.(),'quiet full hidden');
     function remove(f){if(f.uploadedLink||f.uploadUncertain)toast('Уже отправленный файл может остаться во вложениях задачи.');selected=selected.filter(x=>x.id!==f.id);release([f.id]);if(editor&&f.presentation==='image'){editor.value=editor.value.replace(pendingImagePattern(),(m,id)=>id===String(f.id)?'':m);editor.dispatchEvent(new Event('input',{bubbles:true}));}render();}
     function render(){replace(box,...selected.map(f=>h('div',{class:'row','data-presentation':f.presentation},ico(f.presentation==='image'?'image':'file'),div('grow',h('strong',{text:f.name}),p((f.presentation==='image'?'Изображение':'Документ')+' · '+(f.size>=0?(f.size/1048576).toFixed(2)+' МБ':f.mime)+(f.uploadedLink?' · Уже загружен':f.uploadUncertain?' · Проверьте вложения задачи':''),'muted')),b('×',()=>{if(!busy&&!loading)remove(f);},'icon-btn',{'aria-label':'Удалить '+f.name}))));}
-    function previewLocal(root){for(const node of root.querySelectorAll('[data-pending-attachment]')){const f=selected.find(x=>String(x.id)===node.dataset.pendingAttachment);if(!f)continue;if(f.previewSrc){if(!node.querySelector('img'))replace(node,h('img',{src:f.previewSrc,alt:f.name,draggable:'false'}));continue;}if(f.previewFailed){replace(node,ico('image'),h('span',{text:f.name+' · Предпросмотр недоступен'}));continue;}if(!f.previewPending){f.previewPending=true;runPreviewRequest(()=>native('previewImage',{local_file_id:f.id,thumbnail:true}),epoch).then(v=>{if(disposed||epoch!==session||!selected.includes(f))return;if(!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v?.data_url||''))throw Error('Некорректное превью');f.previewSrc=v.data_url;}).catch(()=>{f.previewFailed=true;}).finally(()=>{f.previewPending=false;if(!disposed&&epoch===session&&selected.includes(f))editor?.__refreshMarkdownPreview?.();});}}}
+    function previewLocal(root){for(const node of root.querySelectorAll('[data-pending-attachment]')){const f=selected.find(x=>String(x.id)===node.dataset.pendingAttachment);if(!f)continue;if(f.previewSrc){
+            if(!node.querySelector('img')){
+                const image=h('img',{alt:f.name,draggable:'false',decoding:'async'});
+                const preview=h('span',{class:'attachment-preview'},image);
+                const open=b(preview,event=>{
+                    event.preventDefault();event.stopPropagation();
+                    imageViewer(null,null,null,f.name,event.currentTarget,f.previewSrc);
+                },'local-image-open',{'aria-label':'Просмотр '+f.name});
+                let controller;
+                const reset=b('Сбросить масштаб',event=>{
+                    event.preventDefault();event.stopPropagation();controller?.reset();
+                },'quiet inline-zoom-reset',{'aria-label':'Сбросить масштаб превью '+f.name});
+                reset.hidden=true;
+                replace(node,open,reset);
+                image.addEventListener('load',()=>{
+                    if(!disposed&&epoch===session&&node.isConnected&&node.contains(image))
+                        controller=attachPreviewZoom(preview,image,reset);
+                },{once:true});
+                image.src=f.previewSrc;
+            }
+            continue;
+        }if(f.previewFailed){replace(node,ico('image'),h('span',{text:f.name+' · Предпросмотр недоступен'}));continue;}if(!f.previewPending){f.previewPending=true;runPreviewRequest(()=>native('previewImage',{local_file_id:f.id,thumbnail:true}),epoch).then(v=>{if(disposed||epoch!==session||!selected.includes(f))return;if(!/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(v?.data_url||''))throw Error('Некорректное превью');f.previewSrc=v.data_url;}).catch(()=>{f.previewFailed=true;}).finally(()=>{f.previewPending=false;if(!disposed&&epoch===session&&selected.includes(f))editor?.__refreshMarkdownPreview?.();});}}}
     function onTextChanged(){if(!editor)return;const present=new Set(pendingIds(editor.value));const removed=selected.filter(f=>f.presentation==='image'&&!present.has(String(f.id)));if(!removed.length)return;selected=selected.filter(f=>!removed.includes(f));release(removed.map(f=>f.id));if(removed.some(f=>f.uploadedLink||f.uploadUncertain))toast('Уже загруженные файлы остались во вложениях задачи.');render();}
     function addMarkers(next){const images=next.filter(f=>f.presentation==='image');if(!editor||!images.length)return;const start=selection?.start??editor.selectionStart,end=selection?.end??editor.selectionEnd;const before=editor.value.slice(0,start),after=editor.value.slice(end);const chunk=images.map(pendingImageMarker).join('\n');if(editor.maxLength>0&&before.length+chunk.length+after.length>editor.maxLength)throw Error('Достигнут лимит текста');return {start,end,chunk};}
     async function accept(fs,source='auto'){if(!Array.isArray(fs)||!fs.length)return;fs=[...new Map(fs.map(f=>[f.id,f])).values()];if(disposed||epoch!==session){await release(fs.map(x=>x.id));return;}if(fs.some(f=>f.size===0)){await release(fs.map(f=>f.id));throw Error('Пустой файл. Выберите файл или скопируйте изображение заново.');}if(photo&&fs.some(f=>!['image/jpeg','image/png'].includes(f.mime))){await release(fs.map(x=>x.id));throw Error('Требуется JPEG или PNG');}if(accumulate)fs=fs.filter(f=>!selected.some(x=>x.id===f.id));const room=accumulate?10-selected.length:multiple?10:1;if(fs.length>room){await release(fs.map(x=>x.id));throw Error('Можно прикрепить не более '+(multiple?10:1)+' файлов');}const old=selected;const next=fs.map(f=>({...f,source,presentation:photo?'image':attachmentPresentation(f)}));let placement;try{placement=addMarkers(next);}catch(e){await release(next.map(f=>f.id));throw e;}selected=accumulate?[...selected,...next]:next;if(!accumulate)await release(old.filter(x=>!next.some(f=>f.id===x.id)).map(x=>x.id));if(placement){editor.setRangeText(placement.chunk,placement.start,placement.end,'end');selection={start:editor.selectionStart,end:editor.selectionEnd};editor.dispatchEvent(new Event('input',{bubbles:true}));editor.__showMarkdownPreview?.();editor.__caretAfterImage?.(next.filter(f=>f.presentation==='image').at(-1)?.id);}render();}

@@ -387,6 +387,35 @@ with sync_playwright() as pw:
     chooser.click()
     expect(stage301).to_have_count(0)
     expect(draft.get_by_label('Оценка',exact=True)).to_be_hidden()
+    # A local image must work before the draft has a task ID.
+    body=draft.locator('.compose-description .rich-editor')
+    body.click()
+    body.evaluate('''el=>{
+        const dt=new DataTransfer();
+        dt.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII='),c=>c.charCodeAt(0))],'draft.png',{type:'image/png'}));
+        el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
+    }''')
+    local=body.locator('.pending-inline-preview')
+    expect(local.locator('.inline-preview-zoom img')).to_be_visible()
+    local.locator('.inline-preview-zoom').evaluate('''el=>{
+        const r=el.getBoundingClientRect();
+        const touch=(type,id,x)=>el.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,
+            pointerType:'touch',pointerId:id,clientX:r.left+r.width/2+x,clientY:r.top+r.height/2}));
+        touch('pointerdown',1,-15);touch('pointerdown',2,15);
+        touch('pointermove',2,50);touch('pointerup',2,50);touch('pointerup',1,-15);
+    }''')
+    expect(local.locator('.inline-zoom-reset')).to_be_visible()
+    page.evaluate("document.documentElement.dataset.smallDescriptionImages='true'")
+    expect(local.locator('.inline-preview-zoom')).to_have_count(0)
+    expect(local.locator('img')).to_be_visible()
+    expect(local.locator('.inline-zoom-reset')).to_be_hidden()
+    local.locator('.local-image-open').click()
+    expect(page.locator('.image-viewer img')).to_be_visible()
+    page.locator('.image-screen-header button').click()
+    page.evaluate("document.documentElement.dataset.smallDescriptionImages='false'")
+    expect(local.locator('.inline-preview-zoom')).to_be_visible()
+    body.locator('.remove-inline-image').click()
+    expect(local).to_have_count(0)
     button('Отмена').click()
     check_header();open_filters()
     page.evaluate("""window.__fixtureExtraNotifications=[
