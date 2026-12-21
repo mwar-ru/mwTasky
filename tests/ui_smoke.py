@@ -1884,7 +1884,14 @@ with sync_playwright() as pw:
     rail.get_by_role('button',name='К ленте',exact=True).click()
     expect(main_mode).to_have_attribute('aria-pressed','false')
     desktop_page.get_by_role('navigation',name='Разделы').get_by_role('button',name='Настройки',exact=True).click()
-    desktop_page.locator('.menu-item').filter(has_text='Настройки ленты').click()
+    # Desktop preview has no Electron bridge. Report rendering failures before clicking the menu.
+    settings=desktop_page.locator('.content')
+    entry=settings.locator('[data-settings-entry="Настройки ленты"]')
+    entry.or_(settings.locator('.error:visible')).first.wait_for()
+    assert not desktop_errors, desktop_errors
+    assert not settings.locator('.error:visible').count(), settings.inner_text()
+    expect(settings.locator('.app-version')).to_contain_text(' · ПК · ')
+    entry.click()
     share=desktop_page.get_by_role('checkbox',name='Общие фильтры и режим отображения для обеих лент')
     expect(share).not_to_be_checked()
     share.check()

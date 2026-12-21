@@ -8762,7 +8762,7 @@ async function applicationSettings(){
 }
 function retryMediaAfterNetwork(){V.reset();V.refresh();refreshBackoffUntil=0;if(preferences.autoImagePreviews!==false)for(const button of document.querySelectorAll('[data-preview-failed]'))button.click();void refreshCurrent();}
 function versionFootnote(){
-    const os=desktop?({win32:'Windows',darwin:'macOS'}[desktopBridge.platform]||'Linux'):'Android';
+    const os=desktop?({win32:'Windows',darwin:'macOS',linux:'Linux'}[desktopBridge?.platform]||'ПК'):'Android';
     const node=p('mwTasky'+(appVersion?' '+appVersion:'')+' · '+os+' · API 2.0.0 · независимое приложение','footnote app-version');
     let taps=[];
     node.onclick=e=>{
