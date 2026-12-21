@@ -1341,7 +1341,7 @@ html:has(#app.page-shell), body:has(#app.page-shell) {overflow:hidden}
 .task-details-pane {container-type:inline-size}
 .task-workspace[data-panel=details] > .task-thread-pane,
 .task-workspace[data-panel=comments] > .task-details-pane {display:none}
-.task-thread-scroll > .comment-list {gap:6px}
+.task-thread-scroll > .comment-list {gap:3px}
 .task-thread-scroll .task-history-event {padding-block:5px}
 .task-history-event pre {margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 @container task-page (min-width:800px) {
@@ -2562,3 +2562,34 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 :is([data-small-description-images=true] :is(.task-description,.compose-description),
     [data-small-comment-images=true] :is(.comment-editor,[data-comment-input]))
 .rich-editor .local-image-open .attachment-preview:not(.inline-preview-zoom) img {max-height:80px}
+
+/* Compact timeline rows, scoped to the task thread and outside the composer. */
+.task-thread-scroll > .comment-list > .card.thread-comment {
+  padding:4px 8px 6px;gap:3px;min-width:0;
+}
+.thread-comment .thread-comment-head {flex-wrap:nowrap;gap:6px;line-height:1.22}
+.thread-comment-head > .avatar {width:26px;height:26px;font-size:11px}
+.thread-comment-head > strong {min-width:0;font-size:13px;overflow-wrap:anywhere}
+.thread-comment-head .comment-clock {font-size:11px;white-space:nowrap;flex:none}
+.thread-comment-actions {display:flex;align-items:center;margin-inline-start:auto;flex:none;gap:2px}
+.thread-comment-actions > button {
+  width:30px;height:30px;min-height:0;padding:0;flex:none;background:transparent;
+}
+.thread-comment-actions .icon-svg {width:16px;height:16px}
+.thread-comment-actions .quiet {color:var(--muted)}
+.thread-comment-actions .danger-text {color:var(--red)}
+.thread-comment-actions > button:is(:hover,:focus-visible) {background:var(--element-hover)}
+.thread-comment-actions > .quiet:is(:hover,:focus-visible) {color:var(--accent-ink)}
+@media (pointer:coarse) {
+  .thread-comment-actions > button {width:36px;height:36px}
+}
+.thread-comment > .markdown {line-height:1.4}
+.thread-comment > .markdown:empty {display:none}
+.thread-comment > .markdown > :is(p,ul,ol,blockquote,pre,h3,h4,h5,h6) {margin-block:0 4px}
+.thread-comment > .markdown > :last-child {margin-bottom:0}
+.thread-comment > .reply-quote {padding:4px 7px;min-height:0;gap:1px 5px;line-height:1.25}
+.thread-comment > .comment-reactions {gap:3px;margin:0}
+.comment-list > .timeline-day {padding-block:1px;line-height:1.25}
+.comment-list > .thread-new-divider {line-height:17px}
+.content .comment-list > .card.task-history-event {padding:4px 5px 4px 7px;gap:0 4px}
+.comment-list .task-history-event .event-copy {gap:1px}

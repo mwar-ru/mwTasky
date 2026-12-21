@@ -757,6 +757,16 @@ with sync_playwright() as pw:
     expect(reply_banner).to_be_visible()
     original = comment_list.locator(':scope > [data-list-key]').filter(has=button('Ответить')).first
     expect(reply_banner.locator('.user-name')).to_have_text(original.locator('.user-name').first.inner_text())
+    assert original.evaluate('''card=>{
+        const head=card.querySelector('.thread-comment-head');
+        const actions=head.querySelector('.thread-comment-actions');
+        const style=getComputedStyle(card);
+        const box=head.getBoundingClientRect();
+        return parseFloat(style.paddingTop)<=6 && parseFloat(style.paddingBottom)<=6 &&
+            parseFloat(style.rowGap)<=4 && card.scrollWidth<=card.clientWidth+1 &&
+            actions.getBoundingClientRect().right<=box.right+1 &&
+            actions.getBoundingClientRect().bottom<=box.bottom+1;
+    }''')
     original_time=original.locator('.comment-clock')
     expect(original_time).to_have_text(re.compile(r'^\d{2}:\d{2}$'))
     expect(reply_banner.locator('time')).to_have_text(original_time.inner_text())
