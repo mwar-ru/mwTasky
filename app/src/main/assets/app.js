@@ -2,6 +2,24 @@
 (() => {
 const A=window.TaskyAPI, app=document.getElementById('app');
 const desktopBridge=window.TaskyDesktop||null, desktop=!!desktopBridge||window.__taskyDesktopPreview===true;
+const windowTask=desktopBridge?.taskId||0;
+if(windowTask)document.documentElement.classList.add('single-task');
+// Catch clicks on row whitespace too, without stealing timer or status actions.
+if(desktopBridge)document.addEventListener('click',event=>{
+    if(!separateTaskClick()||!me||profileBusy)return;
+    const target=event.target;
+    const row=target.closest('[data-task-row-id]');
+    if(!row||target.closest('a,button,input,textarea,select,[role=button],[contenteditable=true]'))return;
+    event.preventDefault();event.stopPropagation();openSeparateTask(row.dataset.taskRowId);
+},true);
+function separateTaskClick(){
+    const e=window.event;
+    return desktopBridge&&e?.type==='click'&&e.button===0&&(e.ctrlKey||desktopBridge.platform==='darwin'&&e.metaKey);
+}
+function openSeparateTask(id,comments=false,readOnOpen=false){
+    if(!can('tasks:read'))return toast('Нет доступа к задачам');
+    void native('taskWindow',{taskId:Number(id),comments,readOnOpen,expectedProfileId:activeProfileId}).catch(e=>toast(errText(e)));
+}
 let desktopStorageWarning='';
 if(desktop)document.documentElement.classList.add('tasky-desktop');
 let sequence=0, pending=new Map(), session=0, dataRevision=0, me=null, route={name:'tasks'}, history=[], screenEpoch=0, activeModal=null, busy=false, loadingLogin=false;
@@ -427,7 +445,7 @@ async function call(id, args = {}, force = false,monitor=false) {
     const work = (async () => {
         const result = normalizeResponse(await native('send', request));
         if (epoch !== session) throw Error('Сессия изменена');
-        if(id==='listNotifications'&&args.query?.category==='active'&&!args.query.before_id&&!monitor&&result.events)hearFeed(result.events);
+        if(!windowTask&&id==='listNotifications'&&args.query?.category==='active'&&!args.query.before_id&&!monitor&&result.events)hearFeed(result.events);
         if (get) {
             if (revision === dataRevision) {
                 remember(result, id, timerVersion);
@@ -750,6 +768,7 @@ async function logout() {
     } finally { endProfileTransition(transition); }
 }
 function login(error = '', stored = false) {
+    if(windowTask){replace(app,div('error',error||'Подключение недоступно'),b('Закрыть',()=>window.close(),'quiet'));return;}
     screenEpoch++;
     app.classList.remove('page-shell','desktop-session','desktop-companion-open','side-layout','side-compact','has-timer-dock','dock-collapsed');
     replace(app, div('login-wrap', div('login-logo', '✓'), H('Tasky — ваши подключения', 1),
@@ -785,6 +804,7 @@ function safeScreen(value){
     return screen;
 }
 function rememberScreen(){
+    if(windowTask)return;
     if(!me||!activeProfileId)return;
     const screen=safeScreen(route);
     try{if(screen)localStorage.setItem(resumeKey(),JSON.stringify(screen));}catch{}
@@ -844,6 +864,10 @@ async function startSession(data, profileId, resume=false) {
             feedWatch.local=new Set(saved.ids||[]);
         }catch{if(epoch!==session)return;toast('Не удалось загрузить локальные отметки прочтения.');}
     }
+    if(windowTask){
+        route={name:'task',id:windowTask,panel:desktopBridge.comments?'comments':'details'};
+        draw({readOnOpen:desktopBridge.readOnOpen});loadTimer();return;
+    }
     const resuming=resume&&resumeScreen();
     draw({resuming});
     if(can('notifications:read')&&!window.__fixtureDisableAutoRefresh){
@@ -890,7 +914,7 @@ async function connectionsScreen(host, alive) {
 }
 async function boot() {
     let showUpdateHistory=false,historyEpoch=session;
-    receiveTaskLink();
+    if(!windowTask)receiveTaskLink();
     const epoch = session;
     try {
         const state = await native('boot');
@@ -907,7 +931,10 @@ async function boot() {
         const started=startSession(data,result.profileId||activeProfileId,true);
         historyEpoch=session;
         await started;
-    } catch (error) { if (epoch === session) login(errText(error), true); }
+    } catch (error) {
+        if(windowTask)replace(app,div('error',errText(error)),b('Повторить',boot,'secondary'));
+        else if (epoch === session) login(errText(error), true);
+    }
     finally{if(showUpdateHistory&&historyEpoch===session)void updateHistory();}
 }
 window.taskySessionInvalidated = async message => {
@@ -1038,6 +1065,10 @@ function sameDestination(next){
 }
 function go(name,args={},replaceHistory=false,applyViewState,root=false){
     if(!me||profileBusy)return;
+    if(windowTask&&name!=='task'){toast('Этот раздел доступен в основном окне');return;}
+    if(name==='task'&&(windowTask?Number(args.id)!==windowTask:separateTaskClick())){
+        openSeparateTask(args.id,args.panel==='comments',!!args.sourceNotice&&unreadHere(args.sourceNotice));return;
+    }
     const next=normalizedRoute(name,args);
     // A feed click is a one-time action. Never persist it in the route or replay on refresh.
     const readOnOpen=name==='task'&&next.sourceNotice&&unreadHere(next.sourceNotice);
@@ -1082,6 +1113,7 @@ function back() {
     if (activeModal) { if (!busy) closeModal(); return true; }
     if(route.name==='aiSettings'&&currentView?.aiSettingsBack){currentView.aiSettingsBack();return true;}
     if(currentView?.beforeLeave?.(back))return true;
+    if(windowTask){window.close();return true;}
     if (history.length) {
         persistCurrentUi();
         leaveView();
@@ -1536,6 +1568,7 @@ function feedCompanion(recent=route.name!=='task'){
     return panel;
 }
 function desktopCompanion(){
+    if(windowTask)return null;
     if(can('tasks:read')&&(route.name==='notifications'||(route.name==='task'&&route.fromFeed&&history.at(-1)?.feedEvents)))return feedCompanion();
     if(!can('tasks:read'))return null;
     if(route.name!=='task')return feedCompanion();
@@ -1555,7 +1588,7 @@ function desktopCompanion(){
     if(!selected.length)add(list,empty('Откройте список задач, чтобы переключаться между ними здесь.'));
     return panel;
 }
-function refreshDesktopCompanion(){if(!desktop||route.name!=='task'||app.querySelector('.feed-companion,.rail-resize:active'))return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;resizableRail(next);if(old)old.replaceWith(next);else app.append(next);sizeRail(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
+function refreshDesktopCompanion(){if(windowTask||!desktop||route.name!=='task'||app.querySelector('.feed-companion,.rail-resize:active'))return;const old=app.querySelector('.desktop-companion'),next=desktopCompanion();if(!next)return;if(old?.dataset.signature===next.dataset.signature)return;const scroll=old?.querySelector('.desktop-companion-list')?.scrollTop||0;resizableRail(next);if(old)old.replaceWith(next);else app.append(next);sizeRail(next);next.querySelector('.desktop-companion-list').scrollTop=scroll;}
 // Navigation belongs to the scrolling pane, not to an individual list page.
 // Keep controls outside the scrollable content so they never extend its height.
 let releaseScrollControls=()=>{};
@@ -1650,7 +1683,7 @@ function renderShell(main){
     if(desktop){app.classList.add('desktop-session');app.classList.toggle('desktop-companion-open',!!companion);}
     const scroll=div('page-scroll',main);
     scroll.addEventListener('scroll',schedulePageLoad,{passive:true});
-    replace(app,header(),scroll,nav(),companion);
+    replace(app,header(),scroll,windowTask?null:nav(),companion);
     releaseScrollControls=attachScrollControls(scroll);
     for(const tile of main.querySelectorAll('[data-preview-pending]'))observePreview(tile);
     paintBoardHeader(main);mountPageAction(main);mountTaskHeader(main);syncLayout();syncFilterHeader(main);schedulePageLoad();
@@ -1923,7 +1956,7 @@ function mountTaskHeader(main){
         trackTaskHeader(head,slot);
         head.querySelector(':scope > .task-more-control')?.remove();
         head.querySelector(':scope > .task-copy-link')?.remove();
-        head.querySelector('.ai-toggle').before(main._taskLink,main._taskMenu);
+        head.querySelector('.ai-toggle,.task-window-close').before(main._taskLink,main._taskMenu);
     }
 }
 function header(){
@@ -1957,6 +1990,10 @@ function header(){
         if(create)watchCreationWidth(head,create);
     }else if(hasFilters)head.append(headerSearch());
     else if(!task)head.querySelector('.topbar-main').append(headerSearch());
+    if(windowTask){
+        head.append(b(ico('close'),back,'icon-btn task-window-close',{'aria-label':'Закрыть окно задачи'}));
+        return head;
+    }
     head.append(b(aiGlyph(),()=>aiToggle().catch(e=>toast(errText(e))),'ai-toggle',{'aria-label':'AI-анализ'}));
     aiMarkRunning(head);
     void aiRestoreUnread();
@@ -2399,7 +2436,7 @@ function searchRank(doc,needle,global){
     })))?0.5:0;
 }
 function openSearchResult(doc){
-    if(aiPanel)aiClose();
+    if(aiPanel&&!separateTaskClick())aiClose();
     const {field,item:t}=doc;
     if(field==='users')return personDetail(t);
     if(field==='projects')return go('board',{id:t.id});
@@ -2521,7 +2558,7 @@ function headerSearch(){
     let timer;
     function open(){
         clearTimeout(timer);dismissSearch?.();
-        if(parseTaskLink(input.value)){if(aiPanel)aiClose();queueTaskLink(input.value);}
+        if(parseTaskLink(input.value)){if(aiPanel&&!separateTaskClick())aiClose();queueTaskLink(input.value);}
         else if(input.value.trim())runHeaderSearch(input,true);
         else input.focus();
     }
@@ -2571,9 +2608,14 @@ async function copyTaskLink(task) {
 function queueTaskLink(url) {
     const link=parseTaskLink(url);
     if(!link){toast('Укажите ссылку Tasky вида https://домен.tasky.online/tasks/…');return false;}
+    if(windowTask||separateTaskClick()){
+        if(workspaceDomain(me?.account?.domain)!==link.domain){toast('Откройте нужное рабочее пространство в основном окне');return false;}
+        openSeparateTask(link.id);return true;
+    }
     taskLinkSequence++;queuedTaskLink=link; presentedLink=null; presentTaskLink(); return true;
 }
 async function openVerifiedTask(id,stillCurrent,report=toast){
+    if(separateTaskClick()){openSeparateTask(id);return;}
     const epoch=session;
     try{
         if(!can('tasks:read'))throw Error('У этого подключения нет права чтения задач.');
@@ -4713,7 +4755,7 @@ function taskActions(task,details=false,historyToggle=null) {
     }
     if(historyToggle)actions.unshift(h('label',{class:'choice'},historyToggle,'События в комментариях'));
     if (can('tasks:write')) {
-        if(can('tasks:read'))actions.push(b('Копировать задачу',()=>taskForm(null,null,null,null,task.id),'secondary full'));
+        if(!windowTask&&can('tasks:read'))actions.push(b('Копировать задачу',()=>taskForm(null,null,null,null,task.id),'secondary full'));
         if (!details && (task.state !== 'review' || canReviewTask(task))) {
             const target = task.state === 'done' ? 'open' : 'done';
             actions.push(b(task.state === 'done' ? 'Открыть заново' : task.state === 'review' ? 'Принять' : 'Завершить',
@@ -4729,7 +4771,7 @@ function taskActions(task,details=false,historyToggle=null) {
             b('Изменить название', () => editTaskField(task.id, 'title'), 'secondary full'),
             b('Изменить статус', () => taskStateForm(task), 'secondary full'));
     }
-    if(can('tasks:delete'))actions.push(b('Удалить задачу',()=>confirmAction('Удалить задачу #'+task.id+'?','Задача, история, комментарии и файлы будут удалены безвозвратно. Подзадачи останутся.',()=>mutate('deleteTask',{path:{task_id:task.id}},()=>tab('tasks'))),'danger-outline full'));
+    if(can('tasks:delete'))actions.push(b('Удалить задачу',()=>confirmAction('Удалить задачу #'+task.id+'?','Задача, история, комментарии и файлы будут удалены безвозвратно. Подзадачи останутся.',()=>mutate('deleteTask',{path:{task_id:task.id}},()=>windowTask?window.close():tab('tasks'))),'danger-outline full'));
     modal('Задача #' + task.id, stack(p(task.title, 'muted'), actions))?.classList.add('task-actions-menu');
 }
 function taskStateForm(task) {
@@ -4983,6 +5025,7 @@ async function startDockTask({id,profile}){
     }catch{void loadTimer(true);}
 }
 function refreshTimerDock() {
+    if(windowTask)return;
     const previous=app.querySelector('.timer-dock'),slot=app.querySelector('.sidebar-timer-slot'),side=sideLayout(),compact=compactSidebar();
     const model=me?displayedTimer():null;
     if(desktopBridge&&activeProfileId){
@@ -5265,7 +5308,7 @@ window.addEventListener('focus', resumeTimerSync);
 document.addEventListener('visibilitychange', resumeTimerSync);
 setInterval(tickTimerCounters, 1000);setInterval(tickDeadlines,1000);setInterval(hydrateLoadedActivity,900);setInterval(reloadSharedPreferences,2000);
 window.taskyRefreshNow=refreshCurrent;
-if(!window.__fixtureDisableAutoRefresh){setInterval(refreshCurrent,15000);setInterval(scanNotifications,5000);}
+if(!window.__fixtureDisableAutoRefresh){setInterval(refreshCurrent,15000);if(!windowTask)setInterval(scanNotifications,5000);}
 function stateSwitch(current,setter,labels=states){return div('chips',labels.map(([value,title])=>b(title,()=>setter(value),'filter-chip '+(current===value?'selected':''))));}
 function applyTaskPreset(preset) {
     if (!taskPresets.some(([key]) => key === preset)) return;
@@ -5987,7 +6030,7 @@ function countedSection(label,count,action){
 }
 function taskProjectRow(link,content,remove){
     const title='Открыть доску · '+projectName(link.project_id);
-    return div('linked-row task-project-row',content,can('projects:read')?b(ico('board'),()=>go('board',{id:link.project_id,stageId:link.stage_id}),'project-board-shortcut',{'aria-label':title,title}):null,remove?b(ico('trash'),remove,'remove-project',{'aria-label':'Убрать из задачи проект '+projectName(link.project_id)}):null);
+    return div('linked-row task-project-row',content,!windowTask&&can('projects:read')?b(ico('board'),()=>go('board',{id:link.project_id,stageId:link.stage_id}),'project-board-shortcut',{'aria-label':title,title}):null,remove?b(ico('trash'),remove,'remove-project',{'aria-label':'Убрать из задачи проект '+projectName(link.project_id)}):null);
 }
 function taskProperty(title, value, action, accessibleName) {
     const content = [h('span', {class:'label', text:title}), h('strong', {}, value instanceof Node ? value : String(value??'—')), action ? ico('chevron') : null];
@@ -6365,6 +6408,10 @@ async function taskScreen(host, alive, currentRoute) {
     const result = await call('getTask', {path:{task_id:currentRoute.id}});
     if (!alive()) return;
     const task = result.task;
+    if(windowTask&&task){
+        if(Number(task.id)!==windowTask)throw Error('Получена другая задача');
+        document.title='#'+windowTask+' · '+task.title+' — mwTasky';
+    }
     if (!task) throw Object.assign(Error('Карточка задачи отсутствует в ответе'),{status:404});
     if(desktop&&currentView?.node===host&&host.isConnected)refreshDesktopCompanion();
     const owner=currentView;if(owner&&owner.node===host)owner.watches.push({id:'getTask',args:{path:{task_id:currentRoute.id}},value:JSON.stringify(result)});
@@ -6379,7 +6426,7 @@ async function taskScreen(host, alive, currentRoute) {
     const titleNode=draft?draft.title():h('h2',{class:'task-name grow',text:task.title||'Без названия'});
     const taskHeader=div('task-header',
         div('task-control-row',writable?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>changeState(target),'task-state-control',{'aria-label':completeLabel,title:completeLabel,'aria-pressed':String(target==='open')}):null,inlineTaskTimer(task)),
-        div('task-title-row row',titleNode,headerSearch()),
+        div('task-title-row row',titleNode,windowTask?null:headerSearch()),
         h('span',{class:'muted task-number',text:'#'+task.id}));
     host._taskLink=b(ico('link'),()=>copyTaskLink(task),'task-edit-control task-copy-link',{'aria-label':'Копировать ссылку на задачу',title:'Копировать ссылку на задачу'});
     host._taskMenu=b(ico('more'),()=>taskActions(task,true,historyToggle),'task-edit-control task-more-control',{'aria-label':'Действия с задачей #'+task.id,title:'Действия с задачей'});
@@ -6391,7 +6438,11 @@ async function taskScreen(host, alive, currentRoute) {
     const thread=div('task-thread-scroll'),timeline=div('task-thread-pane',thread);
     const workspace=div('task-workspace',details,timeline);
     thread.addEventListener('scroll',()=>{
-        host.classList.toggle('thread-scrolled',thread.scrollTop>0);
+        // Removing the top inset increases the viewport. Never let this
+        // change consume the entire scroll range and reset scrollTop to zero.
+        const inset=parseFloat(getComputedStyle(host).paddingTop)||0;
+        const overflow=thread.scrollHeight-thread.clientHeight;
+        host.classList.toggle('thread-scrolled',thread.scrollTop>0&&overflow>inset+4);
     },{passive:true});
     workspace.dataset.panel=initial;
     const detailsTab=b('Карточка',()=>switchPanel('details'),'segment');
@@ -6433,7 +6484,7 @@ async function taskScreen(host, alive, currentRoute) {
     }
     commentsPanel(timeline,thread,alive,task,historyToggle);
     const subtasks = new Map((result.linked?.subtasks || []).map(item => [String(item.id), item]));
-    add(main, card(countedSection('Подзадачи',task.subtasks?.length||0, writable ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
+    add(main, card(countedSection('Подзадачи',task.subtasks?.length||0, writable&&!windowTask ? b('+ Добавить', () => taskForm(null, task.id), 'quiet') : null),
         (task.subtasks || []).length ? task.subtasks.map(id => b([
             div('grow', h('strong', {text:subtasks.get(String(id))?.title || 'Задача #' + id}),
                 subtasks.get(String(id))?.state ? status(subtasks.get(String(id)).state) : null), ico('chevron')
@@ -6958,7 +7009,9 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     });
     const readable=can('comments:read');
     const historyQuery=()=>historyToggle.checked?{limit:30}:null;
+    if(windowTask)owner.feedBoundary??={};
     const reads=threadReadTracker(thread,task.id,owner.feedBoundary);
+    if(windowTask)owner.readFromFeed=()=>reads.openFromFeed();
     // Only after getTask succeeds. Visible comments retain their normal new-items divider.
     if(owner.readOnOpen&&!host.getClientRects().length)reads.openFromFeed();
     owner.readOnOpen=false;
@@ -8549,7 +8602,12 @@ async function reportFilter(r){
     filterForm('Период и фильтры',fields,v=>{if(project){route={...r,query:v};runFilter();}else setReportPreset('custom',v);},{submit:'Показать',intro:!project&&current.preset==='current'?'Ручные даты закрытия применяются ко всем выбранным статусам. Для открытых задач без ограничения по дате используйте готовый пресет.':undefined});
 }
 
-if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='feedTick')void scanNotifications();else if(kind==='feedArrived'){if(value.profile===activeProfileId)hearFeed(value.events,true);}else if(kind==='startDockTask')void startDockTask(value);else if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
+if(desktopBridge)desktopBridge.onSignal((kind,value)=>{if(kind==='taskReads'){
+    if(feedWatch&&value?.profile===activeProfileId)updateReadViews(feedWatch,value.ids);
+}else if(kind==='taskReadOnOpen'&&windowTask)currentView?.readFromFeed?.();
+else if(kind==='taskChanged'){
+    if(value===activeProfileId){cache.clear();activityCache.clear();void refreshCurrent();}
+}else if(kind==='feedTick')void scanNotifications();else if(kind==='feedArrived'){if(value.profile===activeProfileId)hearFeed(value.events,true);}else if(kind==='startDockTask')void startDockTask(value);else if(kind==='aiChunk')aiReceive(value);else if(kind==='manualRefresh')void refreshPage();else if(kind==='pause'){window.taskyPause();persistCurrentUi();}else if(kind==='resume')window.taskyResume();else if(kind==='link')window.taskyLinkAvailable();else if(kind==='notification')window.taskyNotificationAvailable();else if(kind==='timerChanged')loadTimer(true);else if(kind==='networkRestored')retryMediaAfterNetwork();else if(kind==='profileConfigChanged'){sharedReload=true;void reloadSharedPreferences();}else if(kind==='openUpdateSettings')void updateSettings();else if(kind==='updateProgress'||kind==='updateState'){void readUpdateState();}else if(kind==='invalidated')window.taskySessionInvalidated(value);});
 let aiPanel=null, aiView=null, aiOpening=0, aiDatabase=null, aiRestoredProfile=null;
 const aiJobs=new Map(), aiRunning=new Map();
 const aiUnread=new Map();
@@ -10586,8 +10644,8 @@ function aiRender(){
     requestAnimationFrame(markSeen);
 }
 
-aiStore().catch(()=>{});
-if(desktopBridge)try{
+if(!windowTask)aiStore().catch(()=>{});
+if(desktopBridge&&!windowTask)try{
     const percent=Number(localStorage.getItem('mwTaskyScale'));
     if(percent>=75&&percent<=150)void native('interfaceScale',{percent}).catch(()=>{});
 }catch{}

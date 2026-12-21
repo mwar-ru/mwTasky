@@ -872,6 +872,23 @@ with sync_playwright() as pw:
     expect(pending_preview.locator('img')).to_be_visible()
     page.evaluate("document.documentElement.dataset.smallCommentImages='false'")
     expect(pending_preview.locator('.inline-preview-zoom')).to_be_visible()
+    # A two-pixel scroll range must not collapse the tab inset.
+    assert page.locator('.task-thread-scroll').evaluate('''pane=>{
+        const host=pane.closest('.task-detail');
+        const prior=host.classList.contains('thread-scrolled');
+        try {
+            host.classList.remove('thread-scrolled');
+            Object.defineProperties(pane,{
+                scrollHeight:{configurable:true,value:pane.clientHeight+2},
+                scrollTop:{configurable:true,value:2}
+            });
+            pane.dispatchEvent(new Event('scroll'));
+            return !host.classList.contains('thread-scrolled');
+        } finally {
+            delete pane.scrollHeight;delete pane.scrollTop;
+            host.classList.toggle('thread-scrolled',prior);
+        }
+    }''')
     # Insert another image after the existing text, then type a caption after it.
     editor.evaluate("el=>{el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'second.webp',{type:'image/webp'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.picked-files [data-presentation=image]').get_by_text('second.webp',exact=True)).to_be_visible()

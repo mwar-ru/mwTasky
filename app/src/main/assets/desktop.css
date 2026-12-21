@@ -156,3 +156,7 @@
 .tasky-desktop .content.task-detail .task-detail-grid { grid-template-columns:minmax(0,1fr); gap:8px; }
 @container (min-width:660px) { .tasky-desktop .content.task-detail .task-detail-grid { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); } }
 .tasky-desktop .content.task-detail .task-detail-grid .task-detail-side { padding:0; border:0; }
+
+html.single-task #app.page-shell.desktop-session {padding:0!important;--side-nav:0px;--desktop-nav:0px;--bottom-nav-height:0px}
+.single-task .task-window-close {grid-column:-2/-1;grid-row:1;align-self:center}
+.single-task .task-topbar .brand-mark {pointer-events:none}

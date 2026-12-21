@@ -31,6 +31,7 @@ function run(options={}){
     let win=null,tray=null,vault=null,quitting=false,quittingRequested=false,photoSources=new Map(),avatarCache=new Map(),avatarPending=new Map(),files=new Map(),imports=new Map();
     const importRoot=path.join(app.getPath('userData'),'attachment-cache');
     let testNotice=null,uiReadBase=null,lastSharedPoll=0,timerNotification=null,timerRetryAt=0;
+    const taskWindows=new Map();
     const aiRequests=new Map();
     let generation=0,controller=new AbortController(),authBusy=false,dialogBusy=false,polling=false,nextPoll=0,pollTimer,notification=null,notificationInbox=false,taskUrl=parseIncoming(process.argv),updateBusy=false,updateTimer=null,updateNotice=null,updateProgress=null,lastUpdateNotice="",lastNetworkError="",wasOnline=true;
     const signal=(kind,value)=>{if(win&&!win.isDestroyed())win.webContents.send('tasky:signal',kind,value);};
@@ -101,7 +102,10 @@ function run(options={}){
     function beginImport(p){const mime=validMime(p.mime)?p.mime.toLowerCase():'application/octet-stream',name=P.safeName(p.name);if(!Number.isSafeInteger(p.size)||p.size<0||p.size>N.fileLimit(mime)||files.size+imports.size>=50)throw Error('File selection limit');const id=crypto.randomUUID(),target=path.join(importRoot,id);fs.mkdirSync(importRoot,{recursive:true,mode:0o700});fs.closeSync(fs.openSync(target,'wx',0o600));imports.set(id,{id,path:target,name,mime,size:p.size,written:0,temporary:true});return {id};}
     function appendImport(p){const item=imports.get(p.id);if(!item||p.offset!==item.written||typeof p.data!=='string'||p.data.length>524288||!p.data.length||p.data.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(p.data))throw Error('Invalid file chunk');const bytes=Buffer.from(p.data,'base64');if(item.written+bytes.length>item.size)throw Error('File size limit');fs.appendFileSync(item.path,bytes);item.written+=bytes.length;return {written:item.written};}
     function finishImport(p){const item=imports.get(p.id);if(!item||item.written!==item.size)throw Error('Invalid file size');const st=fs.statSync(item.path);if(st.size!==item.size)throw Error('Invalid file size');imports.delete(p.id);files.set(p.id,{...item,mtimeMs:st.mtimeMs});return metadata(item);}
-    function resetSession(){dockTask=null;clearFiles();uiReadBase=null;lastSharedPoll=0;controller.abort();aiRequests.clear();controller=new AbortController();generation++;timerController.reset();timerRetryAt=0;photoSources=new Map();avatarCache=new Map();avatarPending=new Map();files=new Map();nextPoll=0;closeNotice();syncTray();const p=vault.active();if(p?.photo)photoSources.set(p.userId,p.photo);if(p?.sharedConfig?.folder)syncShared(p.id,false);}
+    function resetSession(){
+        for(const entry of taskWindows.values())entry.window.destroy();
+        taskWindows.clear();
+        dockTask=null;clearFiles();uiReadBase=null;lastSharedPoll=0;controller.abort();aiRequests.clear();controller=new AbortController();generation++;timerController.reset();timerRetryAt=0;photoSources=new Map();avatarCache=new Map();avatarPending=new Map();files=new Map();nextPoll=0;closeNotice();syncTray();const p=vault.active();if(p?.photo)photoSources.set(p.userId,p.photo);if(p?.sharedConfig?.folder)syncShared(p.id,false);}
     function syncShared(id,notify=true){const p=vault.get(id);if(!p?.sharedConfig?.folder)return;try{const candidate=structuredClone(p);const result=C.sync(candidate);const before=JSON.stringify([p.uiState,p.feed?.settings,p.sharedConfig]);if(before!==JSON.stringify([candidate.uiState,candidate.feed?.settings,candidate.sharedConfig]))vault.transaction(()=>{const q=vault.get(id);q.uiState=candidate.uiState;q.feed=candidate.feed;q.sharedConfig=candidate.sharedConfig;});if(result.changed&&vault.active()?.id===id){nextPoll=0;if(!P.settings(vault.get(id).feed?.settings).enabled)closeNotice();if(notify)signal('profileConfigChanged');}}catch(e){try{const error='Не удалось синхронизировать внешний конфиг. Проверьте папку, доступ и формат файла.';if(p.sharedConfig.error!==error){vault.transaction(()=>{vault.get(id).sharedConfig.error=error;});}}catch{}}}
     function scoped(p,command){const current=vault.active();const expected=p.expectedProfileId;const bootMe=command==='send'&&p.operation==='getMe'&&expected==null;const noProfile=['logout','release'].includes(command)||(['uiState','timerHistory'].includes(command)&&p.action==='read');if(!current){if(noProfile&&expected==null)return null;throw Error('No active connection');}if(expected!==current.id&&!bootMe)throw Error('Connection changed');return current;}
     function checkScope(id,epoch){if(generation!==epoch||vault.active()?.id!==id)throw Error('Connection changed');}
@@ -375,7 +379,7 @@ function run(options={}){
             return {revealed:true};
         }finally{revealing=false;}
     }
-    async function dispatch(command,p={}){if(!p||typeof p!=='object'||Array.isArray(p)||Buffer.byteLength(JSON.stringify(p))>2*1024*1024)throw Error('Invalid bridge request');const profile=SCOPED.has(command)?scoped(p,command):vault.active(),id=profile?.id,epoch=generation;
+    async function dispatch(command,p={},child=null){if(!p||typeof p!=='object'||Array.isArray(p)||Buffer.byteLength(JSON.stringify(p))>2*1024*1024)throw Error('Invalid bridge request');const profile=SCOPED.has(command)?scoped(p,command):vault.active(),id=profile?.id,epoch=generation;
         switch(command){
         case 'desktopMenuPalette':{
             if(!['light','dark','system'].includes(p.mode)||!['light','dark'].every(k=>p[k]&&['background','foreground'].every(c=>typeof p[k][c]==='string'&&/^#[0-9a-f]{6}$/i.test(p[k][c]))))throw Error('Invalid menu palette');
@@ -409,7 +413,12 @@ function run(options={}){
                 case 'togglefullscreen':win.setFullScreen(!win.isFullScreen());break;
                 default:throw Error('Invalid desktop menu action');
             }return {done:true};}
-        case 'boot':return {...snapshot(),appVersion:app.getVersion(),openUpdateHistory:shouldOpenUpdateHistory(),historyFrom:vault.state.updateHistoryVersion||''};
+        case 'taskWindow':return openTaskWindow(p);
+        case 'boot':if(child){
+            const state=snapshot();
+            return {...state,profiles:state.profiles.filter(item=>item.id===child.profile),appVersion:app.getVersion(),openUpdateHistory:false};
+        }
+            return {...snapshot(),appVersion:app.getVersion(),openUpdateHistory:shouldOpenUpdateHistory(),historyFrom:vault.state.updateHistoryVersion||''};
         case 'connectionNotice':{
             const saved=vault.state.noticeUrl||'';
             if(p.action==='device')return {os:os.type(),version:os.release(),architecture:process.arch,
@@ -441,7 +450,15 @@ function run(options={}){
             if(p.action==='reveal')return revealKey(p.id);
             if(p.action==='legacy'||p.action==='removeLegacy')return snapshot();throw Error('Invalid profile action');}
         case 'logout':if(authBusy)throw Error('Connection verification in progress');vault.logout();resetSession();return {done:true};
-        case 'send':return send(p,profile,epoch);
+        case 'send':{
+            const result=await send(p,profile,epoch);
+            if(epoch===generation&&p.method!=='GET'&&result.status>=200&&result.status<300){
+                if(child)signal('taskChanged',id);
+                for(const other of taskWindows.values())if(other!==child&&!other.window.isDestroyed())
+                    other.window.webContents.send('tasky:signal','taskChanged',id);
+            }
+            return result;
+        }
         case 'avatar':return avatar(p.user_id,id,epoch);
         case 'timerHistory':if(p.action==='read')return {task_id:profile?.extras?.lastTimerTaskId||null};if(p.action==='write'&&!P.pos(p.task_id))throw Error('Invalid task ID');if(!['write','clear'].includes(p.action))throw Error('Invalid action');return vault.transaction(()=>{const e=vault.get(id).extras||={};e.lastTimerTaskId=p.action==='write'?p.task_id:null;return {saved:true};});
         case 'aiStop':{
@@ -471,7 +488,33 @@ function run(options={}){
                 if(request&&aiRequests.get(p.job)===request)aiRequests.delete(p.job);
             }
         }
-        case 'uiState':if(p.action==='read'){if(profile?.sharedConfig?.folder)syncShared(id,false);uiReadBase=C.cleanUI(profile?.uiState);return {state:profile?.uiState||{}};}if(p.action!=='write'||!p.state||typeof p.state!=='object'||Array.isArray(p.state)||Buffer.byteLength(JSON.stringify(p.state))>1024*1024)throw Error('Invalid saved state');{const input=C.cleanUI(p.state);vault.transaction(()=>{const q=vault.get(id);q.uiState=q.sharedConfig?.folder?C.mergeUI(q.uiState,uiReadBase||q.uiState,input):input;});uiReadBase=input;syncShared(id);return {saved:true};}
+        case 'uiState':{
+            if(p.action==='read'){
+                if(!child&&profile?.sharedConfig?.folder)syncShared(id,false);
+                const state=profile?.uiState||{};
+                if(child)child.base=C.cleanUI(state);else uiReadBase=C.cleanUI(state);
+                return {state};
+            }
+            if(p.action!=='write'||!p.state||typeof p.state!=='object'||Array.isArray(p.state)||Buffer.byteLength(JSON.stringify(p.state))>1024*1024)throw Error('Invalid saved state');
+            const input=C.cleanUI(p.state),base=child?child.base:uiReadBase;
+            if(child&&!base)throw Error('Task window not ready');
+            vault.transaction(()=>{
+                const q=vault.get(id),current=C.cleanUI(q.uiState);
+                const merged=child?{...current}:q.sharedConfig?.folder?C.mergeUI(current,base||current,input):{...input};
+                // Each renderer writes only drafts it has actually edited.
+                for(const key of ['drafts','descriptionDrafts']){
+                    const map={...current[key]},before=base?.[key]||{},after=input[key];
+                    for(const k of new Set([...Object.keys(before),...Object.keys(after)])){
+                        if(child&&k!==String(child.id)||JSON.stringify(before[k])===JSON.stringify(after[k]))continue;
+                        if(after[k])map[k]=after[k];else if(JSON.stringify(map[k])===JSON.stringify(before[k]))delete map[k];
+                    }
+                    merged[key]=map;
+                }
+                q.uiState=merged;
+            });
+            if(child)child.base=input;else{uiReadBase=input;syncShared(id);}
+            return {saved:true};
+        }
         case 'profileConfig':{if(p.action==='read')return C.status(profile);if(p.action==='sync'){syncShared(id);return C.status(vault.get(id));}if(p.action==='disconnect'){vault.transaction(()=>{delete vault.get(id).sharedConfig;});return C.status(vault.get(id));}if(p.action!=='choose')throw Error('Invalid profile config action');if(dialogBusy)throw Error('File dialog already open');dialogBusy=true;try{const result=await dialog.showOpenDialog(win,{title:'Папка внешнего конфига профиля',properties:['openDirectory','createDirectory']});checkScope(id,epoch);if(result.canceled||!result.filePaths[0])return C.status(profile);const folder=await fsp.realpath(result.filePaths[0]);checkScope(id,epoch);vault.transaction(()=>{const q=vault.get(id);if(q.sharedConfig?.folder!==folder)q.sharedConfig={folder};});syncShared(id);return C.status(vault.get(id));}finally{dialogBusy=false;}}
         case 'trayTask':{
             const t=p.task;
@@ -528,10 +571,14 @@ function run(options={}){
                 });
                 syncTray();
                 if(!vault.get(id).feed.pending.length)closeNotice();
+                const update={profile:id,ids:p.ids};
+                if(child)signal('taskReads',update);
+                for(const other of taskWindows.values())if(other!==child&&!other.window.isDestroyed())
+                    other.window.webContents.send('tasky:signal','taskReads',update);
                 return {ok:true};
             }
             if(p.action==='acknowledge'){const through=profile.feed?.sequence||0;acknowledge(id,through);return deviceSnapshot(vault.get(id));}if(p.action==='write'){vault.transaction(()=>{const f=vault.get(id).feed||={},before=P.settings(f.settings),cfg=P.settings(p.settings);f.settings=cfg;f.configVersion=(f.configVersion||0)+1;if(!before.enabled&&cfg.enabled){f.baseline=false;f.watermark='';f.atWatermark=[];}});syncShared(id);nextPoll=0;if(!P.settings(vault.get(id).feed.settings).enabled)closeNotice();else void poll();syncTray();}else if(p.action==='check'){nextPoll=0;await poll();checkScope(id,epoch);}else if(p.action==='test'){if(!Notification.isSupported())throw Error('System notification unavailable');const object=new Notification({title:'mwTasky',body:'Проверка системных уведомлений',icon:nativeImage.createFromBuffer(iconPng(64))});testNotice=object;object.on('failed',()=>{if(vault.get(id))try{vault.transaction(()=>{(vault.get(id).feed||={}).error='Системное уведомление не доставлено';});}catch{}});object.show();}else if(p.action!=='read')throw Error('Invalid action');return deviceSnapshot(vault.get(id));}
-        case 'pick':{if(dialogBusy)throw Error('File dialog already open');dialogBusy=true;try{const result=await dialog.showOpenDialog(win,{title:'Выбрать файлы',properties:['openFile',...(p.multiple?['multiSelections']:[])],filters:p.photo?[{name:'Изображения',extensions:['jpg','jpeg','png']}]:undefined});checkScope(id,epoch);if(result.canceled)return [];if(result.filePaths.length>10||files.size+imports.size+result.filePaths.length>50)throw Error('File selection limit');const selected=[];for(const raw of result.filePaths){const real=await fsp.realpath(raw),st=await fsp.stat(real),mime=N.mimeFor(real);if(!st.isFile()||st.size>N.fileLimit(mime)||p.photo&&!['image/png','image/jpeg'].includes(mime))throw Error('Unsupported file or file too large');selected.push({id:crypto.randomUUID(),path:real,name:P.safeName(path.basename(real)),mime,size:st.size,mtimeMs:st.mtimeMs});}checkScope(id,epoch);for(const file of selected)files.set(file.id,file);return selected.map(({id,name,mime,size})=>({id,name,mime,size}));}finally{dialogBusy=false;}}
+        case 'pick':{if(dialogBusy)throw Error('File dialog already open');dialogBusy=true;try{const result=await dialog.showOpenDialog(child?.window||win,{title:'Выбрать файлы',properties:['openFile',...(p.multiple?['multiSelections']:[])],filters:p.photo?[{name:'Изображения',extensions:['jpg','jpeg','png']}]:undefined});checkScope(id,epoch);if(result.canceled)return [];if(result.filePaths.length>10||files.size+imports.size+result.filePaths.length>50)throw Error('File selection limit');const selected=[];for(const raw of result.filePaths){const real=await fsp.realpath(raw),st=await fsp.stat(real),mime=N.mimeFor(real);if(!st.isFile()||st.size>N.fileLimit(mime)||p.photo&&!['image/png','image/jpeg'].includes(mime))throw Error('Unsupported file or file too large');selected.push({id:crypto.randomUUID(),path:real,name:P.safeName(path.basename(real)),mime,size:st.size,mtimeMs:st.mtimeMs});}checkScope(id,epoch);for(const file of selected)files.set(file.id,file);return selected.map(({id,name,mime,size})=>({id,name,mime,size}));}finally{dialogBusy=false;}}
         case 'importFile':if(p.action==='taskImage'){
             if(!P.pos(p.task_id)||!P.pos(p.file_id))throw Error('Invalid attachment ID');
             const address=P.BASE+'/tasks/'+p.task_id+'/files/'+p.file_id;
@@ -548,6 +595,58 @@ function run(options={}){
         case 'previewImage':{if(p.local_file_id!==undefined){const f=files.get(p.local_file_id);if(!f||!Number.isSafeInteger(f.size)||f.size<1||f.size>15*1024*1024)throw Error('File selection expired');const st=await fsp.stat(f.path);if(!st.isFile()||st.size!==f.size||st.mtimeMs!==f.mtimeMs)throw Error('Selected file changed');const blob=await fs.openAsBlob(f.path,{type:f.mime});const bytes=Buffer.from(await blob.arrayBuffer());checkScope(id,epoch);if(bytes.length!==f.size)throw Error('Selected file changed');return {data_url:N.encodePreview(nativeImage,bytes,{thumbnail:true})};}const attachment=Object.hasOwn(p,'task_id');if(attachment&&(!P.pos(p.task_id)||!P.pos(p.file_id)))throw Error('Invalid file ID');const url=attachment?P.BASE+'/tasks/'+p.task_id+'/files/'+p.file_id:p.url;const data_url=await N.preview(nativeImage,url,{token:attachment?profile.token:null,attachment,onlyTasky:!attachment&&p.allowExternal!==true,thumbnail:p.thumbnail===true,resolveImage:p.resolveImage===true,signal:controller.signal});checkScope(id,epoch);return p.resolveImage===true?data_url:{data_url};}
         default:throw Error('Unknown bridge command');}
     }
+    function childCommand(entry,command,p){
+        if(entry.epoch!==generation||entry.profile!==vault.active()?.id||authBusy)throw Error('Connection changed');
+        if(command==='send'){
+            const prefix='/v2/tasks/'+entry.id;
+            const url=new URL(p.url);
+            if(p.method!=='GET'&&(url.origin!=='https://api.tasky.online'||!(url.pathname===prefix||url.pathname.startsWith(prefix+'/'))))
+                throw Error('Action outside current task');
+            return;
+        }
+        if(['boot','taskWindow','avatar','uiState','copy','previewImage','pick','importFile','clipboardFiles','release','openWeb','timerHistory'].includes(command))return;
+        if(['projectIconImport','timerDock'].includes(command)&&p.action==='read')return;
+        if(command==='deviceNotifications'&&['localReads','markRead'].includes(p.action))return;
+        throw Error('Unavailable in task window');
+    }
+    function openTaskWindow(p){
+        const id=p.taskId,profile=vault.active();
+        if(authBusy||!profile||profile.id!==p.expectedProfileId||!Number.isSafeInteger(id)||id<1)throw Error('Invalid task or connection');
+        const existing=taskWindows.get(id)?.window;
+        if(existing&&!existing.isDestroyed()){
+            if(existing.isMinimized())existing.restore();
+            if(p.readOnOpen)existing.webContents.send('tasky:signal','taskReadOnOpen');
+            existing.show();existing.focus();return {opened:true};
+        }
+        const child=new BrowserWindow({parent:win,modal:false,title:'mwTasky · #'+id,width:1050,height:780,
+            minWidth:360,minHeight:420,show:false,icon:nativeImage.createFromBuffer(iconPng()),
+            webPreferences:{preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,
+                webSecurity:true,nodeIntegration:false,webviewTag:false,allowRunningInsecureContent:false,
+                devTools:!app.isPackaged,additionalArguments:['--mwtasky-task='+id,'--mwtasky-panel='+(p.comments?'comments':'details'),
+                    '--mwtasky-read='+(p.readOnOpen?'yes':'no')]}});
+        const entry={id,window:child,profile:profile.id,epoch:generation};
+        taskWindows.set(id,entry);
+        const wc=child.webContents;
+        child.setMenuBarVisibility(false);
+        wc.setWindowOpenHandler(()=>({action:'deny'}));
+        for(const name of ['will-navigate','will-redirect','will-attach-webview'])wc.on(name,e=>e.preventDefault());
+        wc.on('before-input-event',(e,k)=>{
+            if(k.type==='keyDown'&&(k.control||k.meta)&&k.code==='KeyR'){
+                e.preventDefault();if(!k.isAutoRepeat)wc.send('tasky:signal','manualRefresh');
+            }
+        });
+        child.once('ready-to-show',()=>{if(!child.isDestroyed())child.show();});
+        child.on('close',e=>{
+            if(quitting||entry.flushed)return;
+            e.preventDefault();
+            if(entry.closing)return;
+            entry.closing=true;
+            Promise.race([wc.executeJavaScript('Promise.resolve(window.taskyPersist?.())'),new Promise(resolve=>setTimeout(resolve,3000))])
+                .catch(()=>{}).finally(()=>{entry.flushed=true;if(!child.isDestroyed())child.close();});
+        });
+        child.on('closed',()=>{if(taskWindows.get(id)===entry)taskWindows.delete(id);});
+        return child.loadURL(HOME).then(()=>({opened:true}),error=>{if(!child.isDestroyed())child.destroy();throw error;});
+    }
     function createWindow(){const icon=nativeImage.createFromBuffer(iconPng());win=new BrowserWindow({title:'mwTasky',width:1280,height:840,minWidth:320,minHeight:360,show:false,icon,webPreferences:{autoplayPolicy:'no-user-gesture-required',preload:path.join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,webviewTag:false,allowRunningInsecureContent:false,devTools:!app.isPackaged}});const wc=win.webContents;
         wc.on('before-input-event',(event,input)=>{
             if(input.type!=='keyDown'||input.alt||input.shift||input.isComposing)return;
@@ -557,7 +656,10 @@ function run(options={}){
         });
         wc.setWindowOpenHandler(()=>({action:'deny'}));wc.on('will-navigate',e=>e.preventDefault());wc.on('will-redirect',e=>e.preventDefault());wc.on('will-attach-webview',e=>e.preventDefault());win.on('close',e=>{if(!quitting){e.preventDefault();if(appPrefs().closeToTray&&tray&&!tray.isDestroyed()){signal('pause');win.hide();}else void requestQuit();}});win.on('closed',()=>{win=null;});win.on('hide',()=>signal('pause'));win.on('minimize',()=>signal('pause'));win.on('show',()=>signal('resume'));win.on('restore',()=>signal('resume'));wc.on('did-finish-load',()=>{if(taskUrl)signal('link');if(notificationInbox)signal('notification');});win.once('ready-to-show',()=>{if(!process.argv.includes('--hidden')||!tray)win.show();});return win.loadURL(HOME);}
     async function flushRenderer(){if(win&&!win.isDestroyed())return Promise.race([win.webContents.executeJavaScript('Promise.resolve(window.taskyPersist?.()).then(()=>window.TaskyPreferences?.flush())'),new Promise(resolve=>setTimeout(()=>resolve(false),5000))]);}
-    async function requestQuit(alreadyFlushed=false){if(quittingRequested)return;quittingRequested=true;if(alreadyFlushed!==true)try{await flushRenderer();}catch{}quitting=true;app.quit();}
+    async function requestQuit(alreadyFlushed=false){if(quittingRequested)return;quittingRequested=true;if(alreadyFlushed!==true)try{await flushRenderer();}catch{}
+        await Promise.allSettled([...taskWindows.values()].map(({window})=>Promise.race([
+            window.webContents.executeJavaScript('Promise.resolve(window.taskyPersist?.())'),new Promise(resolve=>setTimeout(resolve,3000))])));
+        quitting=true;app.quit();}
     const ready=app.whenReady().then(async()=>{
         vault=new Vault(path.join(app.getPath('userData'),'connections.enc'),options.safeStorage||safeStorage,process.platform);try{fs.rmSync(importRoot,{recursive:true,force:true});}catch{}
         // Before the renderer reads any settings, upgrade every linked config,
@@ -567,7 +669,11 @@ function run(options={}){
         resetSession();
         session.defaultSession.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));session.defaultSession.setPermissionCheckHandler(()=>false);
         protocol.handle('tasky',async request=>{try{const u=new URL(request.url);if(u.host!=='app'||u.search||u.hash||request.method!=='GET'||!FILES.has(u.pathname.slice(1)))return new Response('Not found',{status:404});const name=u.pathname.slice(1),bytes=await fsp.readFile(path.join(ASSETS,name));const type=name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':'application/javascript; charset=utf-8';return new Response(bytes,{headers:{'Content-Type':type,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});}catch{return new Response('Not found',{status:404});}});
-        ipcMain.handle('tasky:request',async(event,command,parameters)=>{try{if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||event.senderFrame.url!==HOME)throw Error('Invalid bridge sender');if(typeof command!=='string'||command.length>40)throw Error('Invalid command');return {ok:true,value:await dispatch(command,parameters)};}catch(e){const error=publicError(e);if(/Ошибка сети|HTTP|Media unavailable|network/i.test(error))lastNetworkError=error;return {ok:false,error};}});
+        ipcMain.handle('tasky:request',async(event,command,parameters)=>{try{
+            const sender=event.sender,child=[...taskWindows.values()].find(c=>!c.window.isDestroyed()&&c.window.webContents===sender);
+            if(!win||(!child&&sender!==win.webContents)||event.senderFrame!==sender.mainFrame||event.senderFrame.url!==HOME)throw Error('Invalid bridge sender');
+            if(child)childCommand(child,command,parameters||{});
+            if(typeof command!=='string'||command.length>40)throw Error('Invalid command');return {ok:true,value:await dispatch(command,parameters,child)};}catch(e){const error=publicError(e);if(/Ошибка сети|HTTP|Media unavailable|network/i.test(error))lastNetworkError=error;return {ok:false,error};}});
         try{if(!options.test){tray=new Tray(nativeImage.createFromBuffer(iconPng(64)));tray.on('click',ensureWindow);tray.on('mouse-enter',syncTray);syncTray();}}catch{tray=null;}
         Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'Файл',submenu:[{label:'Выход',accelerator:'CmdOrCtrl+Q',click:requestQuit}]},{label:'Правка',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'selectAll'}]},{label:'Вид',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]}]));
         if(app.isPackaged)app.setAsDefaultProtocolClient(PROTOCOL);

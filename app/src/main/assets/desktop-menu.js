@@ -1,7 +1,7 @@
 'use strict';
 (() => {
     const bridge=window.TaskyDesktop;
-    if(!bridge||!['win32','linux'].includes(bridge.platform))return;
+    if(!bridge||bridge.taskId||!['win32','linux'].includes(bridge.platform))return;
     const menus=[
         {title:'Файл',items:[['quit','Выход','Ctrl+Q']]},
         {title:'Правка',items:[['undo','Отменить','Ctrl+Z'],['redo','Повторить','Ctrl+Y'],null,['cut','Вырезать','Ctrl+X'],['copy','Копировать','Ctrl+C'],['paste','Вставить','Ctrl+V'],['selectAll','Выделить всё','Ctrl+A']]},
