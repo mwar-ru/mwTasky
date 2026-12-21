@@ -3144,7 +3144,7 @@ function trackInlineGesture(node,controller){
     inlineCleanup.observe(document.body,{childList:true,subtree:true});
 }
 function clippedHeaderText(target){
-    const node=target.closest?.('.topbar :is(h1,h2,.top-account,.current-filter,.eyebrow,.task-number,.header-timer span)');
+    const node=target.closest?.('.topbar :is(h1,h2,.top-account,.current-filter,.eyebrow,.task-number,.header-timer span),.report-name,.report-department');
     if(node&&!node.isContentEditable&&node.scrollWidth>node.clientWidth)return node;
     return null;
 }
@@ -9132,6 +9132,32 @@ async function customScreen(host,alive){add(host,busyBox());const r=await call('
 const R=window.TaskyReports;
 const reportPresetLabels=[['department','По моему отделу'],['previous','Закрытые за прошлый месяц'],['current','Активные + закрытые за текущий месяц'],['custom','Свой фильтр']];
 function setReportPreset(preset,query={}){preferences.reports=R.normalize({preset,query});persistPreferences(true);runFilter();}
+function reportEmployee(user,total){
+    const name=userName(user.user_id),department=groupName(user.group_id);
+    const seconds=Math.max(0,Number(user.work_time)||0),sum=Math.max(0,Number(total)||0);
+    const ids=user.task_ids||[],count=user.tasks??ids.length;
+    const countLabel='Задач: '+count;
+    const action=ids.length>100?'Первые 100 задач':'Задачи сотрудника';
+    const counter=[ico('tasks'),h('span',{text:count})];
+    const tasks=ids.length&&can('tasks:read')?b(counter,()=>{
+        taskFilters.mine=false;
+        taskFilters.preset='custom';
+        taskFilters.query='';
+        taskFilters.filters={'id[]':ids.slice(0,100),limit:30};
+        tab('tasks');
+    },'report-count',{title:action+' · '+name+' · '+countLabel,'aria-label':action+' · '+name+' · '+countLabel}):
+        h('span',{class:'report-count',title:countLabel,'aria-label':countLabel},counter);
+    const share=sum?Math.min(100,Math.round(seconds/sum*1000)/10):0;
+    return div('report-employee',
+        userAvatar(user.user_id),
+        h('strong',{class:'report-name'},userLabel(user.user_id)),
+        h('span',{class:'report-department',text:department}),
+        tasks,
+        h('strong',{class:'report-duration',text:A.duration(seconds)}),
+        h('progress',{class:'report-share',value:seconds,max:Math.max(1,sum,seconds),
+            title:'Доля учтённого времени · '+share.toLocaleString('ru-RU')+'%',
+            'aria-label':'Доля учтённого времени · '+name}));
+}
 async function reportScreen(host,alive,r){const project=r.name==='reportProject',q=r.query||{},id=project?'getProjectReport':'getWorktimeReport';
     const selected=R.normalize(preferences.reports);const queries=project?[R.resolveDates(q)]:R.plan(selected,me.user.group_id);if(!project&&currentView?.node===host)currentView.reportPlan=JSON.stringify(queries);
     if(!project){
@@ -9150,10 +9176,10 @@ async function reportScreen(host,alive,r){const project=r.name==='reportProject'
         form('Выберите проект', [selectField('id','Проект',projectOpts(),undefined,{number:true,required:true})],
             values => go('reportProject', {id:values.id}), {submit:'Открыть'});
     } catch (error) { if (alive()) toast(errText(error)); }
-},'secondary full'));const data=div('stack',busyBox());add(host,data);const reportArgs=queries.map(query=>({path:project?{project_id:r.id}:undefined,query}));const parts=await Promise.all(reportArgs.map(args=>call(id,args)));if(alive()&&currentView?.node===host)reportArgs.forEach((args,i)=>currentView.watches.push({id,args,value:JSON.stringify(parts[i])}));const result=project||parts.length===1?parts[0]:R.merge(parts);if(!alive())return;const totals=result.total||{};
+},'secondary full report-project-link'));const data=div('stack report-results',busyBox());add(host,data);const reportArgs=queries.map(query=>({path:project?{project_id:r.id}:undefined,query}));const parts=await Promise.all(reportArgs.map(args=>call(id,args)));if(alive()&&currentView?.node===host)reportArgs.forEach((args,i)=>currentView.watches.push({id,args,value:JSON.stringify(parts[i])}));const result=project||parts.length===1?parts[0]:R.merge(parts);if(!alive())return;const totals=result.total||{};
     host.querySelector('.filter-results .list-summary').textContent='Задач: '+(totals.tasks??'—');
-    replace(data,project?card(row(projectPill(projects.get(String(r.id)),projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам'));
-    const reportUsers=localPagedList(data,'report-users',u=>card(row(userAvatar(u.user_id),div('grow',h('strong',{},userLabel(u.user_id)),p(groupName(u.group_id)+' · '+(u.tasks??0)+' задач','muted')),h('strong',{text:A.duration(u.work_time)})),h('progress',{value:Math.max(0,Number(u.work_time)||0),max:Math.max(1,Number(totals.work_time)||0)}),u.task_ids?.length&&can('tasks:read')?b(u.task_ids.length>100?'Первые 100 задач':'Задачи сотрудника',()=>{taskFilters.mine=false;taskFilters.preset='custom';taskFilters.query='';taskFilters.filters={'id[]':u.task_ids.slice(0,100),limit:30};tab('tasks');},'quiet'):null),'Данных за период нет');
+    replace(data,project?card(row(projectPill(projects.get(String(r.id)),projectName(r.id))),infoRow('Открытых задач',result.active_tasks)):null,div('metrics',div('metric',p('УЧТЁННОЕ ВРЕМЯ','eyebrow'),h('strong',{text:A.duration(totals.work_time)})),div('metric',p('ЗАДАЧ','eyebrow'),h('strong',{text:totals.tasks??'—'}))),section('По сотрудникам',h('span',{class:'muted report-headcount',text:String(result.users?.length||0)})));
+    const reportUsers=localPagedList(data,'report-users',user=>reportEmployee(user,totals.work_time),'Данных за период нет');
     reportUsers.set((result.users||[]).map(u=>({key:'item:'+u.user_id,fingerprint:JSON.stringify([u,totals.work_time,userName(u.user_id),groupName(u.group_id)]),item:u})));
     if(project){add(data,section('Задачи проекта'));const reportTasks=localPagedList(data,'report-tasks',t=>b([div('grow',h('strong',{text:t.title}),h('div',{class:'muted'},userBadge(t.resp_id))),h('strong',{text:A.duration(t.work_time)})],()=>can('tasks:read')?go('task',{id:t.id}):toast('Нет права tasks:read'),'project-card'),'Задач нет',shortCalendarPeriod(q));reportTasks.set((result.tasks||[]).map(t=>({key:'item:'+t.id,fingerprint:JSON.stringify([t,userName(t.resp_id)]),item:t})));}
 }

@@ -1398,6 +1398,16 @@ with sync_playwright() as pw:
     button('Статистика').click()
     heading('Статистика проекта').last.wait_for()
     page.get_by_text('12:00:00', exact=True).wait_for()
+    employees=page.locator('.report-employee')
+    expect(employees).to_have_count(2)
+    expect(employees.first.locator('button.report-count')).to_have_text('8')
+    expect(employees.first.locator('.report-duration')).to_have_text('08:00:00')
+    expect(employees.first.locator('.report-share')).to_have_attribute('max','43200')
+    assert employees.evaluate_all('''rows=>rows.every(row=>{
+        const box=row.getBoundingClientRect(),time=row.querySelector('.report-duration');
+        return box.height>0 && box.height<65 && row.scrollWidth<=row.clientWidth+1 &&
+            time.getBoundingClientRect().right<=box.right+1 && row.querySelector('[data-tasky-avatar]');
+    })''')
     snapshot('report')
     wait_req('getProjectReport')
     # The shared header also expands project report filters from the title.
