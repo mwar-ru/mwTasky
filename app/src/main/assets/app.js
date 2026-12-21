@@ -1046,6 +1046,7 @@ function pruneSnapshots() {
 }
 function pageScroller(){return app.querySelector('.page-scroll');}
 function leaveView() {
+    currentView?.node.classList.remove('allow-peer-delete');
     const view = currentView;
     if (!view) return;
     view.scroll = pageScroller()?.scrollTop||0;
@@ -2204,6 +2205,8 @@ function draw(options = {}) {
     view = {relativeWindow:relative,id:++nextViewId, key, node:main, route:{...route}, session, valid:true, scroll:0, refreshers:[], watches:[], listDepth:smooth?previous.listDepth:undefined,localDepth:smooth?{...previous.localDepth}:undefined,autoPages:[]};
     currentView = view;
     view.readOnOpen=options.readOnOpen;
+    if(smooth&&route.name==='task'&&String(previous.route.id)===String(route.id)&&previous.node.classList.contains('allow-peer-delete'))
+        main.classList.add('allow-peer-delete');
     // Share the unread boundary only across redraws of this open task.
     view.feedBoundary=options.readOnOpen?{}:
         smooth&&route.name==='task'&&String(previous.route.id)===String(route.id)?previous.feedBoundary:null;
@@ -4753,6 +4756,13 @@ function taskActions(task,details=false,historyToggle=null) {
         });
         actions.push(h('label',{class:'choice',title:model.running?'Сначала остановите таймер':model.blocked?'Трекер отключён в Tasky':'Настройка для этой задачи на устройстве'},choice,'Разрешить учёт времени'));
     }
+    if(details&&historyToggle&&can('comments:read')&&can('comments:delete')){
+        const panel=currentView.node;
+        const caption='Показывать удаление чужих комментариев';
+        const choice=h('input',{type:'checkbox',checked:panel.classList.contains('allow-peer-delete'),'aria-label':caption});
+        choice.addEventListener('change',()=>panel.classList.toggle('allow-peer-delete',choice.checked));
+        actions.unshift(h('label',{class:'choice'},choice,caption));
+    }
     if(historyToggle)actions.unshift(h('label',{class:'choice'},historyToggle,'События в комментариях'));
     if (can('tasks:write')) {
         if(!windowTask&&can('tasks:read'))actions.push(b('Копировать задачу',()=>taskForm(null,null,null,null,task.id),'secondary full'));
@@ -7018,20 +7028,23 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const timeline=listPage(thread,alive,readable?'listComments':'getTaskFeed',{path:{task_id:task.id},query:{limit:30}},readable?'comments':'events',
         readable?comment=>{
             comments.set(String(comment.id).toLowerCase(),comment);
-            const own=String(comment.owner_id)===String(me?.user?.id);
-            const copy=own?b(ico('copyComment'),()=>native('copy',{text:markdown(comment.text||'',false).textContent||''})
+            const own=!!me?.user?.id&&String(comment.owner_id)===String(me.user.id);
+            const copy=b(ico('copyComment'),()=>native('copy',{text:markdown(comment.text||'',false).textContent||''})
                 .then(()=>toast('Текст скопирован')).catch(error=>toast(errText(error))),
-                'quiet',{'aria-label':'Копировать текст',title:'Копировать текст'}):null;
-            const remove=can('comments:delete')?b(ico('trash'),()=>confirmAction('Удалить комментарий?',
+                'quiet',{'aria-label':'Копировать текст',title:'Копировать текст'});
+            const remove=can('comments:delete')?b(ico('trash'),()=>{
+                if(!own&&!owner.node.classList.contains('allow-peer-delete'))return;
+                confirmAction('Удалить комментарий?',
                 'Текст комментария нельзя восстановить.',
-                ()=>mutate('deleteComment',{path:{task_id:task.id,comment_id:comment.id}})),
-                'danger-text',{'aria-label':'Удалить',title:'Удалить комментарий'}):null;
-            return div('card thread-comment',
-                div('row thread-comment-head',userAvatar(comment.owner_id),
+                ()=>mutate('deleteComment',{path:{task_id:task.id,comment_id:comment.id}}));
+            },own?'danger-text':'danger-text peer-delete',{'aria-label':'Удалить',title:'Удалить комментарий'}):null;
+            const bubble=div('card thread-comment',
+                div('row thread-comment-head',
                     h('strong',{},userLabel(comment.owner_id)),commentTime(comment.created_at,'muted comment-clock'),
-                    writable||copy||remove?div('thread-comment-actions',writable?replyButton(comment):null,copy,remove):null),
+                    div('thread-comment-actions',writable?replyButton(comment):null,copy,remove)),
                 comment.reply_id?composer.quote(comment.reply_id):null,
                 markdown(comment.text,true,task),commentReactions(comment.reactions));
+            return div('thread-message '+(own?'outgoing':'incoming'),userAvatar(comment.owner_id),bubble);
         }:(event=>taskEventCard(event,task)),{
             empty:readable?'Записей пока нет':'Для просмотра истории включите «События».',
             listClass:'comment-list',oldestFirst:true,afterRender(entries,loaded){

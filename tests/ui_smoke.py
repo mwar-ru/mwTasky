@@ -757,7 +757,7 @@ with sync_playwright() as pw:
     expect(reply_banner).to_be_visible()
     original = comment_list.locator(':scope > [data-list-key]').filter(has=button('Ответить')).first
     expect(reply_banner.locator('.user-name')).to_have_text(original.locator('.user-name').first.inner_text())
-    assert original.evaluate('''card=>{
+    assert original.locator(':scope > .thread-comment').evaluate('''card=>{
         const head=card.querySelector('.thread-comment-head');
         const actions=head.querySelector('.thread-comment-actions');
         const style=getComputedStyle(card);
@@ -822,11 +822,38 @@ with sync_playwright() as pw:
     button('Отправить').click()
     expect(page.locator('.content .markdown strong').filter(has_text='Проверено')).to_be_visible()
     expect(page.locator('.comment-list > [data-list-key]').last).to_contain_text('Проверено')
+    incoming=comment_list.locator('.thread-message.incoming').filter(has_text='Согласовала первый вариант.').first
+    outgoing=comment_list.locator('.thread-message.outgoing').filter(has_text='Проверено').last
+    def bubble_style(item,own):
+        expect(item.get_by_role('button',name='Копировать текст',exact=True)).to_be_visible()
+        return item.evaluate('''(row,own)=>{
+            const avatar=row.querySelector(':scope > [data-tasky-avatar]');
+            const bubble=row.querySelector(':scope > .thread-comment');
+            const a=avatar.getBoundingClientRect(),b=bubble.getBoundingClientRect(),r=row.getBoundingClientRect();
+            const placed=own ? a.left>=b.right && Math.abs(a.right-r.right)<2 :
+                a.right<=b.left && Math.abs(a.left-r.left)<2;
+            return placed && a.width>0 && row.scrollWidth<=row.clientWidth+1 && getComputedStyle(bubble).backgroundColor;
+        }''',own)
+    expect(incoming.locator('.peer-delete')).to_be_hidden()
+    expect(outgoing.get_by_role('button',name='Удалить',exact=True)).to_be_visible()
+    left=bubble_style(incoming,False)
+    right=bubble_style(outgoing,True)
+    assert left and right and left!=right,(left,right)
+    incoming.get_by_role('button',name='Копировать текст',exact=True).click()
+    expect(page.locator('#toast')).to_have_text('Текст скопирован')
+    assert 'Согласовала первый вариант.' in page.evaluate('window.__lastCopiedText')
+
     request = last_req('addComment')
     assert request['body']['type'] == 'multipart/form-data'
     assert [field['name'] for field in request['body']['fields']].count('files[]') == 2
     page.locator('.task-topbar > .task-more-control').click()
     history_toggle = page.get_by_role('checkbox', name='События', exact=True)
+    peer_delete=page.get_by_role('checkbox',name='Показывать удаление чужих комментариев',exact=True)
+    expect(peer_delete).not_to_be_checked()
+    peer_delete.check()
+    expect(incoming.locator('.peer-delete')).to_be_visible()
+    peer_delete.uncheck()
+    expect(incoming.locator('.peer-delete')).to_be_hidden()
     expect(history_toggle).not_to_be_checked()
     history_toggle.check()
     page.keyboard.press('Escape')

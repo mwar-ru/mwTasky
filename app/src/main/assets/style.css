@@ -2564,12 +2564,32 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .rich-editor .local-image-open .attachment-preview:not(.inline-preview-zoom) img {max-height:80px}
 
 /* Compact timeline rows, scoped to the task thread and outside the composer. */
-.task-thread-scroll > .comment-list > .card.thread-comment {
-  padding:4px 8px 6px;gap:3px;min-width:0;
+.comment-list > .thread-message {
+  display:flex;align-items:flex-start;gap:5px;min-width:0;box-sizing:border-box;
+  padding-inline-end:clamp(10px,6%,42px);
 }
+.comment-list > .thread-message.outgoing {
+  flex-direction:row-reverse;padding-inline:clamp(10px,6%,42px) 0;
+}
+.thread-message > .avatar {flex:none;width:28px;height:28px;margin-top:3px;font-size:12px}
+.thread-message > .card.thread-comment {
+  box-sizing:border-box;width:fit-content;max-width:100%;min-width:0;
+  padding:3px 7px 5px;gap:3px;border:1px solid var(--element-line,var(--line));
+  border-radius:4px 14px 14px 14px;overflow-wrap:anywhere;
+  background:var(--task-panel,var(--surface));
+}
+.thread-message.outgoing > .card.thread-comment {
+  border-radius:14px 4px 14px 14px;
+  background:color-mix(in srgb,var(--accent) 15%,var(--surface));
+  border-color:color-mix(in srgb,var(--accent) 38%,var(--line));
+}
+.thread-message > .thread-comment:has(.attachment-image,.attachment-file,table,pre) {flex:1}
+.thread-comment > .markdown,.thread-comment > .reply-quote {min-width:0;max-width:100%}
+.thread-comment > .markdown table {max-width:100%}
+.thread-comment .thread-comment-head {font-size:13px}
 .thread-comment .thread-comment-head {flex-wrap:nowrap;gap:6px;line-height:1.22}
-.thread-comment-head > .avatar {width:26px;height:26px;font-size:11px}
-.thread-comment-head > strong {min-width:0;font-size:13px;overflow-wrap:anywhere}
+.thread-comment-head > strong {min-width:0;font-size:13px;overflow-wrap:anywhere;line-height:1.2}
+.thread-comment-head > strong .user-name {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .thread-comment-head .comment-clock {font-size:11px;white-space:nowrap;flex:none}
 .thread-comment-actions {display:flex;align-items:center;margin-inline-start:auto;flex:none;gap:2px}
 .thread-comment-actions > button {
@@ -2581,9 +2601,14 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .thread-comment-actions > button:is(:hover,:focus-visible) {background:var(--element-hover)}
 .thread-comment-actions > .quiet:is(:hover,:focus-visible) {color:var(--accent-ink)}
 @media (pointer:coarse) {
-  .thread-comment-actions > button {width:36px;height:36px}
+  .thread-comment-actions > button {width:34px;height:36px}
 }
 .thread-comment > .markdown {line-height:1.4}
+@container task-page (max-width:360px) {
+  .comment-list .thread-message > .avatar {width:24px;height:24px;font-size:11px}
+  .thread-message .thread-comment-head {column-gap:4px}
+  .thread-comment-actions {gap:0}
+}
 .thread-comment > .markdown:empty {display:none}
 .thread-comment > .markdown > :is(p,ul,ol,blockquote,pre,h3,h4,h5,h6) {margin-block:0 4px}
 .thread-comment > .markdown > :last-child {margin-bottom:0}
@@ -2593,3 +2618,5 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .comment-list > .thread-new-divider {line-height:17px}
 .content .comment-list > .card.task-history-event {padding:4px 5px 4px 7px;gap:0 4px}
 .comment-list .task-history-event .event-copy {gap:1px}
+
+.task-detail:not(.allow-peer-delete) .thread-comment-actions .peer-delete {display:none}
