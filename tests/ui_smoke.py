@@ -609,6 +609,20 @@ with sync_playwright() as pw:
     latest.click()
     expect(latest).to_be_hidden()
     assert thread.evaluate("el=>el.scrollHeight-el.clientHeight-el.scrollTop<=2")
+    # Late media sizing should keep the last row visible only while following it.
+    assert thread.evaluate('''async pane=>{
+        const list=pane.querySelector('.comment-list'),old=list.style.paddingBottom;
+        const frame=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+        try{
+            await frame();
+            list.style.paddingBottom='47px';await frame();
+            if(pane.scrollHeight-pane.clientHeight-pane.scrollTop>1)return false;
+            pane.scrollTop-=115;await frame();
+            const top=pane.scrollTop;
+            list.style.paddingBottom='93px';await frame();
+            return Math.abs(pane.scrollTop-top)<2;
+        }finally{list.style.paddingBottom=old;await frame();}
+    }''')
     thread.evaluate("el=>{el.querySelector('#thread-pad').remove();el.scrollTop=el.scrollHeight}")
     expect(comment_list.locator('.markdown a.md-link').filter(has_text='Инструкция')).to_have_attribute('href','https://example.test/guide_(new)')
     guide = comment_list.locator('.markdown a.md-link').filter(has_text='Инструкция')
@@ -1431,6 +1445,7 @@ with sync_playwright() as pw:
     expect(activated.locator('.feed-event-body')).to_have_count(0)
     moved=page.locator('.notification-card .event-people').filter(has_text='Ответственный изменён')
     expect(moved.locator('.user-name')).to_have_text(['Иван Петров','Анна Смирнова'])
+    assert moved.locator('.avatar').first.evaluate('el=>el.offsetHeight>0 && el.offsetHeight<=parseFloat(getComputedStyle(el.parentElement).lineHeight)+1')
     attached=page.locator('.notification-card .event-members')
     expect(attached).to_contain_text('Участники добавлены')
     expect(attached.locator('.avatar-media')).to_have_count(7)
@@ -1832,7 +1847,7 @@ with sync_playwright() as pw:
         const d=new Date(),date=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
         window.__fixtureExtraNotifications=[1,2,3].map(i=>({id:'rail-'+i,owner_id:17,task_id:5513,
             type:'timer_start',readed:1,date:date+' 12:1'+(7-i)+':00',data:{work_time:751}}));
-        window.__fixtureExtraNotifications.push({id:'rail-other',owner_id:10,task_id:5516,
+        window.__fixtureExtraNotifications.push({id:'rail-other',owner_id:17,task_id:5516,
             type:'timer_pause',readed:0,date:date+' 11:10:00',data:{work_time:1}});
     }''')
     desktop_page.get_by_role('navigation',name='Разделы').get_by_role('button',name='Лента',exact=True).click()
@@ -1845,6 +1860,8 @@ with sync_playwright() as pw:
     selected=rail.locator('.rail-notice.active')
     expect(selected).to_have_attribute('data-notice-id','rail-2')
     expect(rail.locator('.rail-notice.selected-run')).to_have_count(3)
+    expect(rail.locator('[data-notice-id="rail-other"].selected-run')).to_have_count(0)
+    expect(rail.locator('[data-notice-id="rail-3"].run-end')).to_have_count(1)
     assert selected.evaluate('''el=>{
         const time=el.querySelector('time'),action=el.querySelector('.notice-action');
         return Math.abs(time.getBoundingClientRect().top-action.getBoundingClientRect().top)<5 &&
@@ -1862,8 +1879,22 @@ with sync_playwright() as pw:
     expect(rail.locator('[data-notice-id="rail-other"] .notification-dot.local-read')).to_be_visible()
     expect(rail.locator('.filter-reset')).to_be_visible()
     expect(rail.locator('.rail-filter-open')).to_be_visible()
+    desktop_page.wait_for_function("()=>window.__taskyFixture.preferences().railFeedDisplay==='compact' && window.__taskyFixture.preferences().feedDisplay==='full'")
     rail.get_by_role('button',name='К ленте',exact=True).click()
     expect(main_mode).to_have_attribute('aria-pressed','false')
+    desktop_page.get_by_role('navigation',name='Разделы').get_by_role('button',name='Настройки',exact=True).click()
+    desktop_page.locator('.menu-item').filter(has_text='Настройки ленты').click()
+    share=desktop_page.get_by_role('checkbox',name='Общие фильтры и режим отображения для обеих лент')
+    expect(share).not_to_be_checked()
+    share.check()
+    desktop_page.locator('.sheet-actions').get_by_role('button',name='Сохранить',exact=True).click()
+    desktop_page.wait_for_function("()=>window.__taskyFixture.preferences().sharedFeeds===true")
+    desktop_page.get_by_role('navigation',name='Разделы').get_by_role('button',name='Лента',exact=True).click()
+    timers.nth(1).locator('.notice-action').click()
+    expect(switch).to_have_attribute('aria-pressed','false')
+    switch.click()
+    rail.get_by_role('button',name='К ленте',exact=True).click()
+    expect(main_mode).to_have_attribute('aria-pressed','true')
     assert not desktop_errors, desktop_errors
     desktop_page.close()
     # Cold start with a fresh JS context and only device storage carried over.

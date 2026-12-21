@@ -254,6 +254,13 @@ test('schema 2 feed-mode migration preserves existing settings and keeps descrip
  assert.equal(a.uiState.railFeedDisplay,'compact');
  b.uiState.railFeedDisplay='full';C.sync(b);C.sync(a);
  assert.equal(a.uiState.feedDisplay,'compact');assert.equal(a.uiState.railFeedDisplay,'full');
+ a.uiState.railNotifications={category:'archive',readed:1,created_period:'threeMonths'};
+ a.uiState.sharedFeeds=true;C.sync(a);C.sync(b);
+ assert.equal(b.uiState.sharedFeeds,true);
+ assert.equal(b.uiState.notifications.category,'active');
+ assert.deepEqual(b.uiState.railNotifications,a.uiState.railNotifications);
+ b.uiState.sharedFeeds=false;C.sync(b);C.sync(a);
+ assert.equal(a.uiState.sharedFeeds,false);assert.equal(a.uiState.railNotifications.category,'archive');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 

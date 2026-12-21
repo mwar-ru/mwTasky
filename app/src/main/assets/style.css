@@ -2659,8 +2659,8 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .rail-feed-view .feed-event-body .markdown {font-size:inherit;line-height:1.4}
 .rail-feed-view .feed-event-body .markdown > p {margin-block:0 3px}
 #app .rail-feed-view .rail-notice.selected-run {border-inline-color:var(--accent);border-inline-width:2px}
-#app .rail-feed-view .rail-notice.selected-run:is([data-feed-part=first],[data-feed-part=single]) {border-top:2px solid var(--accent)}
-#app .rail-feed-view .rail-notice.selected-run:is([data-feed-part=last],[data-feed-part=single]) {border-bottom:2px solid var(--accent)}
+#app .rail-feed-view .rail-notice.selected-run.run-start {border-top:2px solid var(--accent);border-start-start-radius:9px;border-start-end-radius:9px}
+#app .rail-feed-view .rail-notice.selected-run.run-end {border-bottom:2px solid var(--accent);border-end-start-radius:9px;border-end-end-radius:9px}
 #app .rail-feed-view .rail-notice.active {
   background:color-mix(in srgb,var(--accent-alt,var(--accent)) 16%,var(--surface));
   box-shadow:inset 4px 0 var(--accent-alt,var(--accent));
@@ -2673,3 +2673,19 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app .feed-companion:has(.rail-feed-view) .desktop-companion-head button {font-size:12px;padding:3px 6px;min-height:30px}
 #app .rail-feed-view .rail-notice .notice-meta {align-items:baseline}
 #app .rail-feed-view .rail-notice .notice-meta .notice-action {align-items:baseline}
+
+/* Inline people fit the text line. Byline and common group authors keep their size. */
+#app :is(.feed-event-body,.event-people,.event-members) .avatar {
+  width:1em;height:1em;min-width:1em;font-size:inherit;line-height:1;align-self:center;
+}
+#app :is(.feed-event-body,.event-people,.event-members) .avatar-initials {font-size:.54em;letter-spacing:-.03em}
+#app :is(.feed-event-body,.event-people) .person-inline {
+  gap:3px;line-height:1.2;vertical-align:middle;align-items:center;
+}
+#app :is(.feed-event-body,.event-people) .person-inline > .user-name {line-height:1.2}
+#app .feed-compact .feed-event-body .person-inline {
+  vertical-align:top;max-width:100%;height:1.4em;margin-inline:0;white-space:nowrap;
+}
+#app .feed-compact .feed-event-body .person-inline > .user-name {
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}

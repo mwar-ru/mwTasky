@@ -107,6 +107,9 @@ public class ProfilePolicyTest {
     @Test public void feedModeAndDescriptionDraftsAreValidated() {
         assertEquals("full", UiStatePolicy.sanitize(map("feedDisplay", "full")).get("feedDisplay"));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("feedDisplay", "raw")));
+        assertEquals(true, UiStatePolicy.sanitize(map("sharedFeeds", true)).get("sharedFeeds"));
+        assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("sharedFeeds", "true")));
+        assertEquals(map("category","archive"), UiStatePolicy.sanitize(map("railNotifications",map("category","archive"))).get("railNotifications"));
         assertEquals("compact", UiStatePolicy.sanitize(map("railFeedDisplay", "compact")).get("railFeedDisplay"));
         assertThrows(IllegalArgumentException.class, () -> UiStatePolicy.sanitize(map("railFeedDisplay", "raw")));
         Map<String,Object> draft=map("text", "description", "base", "10:123:456");

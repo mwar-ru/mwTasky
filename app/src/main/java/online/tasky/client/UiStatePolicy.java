@@ -71,6 +71,11 @@ final class UiStatePolicy {
         }
         if (source.containsKey("tasks")) out.put("tasks", tasks(object(source.get("tasks"))));
         if (source.containsKey("projects")) out.put("projects", projects(object(source.get("projects"))));
+        if (source.containsKey("sharedFeeds")) {
+            if (!(source.get("sharedFeeds") instanceof Boolean)) throw invalid();
+            out.put("sharedFeeds",source.get("sharedFeeds"));
+        }
+        if (source.containsKey("railNotifications")) out.put("railNotifications",notifications(object(source.get("railNotifications"))));
         if (source.containsKey("notifications")) out.put("notifications", notifications(object(source.get("notifications"))));
         if (source.containsKey("reports")) out.put("reports",reports(object(source.get("reports"))));
         if (source.containsKey("filterShelf")) out.put("filterShelf",filterShelf(object(source.get("filterShelf"))));
@@ -155,7 +160,7 @@ final class UiStatePolicy {
         Map<String,Object> input=object(value), clean=new LinkedHashMap<>();
         if ("tasks".equals(key)) return tasks(input);
         if ("projects".equals(key)) return projects(input);
-        if ("notifications".equals(key)) return notifications(input);
+        if ("notifications".equals(key)||"railNotifications".equals(key)) return notifications(input);
         if ("reports".equals(key)) return reports(input);
         if ("people".equals(key)) {
             string(input,clean,"query",200);
@@ -175,7 +180,7 @@ final class UiStatePolicy {
         Map<String,Object> out=new LinkedHashMap<>();
         for(Map.Entry<String,Object> item:source.entrySet()){
             String key=item.getKey();
-            if(!key.matches("tasks|projects|notifications|reports|people|(?:board|reportProject):[1-9][0-9]{0,14}")) continue;
+            if(!key.matches("tasks|projects|notifications|railNotifications|reports|people|(?:board|reportProject):[1-9][0-9]{0,14}")) continue;
             Map<String,Object> input=object(item.getValue()), clean=new LinkedHashMap<>();
             if(input.containsKey("last"))clean.put("last",snapshot(key,input.get("last")));
             List<Object> saved=new ArrayList<>();

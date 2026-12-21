@@ -136,7 +136,7 @@
             projects:{query:'', filters:{}},
             notifications:{category:'active'},
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
-            boards:{}, filterShelf:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', railFeedDisplay:'compact', userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
+            boards:{}, filterShelf:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', railFeedDisplay:'compact', sharedFeeds:false, railNotifications:{}, userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
         };
     }
     function sort(value, project) {
@@ -194,6 +194,7 @@
         }
     }
     function normalizeSnapshot(key,value){
+        if(key==='railNotifications')key='notifications';
         const raw=object(value),[name,projectId]=key.split(':');
         if(name==='people')return {query:text(raw.query,200),group:id(raw.group)||0};
         const result={tasks:{filters:{}},notifications:{},boards:{}};
@@ -210,7 +211,7 @@
     function normalizeShelf(raw){
         const result={};
         for(const [key,value] of Object.entries(object(raw))){
-            if(!/^(tasks|projects|notifications|reports|people|(?:board|reportProject):[1-9][0-9]{0,14})$/.test(key))continue;
+            if(!/^(tasks|projects|notifications|railNotifications|reports|people|(?:board|reportProject):[1-9][0-9]{0,14})$/.test(key))continue;
             const entry=object(value),saved=[];
             for(const item of Array.isArray(entry.saved)?entry.saved:[]){
                 const name=text(item?.name,60).trim();
@@ -268,6 +269,8 @@
         if(['expanded','collapsed','hidden'].includes(source.timerDockMode))result.timerDockMode=source.timerDockMode;
         result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
         result.railFeedDisplay=source.railFeedDisplay==='full'?'full':'compact';
+        result.sharedFeeds=source.sharedFeeds===true;
+        if(source.railNotifications?.category)result.railNotifications=normalizeSnapshot('notifications',source.railNotifications);
         result.userPresets=normalizeUserPresets(source.userPresets);
         normalizeFilters(source,result);
         result.filterShelf=normalizeShelf(source.filterShelf);

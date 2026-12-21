@@ -1482,13 +1482,17 @@ function groupFeedRows(rows){
             actor=sameActor;task=sameTask;end++;
         }
         const count=end-start;
-        const selected=rows[start].classList.contains('rail-notice')&&rows.slice(start,end).some(row=>row.classList.contains('active'));
+        const active=rows[start].classList.contains('rail-notice')&&rows.slice(start,end).find(row=>row.classList.contains('active'));
+        const selected=i=>!!active&&i>=start&&i<end&&matches(active.feedEntry.id,rows[i].feedEntry.id);
         for(let i=start;i<end;i++){
             const item=rows[i],e=item.feedEntry;
             const part=count===1?'single':i===start?'first':i===end-1?'last':'middle';
             item.dataset.cardTone=String(tone%2);
             item.dataset.feedPart=part;
-            item.classList.toggle('selected-run',selected);
+            const outlined=selected(i);
+            item.classList.toggle('selected-run',outlined);
+            item.classList.toggle('run-start',outlined&&!selected(i-1));
+            item.classList.toggle('run-end',outlined&&!selected(i+1));
             const previous=i>start?rows[i-1].feedEntry:null;
             item.classList.toggle('repeat-actor',count>1&&(actor||matches(previous?.owner,e.owner)));
             item.classList.toggle('repeat-task',count>1&&(task||matches(previous?.id,e.id)));
@@ -1544,17 +1548,31 @@ function feedCompanion(recent=route.name!=='task'){
     }else{
         const source=history.at(-1);
         panel.loadWhenVisible=()=>{
+            const shared=preferences.sharedFeeds===true;
+            const key=shared?'notifications':'railNotifications';
+            const mainFilter=source.context.notifications;
+            if(!shared&&!preferences.railNotifications?.category){
+                preferences.railNotifications=structuredClone(mainFilter);
+                persistPreferences(true);
+            }
             const mount=(seed)=>{
+                const filter=shared?source.context.notifications:{...preferences.railNotifications,limit:30};
+                // Never reuse another filter's rows, cursor or unread IDs.
+                if(seed?.filterKey!==feedFilterKey(filter))seed=null;
                 list.onscroll=null;
                 const host=div('rail-feed-view'),alive=()=>host.isConnected&&history.at(-1)===source;
                 replace(list,host);
                 const apply=f=>{
                     if(!alive())return;
-                    source.context.notifications=structuredClone(f);
-                    for(const k of Object.keys(notificationFilters))delete notificationFilters[k];
-                    Object.assign(notificationFilters,f);
-                    for(const view of allViews())if(view.route.name==='notifications')invalidateView(view);
-                    source.scroll=0;source.railTop=0;source.key=undefined;
+                    f={...structuredClone(f),limit:30};
+                    if(shared){
+                        source.context.notifications=structuredClone(f);
+                        for(const k of Object.keys(notificationFilters))delete notificationFilters[k];
+                        Object.assign(notificationFilters,f);
+                        for(const view of allViews())if(view.route.name==='notifications')invalidateView(view);
+                        source.scroll=0;source.key=undefined;
+                    }else preferences.railNotifications=f;
+                    source.railTop=0;
                     source.feedEvents={};
                     persistPreferences(true);
                     list.scrollTop=0;
@@ -1565,15 +1583,15 @@ function feedCompanion(recent=route.name!=='task'){
                 head.querySelector('.rail-filter-open')?.remove();
                 head.lastElementChild.before(b('Фильтры',()=>notificationFilterForm(values=>{
                     if(!alive())return;
-                    rememberFilter('notifications',values);
+                    rememberFilter(key,values);
                     apply(values);
-                }),'quiet rail-filter-open',{title:filterCaption('notifications',source.context.notifications)}));
+                },filter,key),'quiet rail-filter-open',{title:filterCaption(key,filter)}));
                 add(host,filterResultRow(div('list-summary'),reset));
                 const resetButton=host.querySelector('.filter-reset');
                 resetButton.setAttribute('aria-label','Сбросить фильтр');
                 resetButton.title='Сбросить фильтр';
                 replace(resetButton,ico('close'));
-                renderFeed(host,alive,{source,list,seed});
+                renderFeed(host,alive,{source,list,seed,filter,shared});
                 requestAnimationFrame(()=>{
                     if(!alive())return;
                     if(source.railTop!=null)list.scrollTop=source.railTop;
@@ -1724,7 +1742,7 @@ function filterSnapshot(){
     }
 }
 function filterCaption(key,value){
-    const type=key.split(':')[0],parts=[];
+    const type=key==='railNotifications'?'notifications':key.split(':')[0],parts=[];
     if(typeof value.query==='string'&&value.query)return 'Поиск: '+value.query;
     const q=value.filters||value.query||value;
     if(type==='tasks'){
@@ -2247,7 +2265,10 @@ function draw(options = {}) {
         renderShell(main);refreshTimerUi();V.refresh();pageScroller()?.scrollTo(0,previousScroll);
         for(const [index,pane] of [...main.querySelectorAll(panes)].entries()){
             const old=taskScrolls[index];
-            if(old){pane.scrollTop=old.end?pane.scrollHeight:old.top;pane.scrollLeft=old.left;}
+            if(old){
+                pane.scrollTop=old.end?pane.scrollHeight:old.top;pane.scrollLeft=old.left;
+                if(pane.matches('.task-thread-scroll'))pane._restoreEnd?.(old.end);
+            }
         }
         const viewport=pageScroller().getBoundingClientRect();
         const rows=[...main.querySelectorAll('[data-list-key]')];
@@ -4707,7 +4728,10 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         for(let i=0;i<depth&&streams.some(st=>st.query);i++){await next();if(!alive()||!streams.some(st=>st.pages.length>i))break;}}finally{
         initializing=false;
         if(!streams.some(stream=>stream.pages.length||stream.query))show();
-        if(opts.oldestFirst&&alive()&&currentView===owner&&list.getClientRects().length){const scroll=opts.scroller?.()||pageScroller();if(scroll)scroll.scrollTop=scroll.scrollHeight;}
+        if(opts.oldestFirst&&alive()&&currentView===owner&&list.getClientRects().length){const scroll=opts.scroller?.()||pageScroller();if(scroll){
+                scroll.scrollTop=scroll.scrollHeight;
+                if(scroll===opts.scroller?.())scroll._restoreEnd?.(true);
+            }}
         schedulePageLoad();
     }})();
     if(opts.railPane&&!opts.all&&!window.__fixtureManualPagination){
@@ -6564,7 +6588,10 @@ async function taskScreen(host, alive, currentRoute) {
         if(reset){
             currentRoute.panel=panel;
             if(currentView===owner){route.panel=panel;rememberScreen();}
-            if(panel==='comments')thread.scrollTop=thread.scrollHeight;
+            if(panel==='comments'){
+                thread.scrollTop=thread.scrollHeight;
+                thread._restoreEnd?.(true);
+            }
             const scroll=pageScroller();
             if(scroll&&getComputedStyle(thread).overflowY!=='auto')scroll.scrollTo(0,panel==='comments'?scroll.scrollHeight:0);
             schedulePageLoad();
@@ -7215,18 +7242,44 @@ function commentsPanel(host,thread,alive,task,historyToggle){
             extra:readable?{name:'history',id:'getTaskFeed',key:'events',query:historyQuery,accept:()=>historyToggle.checked,render:event=>taskEventCard(event,task)}:null
         });
     const releaseAvatars=trackThreadAvatars(thread);
-    let visible=false,lastHeight=0,lastComposer=0;
+    let visible=false,lastHeight=0,lastComposer=0,follow=true,lastTop=0;
+    const atEnd=()=>thread.scrollHeight-thread.clientHeight-thread.scrollTop<=2;
+    thread._restoreEnd=end=>{
+        follow=end;
+        lastTop=thread.scrollTop;
+    };
+    function trackPosition(){
+        if(!thread.clientHeight)return;
+        if(atEnd())follow=true;
+        else if(Math.abs(thread.scrollTop-lastTop)>1)follow=false;
+        lastTop=thread.scrollTop;
+    }
+    thread.addEventListener('scroll',trackPosition,{passive:true});
     const visibility=new ResizeObserver(()=>{
-        const shown=thread.clientHeight>0;
-        if(shown&&!visible)thread.scrollTop=thread.scrollHeight;
-        const height=thread.clientHeight, composerHeight=node.offsetHeight;
-        if(shown&&visible&&height<lastHeight&&composerHeight>lastComposer)
-            thread.scrollTop+=Math.min(lastHeight-height,composerHeight-lastComposer);
+        const height=thread.clientHeight,composerHeight=node.offsetHeight,shown=height>0;
+        if(shown){
+            // A scroll can precede its event. Never pull a reader back after
+            // they moved up, even if an image finishes loading in this frame.
+            if(visible)trackPosition();
+            if(follow){
+                if(!atEnd()||thread.scrollHeight-height-thread.scrollTop>0.5){
+                    thread.scrollTop=thread.scrollHeight;
+                    reads.alignDivider();
+                }
+            }else if(visible&&height<lastHeight&&composerHeight>lastComposer){
+                thread.scrollTop+=Math.min(lastHeight-height,composerHeight-lastComposer);
+            }
+            lastTop=thread.scrollTop;
+        }else if(visible)follow=true;
         visible=shown;lastHeight=height;lastComposer=composerHeight;reads.check();
     });
     visibility.observe(thread);
+    for(const child of thread.children)visibility.observe(child);
     const previousDispose=owner.dispose;
-    owner.dispose=()=>{releaseAvatars();reads.dispose();visibility.disconnect();previousDispose?.();};
+    owner.dispose=()=>{
+        thread.removeEventListener('scroll',trackPosition);delete thread._restoreEnd;
+        releaseAvatars();reads.dispose();visibility.disconnect();previousDispose?.();
+    };
     if(!readable&&!historyToggle.checked)add(thread,p('Ключ не позволяет читать комментарии.','muted'));
     thread.addEventListener('scroll',schedulePageLoad,{passive:true});
     historyToggle.addEventListener('change',()=>{
@@ -8002,10 +8055,13 @@ function feedReadControl(host,alive,filter,selection,mode,seed){
         }else paint();
     };
 }
+function feedFilterKey(filter){
+    return JSON.stringify(Object.keys(filter).filter(k=>k!=='limit').sort().map(k=>[k,filter[k]]));
+}
 function notificationsScreen(host,alive){renderFeed(host,alive);}
 function renderFeed(host,alive,rail=null){
-    const f=rail?rail.source.context.notifications:notificationFilters;
-    const displayKey=rail?'railFeedDisplay':'feedDisplay';
+    const f=rail?rail.filter:notificationFilters;
+    const displayKey=rail&&!rail.shared?'railFeedDisplay':'feedDisplay';
     const seed=rail?.seed;
     const fullComments=seed?.fullComments||new Map();
     const openNotice=(event,panel='details')=>{
@@ -8016,6 +8072,10 @@ function renderFeed(host,alive,rail=null){
         preferences[displayKey]=preferences[displayKey]==='full'?'compact':'full';
         syncDisplay();
         if(currentView?.node===host)currentView.key=viewKey();
+        if(rail?.shared){
+            rail.source.key=undefined;
+            for(const view of allViews())if(view.route.name==='notifications')invalidateView(view);
+        }
         if(rail){
             requestAnimationFrame(()=>{
                 const active=host.querySelector('.rail-notice.active');
@@ -8099,9 +8159,9 @@ function renderFeed(host,alive,rail=null){
             // Do not retain the old DOM or its navigation callbacks in history.
             if(!rail)accepted.clear();
             if(accept)for(const page of pages)for(const e of page.items)if(accept(e))accepted.add(e);
-            host._feedSnapshot={pages,depth,query,total,accepted,fullComments,unread:host._feedUnread};
+            host._feedSnapshot={filterKey:feedFilterKey(f),pages,depth,query,total,accepted,fullComments,unread:host._feedUnread};
             if(rail){
-                if(rail.source.feedEvents?.pages?.length!==pages.length)rail.source.key=undefined;
+                if(rail.shared&&rail.source.feedEvents?.pages?.length!==pages.length)rail.source.key=undefined;
                 if(stream.query&&!window.__fixtureManualPagination)requestAnimationFrame(()=>{
                     if(alive()&&rail.list.scrollHeight<=rail.list.clientHeight)rail.list.onscroll?.();
                 });
@@ -8337,7 +8397,7 @@ function threadReadTracker(thread,taskId,boundary){
     thread.addEventListener('scroll',scrolled,{passive:true});
     document.addEventListener('visibilitychange',check);
     window.addEventListener('tasky-visibility',check);
-    return {check,openFromFeed,render(entries){
+    return {check,openFromFeed,alignDivider(){if(divider)top=thread.scrollTop;},render(entries){
         rows=entries.filter(e=>e.item);
         cancelAnimationFrame(frame);frame=requestAnimationFrame(check);
     },dispose(){
@@ -8479,11 +8539,18 @@ async function receiveNotificationInbox(){
     if(!me||profileBusy||activeModal)return;const epoch=session;try{const result=await native('takeNotificationInbox');if(result?.show&&epoch===session&&me&&can('notifications:read')&&route.name!=='notifications')go('notifications');}catch{}
 }
 window.taskyNotificationAvailable=receiveNotificationInbox;
-async function notificationFilterForm(onApply){
+async function notificationFilterForm(onApply,f=notificationFilters,shelfKey='notifications'){
     const epoch=session,view=screenEpoch;
     await directory({freshPeople:true});
     if(epoch!==session||view!==screenEpoch)return;
-    const f=notificationFilters;
+    let intro=null;
+    if(typeof onApply==='function'){
+        const controls=filterShelfControls(shelfKey,value=>{
+            if((value.task_created_period||value.task_created_from||value.task_created_to)&&!can('tasks:read'))return toast('Для отбора по задачам нужен доступ tasks:read.');
+            closeModal();onApply(structuredClone(value));
+        });
+        intro=stack(div('filter-recall',controls.last,saveFilterIcon(()=>saveFilterDialog(shelfKey,f,controls.refresh))),controls.list);
+    }
     filterForm('Фильтры ленты',[
         selectField('category','Раздел',[['active','Активные'],['archive','Архив']],f.category,{required:true}),
         selectField('readed','Прочитанность',[['0','Непрочитанные'],['1','Прочитанные']],f.readed,{number:true,blank:'Все'}),
@@ -8503,7 +8570,7 @@ async function notificationFilterForm(onApply){
         for(const k of Object.keys(f))delete f[k];
         Object.assign(f,v,{limit:30});
         runFilter();
-    },{submit:'Применить'});
+    },{submit:'Применить',intro});
 }
 async function reloadSharedPreferences(){if(!sharedReload||!desktop||!me||profileBusy||activeModal||busy||timerBusy||route.name==='deviceFeed'||document.activeElement?.closest('input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only]')||currentView?.node.querySelector('[data-description-dirty=true]'))return;const epoch=session,id=activeProfileId;sharedReload=false;try{if(!await P.flush()){sharedReload=true;return;}if(epoch!==session)return;preferences=await P.activate(id);if(epoch===session){applyPreferences();history=[];for(const view of viewSnapshots.values())view.valid=false;viewSnapshots.clear();draw();}}catch(e){if(epoch===session){sharedReload=true;toast(errText(e));}}}
 async function profileConfigSettings(){try{const state=await native('profileConfig',{action:'read'});const content=div('stack');const paint=s=>replace(content,H('Внешний конфиг',3),p('Общие настройки текущего подключения: оформление, фильтры, отчёты, изображения, пресеты сотрудников и расписание уведомлений. При первом запуске после обновления уже сохранённое оформление дополняет старый конфиг, если его там ещё нет. Существующие настройки файла имеют приоритет. Для синхронизации обновите все ПК до новой версии. Токен, черновики, история таймера и полученные события остаются на устройстве.','muted'),s.enabled?info(s.folder+' · '+s.file):info('Внешняя папка не выбрана'),s.error?div('error',s.error):null,b(s.enabled?'Изменить папку':'Выбрать папку',async()=>{try{if(!await P.flush())throw Error('Сначала сохраните локальные настройки');const next=await native('profileConfig',{action:'choose'});paint(next);sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'),s.enabled?b('Синхронизировать сейчас',async()=>{try{paint(await native('profileConfig',{action:'sync'}));sharedReload=true;}catch(e){toast(errText(e));}},'secondary full'):null,s.enabled?b('Отключить внешний конфиг',async()=>{try{paint(await native('profileConfig',{action:'disconnect'}));toast('Локальные настройки сохранены');}catch(e){toast(errText(e));}},'danger-outline full'):null,p('Если в папке уже есть конфиг этого профиля, его настройки будут загружены. При одновременных изменениях одной группы настроек действует последнее сохранение.','muted'));paint(state);modal('Настройки профиля',content);}catch(e){toast(errText(e));}}
@@ -8737,6 +8804,27 @@ async function manualNotice(){
         extra.onchange=update;update();send.disabled=false;
     }catch{if(valid())preview.textContent='Не удалось подготовить сведения.';}
 }
+function feedSettings(){
+    const toggle=h('input',{type:'checkbox',checked:preferences.sharedFeeds});
+    const note=p('','muted');
+    function describe(){
+        note.textContent=toggle.checked?
+            'Минилента использует фильтр, пресеты и режим основной ленты. Изменения в любой ленте действуют в обеих.':
+            'Каждая лента запоминает свой фильтр, пресеты и режим отображения. Отметки о прочтении всегда общие.';
+    }
+    describe();toggle.onchange=describe;
+    modal('Настройки ленты',stack(h('label',{class:'choice'},toggle,'Общие фильтры и режим отображения для обеих лент'),note),null,[
+        b('Отмена',()=>closeModal(),'quiet'),b('Сохранить',async()=>{
+            const previous=preferences.sharedFeeds;
+            preferences.sharedFeeds=toggle.checked;
+            if(!persistPreferences(true)||!await P.flush()){
+                preferences.sharedFeeds=previous;persistPreferences(true);
+                toast('Не удалось сохранить настройки ленты');return;
+            }
+            closeModal();draw();
+        },'primary')
+    ]);
+}
 function moreScreen(host) {
     const menu=settingsMenu;
     add(host,
@@ -8759,6 +8847,7 @@ function moreScreen(host) {
         menu('Приложение','Ссылки Tasky, изображения и иконки проектов',applicationSettings),
         div('settings-update-row',menu('Настройки обновлений','Автоматическая проверка, скачивание и установка',updateSettings,'refresh'),updateControl(true)),
         menu('Оформление','Тема и акцентные цвета',appearanceSettings,'palette'),
+        menu('Настройки ленты',preferences.sharedFeeds?'Общие фильтры и режим отображения':'Основная лента и минилента настраиваются отдельно',feedSettings,'notifications'),
         menu('Уведомления устройства','Звуки приложения и системные уведомления',()=>go('deviceFeed'),'notifications'),
         can('tasks:read') ? menu('Открыть ссылку на задачу','Вставить ссылку Tasky',openTaskLinkForm,'link') : null,
         b('Выйти из подключения', () => confirmAction('Выйти из подключения?',
