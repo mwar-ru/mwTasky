@@ -1511,6 +1511,28 @@ with sync_playwright() as pw:
             return {delta:Math.max(...centers)-Math.min(...centers),gap:Math.min(boxes[1].left-boxes[0].right,boxes[2].left-boxes[1].right)};
         }''')
         assert layout['delta']<2 and layout['gap']>=4,layout
+        wrapping=meta.evaluate('''source=>{
+            const probe=source.cloneNode(true);
+            probe.querySelector('.notice-byline')?.remove();
+            probe.style.cssText='position:absolute;visibility:hidden;width:240px;max-width:none';
+            const text=probe.querySelector('.notice-action strong'),time=probe.querySelector('time');
+            time.textContent='12:15';
+            source.after(probe);
+            try {
+                const results=[];
+                for(const width of [70,225]){
+                    const first=document.createElement('span'),last=document.createElement('span');
+                    first.style.cssText='display:inline-block;width:210px;height:12px';
+                    last.style.cssText='display:inline-block;width:'+width+'px;height:12px';
+                    text.replaceChildren(first,' ',last);
+                    const a=first.getBoundingClientRect(),b=last.getBoundingClientRect(),t=time.getBoundingClientRect();
+                    results.push([b.top-a.top,t.top-b.top,probe.getBoundingClientRect().right-t.right]);
+                }
+                return results;
+            }finally{probe.remove();}
+        }''')
+        assert all(r[0]>8 and abs(r[2])<2 for r in wrapping),wrapping
+        assert abs(wrapping[0][1])<6 and wrapping[1][1]>7,wrapping
     page.set_viewport_size({'width':540,'height':852})
     assert_feed_header()
     compact=page.locator('.filter-results').get_by_role('button',name='Компактно',exact=True)

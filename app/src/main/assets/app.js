@@ -8592,13 +8592,14 @@ function renderFeed(host,alive,rail=null){
         // opens the task on click/keyboard; inner links/images keep their own action.
         const open=()=>{if(e.task_id&&can('tasks:read'))openNotice(e);else modal('Уведомление',stack(p(eventChangeTitle(e)||e.title||eventLabel(e.type)),text?eventBodyView(e,text):null,h('details',{},h('summary',{text:'Подробности'}),h('pre',{class:'mono',text:JSON.stringify(e,null,2)}))));};
         const reaction=reactionEvent(e),owner=reaction?.actor||e.owner_id;
-        const heading=reaction?[
-            row(h('strong',{class:'reaction-event'},reaction.actor?[userBadge(reaction.actor),' '+reaction.phrase]:reaction.title)),
-            feedTimestamp(e.date)
-        ]:[row(h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)))),h('div',{class:'row muted notice-byline'},userBadge(e.owner_id),feedTimestamp(e.date))];
-        const body=div('grow notice-content',div('notice-meta',heading),e.task_id?notificationTaskLine(e.task_id):null,detail,fullState);
-        heading[0].classList.add('notice-action');
-        heading[1].classList.add('notice-when');
+        const action=reaction
+            ? h('strong',{class:'reaction-event'},reaction.actor?[userBadge(reaction.actor),' '+reaction.phrase]:reaction.title)
+            : h('strong',{},eventChangeTitle(e,true)||(e.title&&String(e.title).toLowerCase()!==String(e.type).toLowerCase()?String(e.title).replace(/комменатрий/gi,'комментарий'):eventLabel(e.type)));
+        const heading=div('notice-meta',
+            reaction?null:h('span',{class:'muted notice-byline'},userBadge(e.owner_id)),
+            h('span',{class:'notice-action'},action),
+            h('span',{class:'notice-when'},feedTimestamp(e.date)));
+        const body=div('grow notice-content',heading,e.task_id?notificationTaskLine(e.task_id):null,detail,fullState);
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),body,e.task_id&&can('tasks:read')?ico('chevron'):null);
         if(rail){
             const selected=route.feedId!=null&&String(route.feedId)===String(e.id);

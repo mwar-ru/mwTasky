@@ -2291,19 +2291,23 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .notification-card.repeat-actor .notice-action > .reaction-event > .person-inline {display:none}
 #app .notification-card > .notice-content {gap:2px;line-height:1.35}
 .notice-meta {
-  display:flex;align-items:center;flex-wrap:wrap;gap:2px 9px;
-  min-width:0;max-width:100%;font-size:var(--type-control);
+  display:flow-root;min-width:0;max-width:100%;font-size:var(--type-control);
+  line-height:1.35;overflow-wrap:anywhere;--notice-gap:8px;
 }
-.notice-meta > .notice-action {min-width:0;max-width:100%;overflow-wrap:anywhere}
-.notice-meta > .notice-action > strong {min-width:0;max-width:100%}
-.notification-card .notice-byline {gap:7px;flex-wrap:nowrap;min-width:0;max-width:100%}
-.notice-meta .notice-when {margin-inline-start:auto}
-.notice-byline > .person-inline {gap:4px;min-width:0}
-.notice-meta .notice-time {white-space:nowrap;flex:none;font-size:var(--type-meta);line-height:1.3;font-variant-numeric:tabular-nums}
+.notice-meta .notice-action {display:inline;vertical-align:middle}
+.notice-meta .notice-byline {display:contents}
+.notice-meta .notice-byline > .person-inline {
+  vertical-align:middle;gap:4px;max-width:100%;margin-inline-end:var(--notice-gap);
+  font-weight:550;color:var(--text)
+}
+.notice-meta .notice-when {
+  float:right;white-space:nowrap;overflow-wrap:normal;margin-inline-start:var(--notice-gap);
+}
+.notice-meta .notice-time {vertical-align:middle;font-size:var(--type-meta);white-space:nowrap;font-variant-numeric:tabular-nums}
 .notice-content > .notification-task {margin:0;overflow-wrap:anywhere}
 .notification-card.repeat-actor .notice-content > .notification-task {order:-1;font-weight:600}
 #app .feed-compact .notification-card > .notice-content {gap:1px}
-.feed-compact .notice-meta {font-size:var(--type-note);gap:1px 6px}
+.feed-compact .notice-meta {font-size:var(--type-note);--notice-gap:6px}
 .feed-compact .notice-byline {font-size:var(--type-meta);gap:5px}
 .feed-compact :is(.notice-byline,.feed-common,.reaction-event) .avatar-small {width:16px;height:16px;font-size:9px}
 .feed-compact .notification-card .notification-task {
@@ -2317,7 +2321,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 .content:not(.feed-compact) .feed-event-body .markdown > :is(p,ul,ol,blockquote,pre):not(:last-child) {margin-block:0 4px}
 @container feed-row (max-width:480px) {
   .notice-time .notice-year {display:none}
-  .notice-meta {column-gap:6px}
+  .notice-meta {--notice-gap:6px}
 }
 @container feed-row (min-width:720px) {
   #app .feed-compact .notification-card > .notice-content {
@@ -2339,10 +2343,6 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 }
 
 /* Author, action and time share one wrapping line. */
-.notification-card .notice-meta > .notice-byline {display:contents}
-.notice-meta > .notice-byline > .person-inline {order:-1;max-width:100%;font-weight:550;color:var(--text)}
-.notice-meta .notice-time {margin-inline-start:auto}
-.notice-meta .notice-action {flex:0 1 auto}
 #app.page-shell.side-layout.rail-visible {padding-left:calc(var(--side-nav) + var(--desktop-list))}
 #app.page-shell.side-layout.rail-visible > .desktop-companion {
   position:fixed;left:var(--side-nav);width:var(--desktop-list);z-index:12;
@@ -2669,10 +2669,8 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app .rail-feed-view .rail-notice[data-card-tone="1"] {background:var(--surface)}
 #app .rail-feed-view .rail-notice > .icon-svg {display:none}
 #app .rail-feed-view.feed-compact .rail-notice {padding:4px 6px}
-#app .rail-feed-view .rail-notice .notice-meta {gap:2px 5px;font-size:var(--type-note)}
-#app .rail-feed-view .notice-meta .notice-time {margin:0;order:-1}
-#app .rail-feed-view .notice-meta .person-inline {order:-2;font-size:var(--type-meta)}
-#app .rail-feed-view .rail-notice .notice-action {flex:1 1 9em;line-height:1.3}
+#app .rail-feed-view .rail-notice .notice-meta {--notice-gap:5px;font-size:var(--type-note)}
+#app .rail-feed-view .notice-meta .person-inline {font-size:var(--type-meta)}
 #app .rail-feed-view .rail-notice .notice-action > strong {font-weight:550}
 #app .rail-feed-view .rail-notice .feed-common {gap:3px 6px}
 #app .rail-feed-view .feed-event-body {min-width:0;max-width:100%}
@@ -2692,8 +2690,6 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
 #app .feed-companion .rail-filter-open {font-size:var(--type-note);padding:3px 6px;min-height:28px;min-width:0}
 #app .feed-companion:has(.rail-feed-view) .desktop-companion-head h2 {margin:0;font-size:var(--type-body)}
 #app .feed-companion:has(.rail-feed-view) .desktop-companion-head button {font-size:var(--type-note);padding:3px 6px;min-height:30px}
-#app .rail-feed-view .rail-notice .notice-meta {align-items:baseline}
-#app .rail-feed-view .rail-notice .notice-meta .notice-action {align-items:baseline}
 
 /* Inline people fit the text line. Byline and common group authors keep their size. */
 #app :is(.feed-event-body,.event-people,.event-members) .avatar {
