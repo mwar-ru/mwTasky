@@ -5029,9 +5029,12 @@ function labelVisible(flags,key){
     return flags?.[key]??(['author','participants','created','deferred','closed'].includes(key)||/^[a-f0-9]{24}$/.test(key));
 }
 function cardLayoutEditor(fields,selected,labels,display,example){
+    let align={...display.fieldAlign};
+    const keepText=new Set(display.keepText||[]);
     let wraps={...display.fieldWrap};
     let flags={...display.fieldLabels};
-    const labelSettings=()=>({...Object.keys(flags).length?{fieldLabels:{...flags}}:{},
+    const labelSettings=()=>({...(Object.keys(align).length?{fieldAlign:{...align}}:{}),
+        ...(keepText.size?{keepText:[...keepText]}:{}),...Object.keys(flags).length?{fieldLabels:{...flags}}:{},
         ...Object.keys(wraps).length?{fieldWrap:{...wraps}}:{}});
     function currentFields(){
         return {...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected],...labelSettings(),...(edited?{layout:order.slice()}:{})};
@@ -5124,9 +5127,22 @@ function cardLayoutEditor(fields,selected,labels,display,example){
             else flags[current]=toggle.checked;
             paint(true);
         };
+        const keep=h('input',{type:'checkbox',checked:keepText.has(current)});
+        keep.onchange=()=>{
+            if(keep.checked)keepText.add(current);else keepText.delete(current);
+            paint(true);
+        };
         replace(tools,div('layout-pick',b('←',()=>move(index,index-1),'quiet',{disabled:index===0,'aria-label':'Передвинуть раньше'}),
             h('strong',{text:label(current)+(!task||row.querySelector('[data-layout-key="'+current+'"][data-example]')?' · пример':'')}),b('→',()=>move(index,index+1),'quiet',{disabled:index===order.length-1,'aria-label':'Передвинуть позже'})),
-            current!=='completion'?h('label',{class:'choice layout-caption'},toggle,'Показывать название'):null,
+            div('layout-rule',p('Выравнивание поля','muted'),div('layout-modes field-align-options',
+                ...[['left','Слева'],['center','По центру'],['right','Справа']].map(([value,text])=>
+                    b(text,()=>{
+                        if(value==='left')delete align[current];else align[current]=value;
+                        paint();
+                    },'quiet',{'aria-pressed':String((align[current]||'left')===value)})))),
+            current!=='completion'?div('layout-label-options',
+                h('label',{class:'choice layout-caption'},toggle,'Показывать название'),
+                h('label',{class:'choice layout-caption',title:'Сначала сокращать другие поля в этой строке'},keep,'Не обрезать текст')):null,
             !['projects','completion'].includes(current)?div('layout-rule',p('Текст внутри поля','muted'),div('layout-modes field-wrap-options',
                 ...[['off','Откл.'],['words','По словам'],['letters','По буквам']].map(([value,text])=>
                     b(text,()=>{
@@ -5147,7 +5163,7 @@ function cardLayoutEditor(fields,selected,labels,display,example){
     }
     paint();
     return {node,names,paint,update,value:()=>({...labelSettings(),...(edited?{layout:order.slice()}:{})}),
-        reset(){flags={};wraps={};edited=false;current='title';order=cardOrder(P.defaults().taskDisplay);paint();}};
+        reset(){align={};keepText.clear();flags={};wraps={};edited=false;current='title';order=cardOrder(P.defaults().taskDisplay);paint();}};
 }
 
 function taskListExtras(task,display){
@@ -5172,7 +5188,9 @@ function taskListExtras(task,display){
 }
 function taskRow(task,inList=false,previewFields=null) {
     const settings=preferences.taskDisplay;
-    const display=previewFields||(inList?(sideLayout()?settings:settings.vertical||settings):null);
+    const configured=previewFields||(inList?(sideLayout()?settings:settings.vertical||settings):null);
+    const display=configured?.fieldAlign&&!configured.layout?.length?
+        {...configured,layout:cardOrder(configured)}:configured;
     task={...(timerTasks.get(String(task.id))||{}),...task};
     const canChange=can('tasks:write')&&(task.state!=='review'||canReviewTask(task));
     const action=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
@@ -5261,12 +5279,26 @@ function taskRow(task,inList=false,previewFields=null) {
         if(inList)node._cardTask=task;
         return node;
     }
+    if(display?.keepText?.length&&!display.layout?.length){
+        // Keep the legacy grid and timer position until the user edits the field order.
+        if(display.keepText.includes('title'))main.classList.add('keep-text');
+        if(display.keepText.includes('projects'))projects.classList.add('keep-text');
+        for(const key of display.keepText)facts.get(key)?.classList.add('keep-text');
+    }
     if(display?.layout?.length){
         facts.set('completion',stateButton);
         facts.set('title',main);
         if(projects.childElementCount)facts.set('projects',projects);
         if(display.time)facts.set('time',timerCounter(taskTimerModel(task.id,task),'layout-time timer-digits'));
-        const body=taskFieldLines(cardOrder(display),key=>facts.get(key));
+        for(const key of display.keepText||[]){
+            const item=facts.get(key);
+            if(item&&key!=='completion')item.classList.add('keep-text');
+        }
+        const body=taskFieldLines(cardOrder(display),key=>{
+            const item=facts.get(key);
+            if(item&&display.fieldAlign?.[key])item.dataset.fieldAlign=display.fieldAlign[key];
+            return item;
+        });
         return renderRow({...rowAttrs,class:'task-row arranged-task hide-row-time'},body,actions);
     }
     return renderRow({class:'task-row'+(display&&!display.time?' hide-row-time':''),...rowAttrs},stateButton,main,actions,
@@ -5633,7 +5665,12 @@ function refreshTimerUi(onlyId=null) {
         if(activeEditor&&(activeEditor.contains(document.activeElement)||activeEditor.dataset.dirty==='true')&&!taskTimerModel(id).running)continue;
         const next=taskTimerPart(timerTasks.get(String(id)) || {id:Number(id)}, node.dataset.timerPlace);
         const inlineTime=node.closest('.arranged-task')?.querySelector('.layout-time');
-        if(inlineTime)inlineTime.replaceWith(timerCounter(taskTimerModel(id),'layout-time timer-digits'));
+        if(inlineTime){
+            const counter=timerCounter(taskTimerModel(id),inlineTime.className);
+            counter.dataset.layoutKey='time';
+            if(inlineTime.dataset.fieldAlign)counter.dataset.fieldAlign=inlineTime.dataset.fieldAlign;
+            inlineTime.replaceWith(counter);
+        }
         const currentControl=node.querySelector('button'),nextControl=next.querySelector('button');
         if(node.dataset.timerPlace==='row'&&node.className===next.className&&currentControl?.dataset.timerControl===nextControl?.dataset.timerControl&&currentControl?.disabled===nextControl?.disabled){
             const currentCounter=node.querySelector('.task-time'),nextCounter=next.querySelector('.task-time');

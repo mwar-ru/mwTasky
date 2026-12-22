@@ -255,3 +255,27 @@ test('task labels are independent per layout, including explicit false and custo
     assert.deepEqual(clone(saved.vertical.fieldLabels),{[id]:true,assignee:false});
     assert.equal(p.normalize({taskDisplay:{custom:[id]}}).taskDisplay.fieldLabels,undefined);
 });
+
+test('keep-text priority is opt-in and separate for each task list layout',()=>{
+    const ctx={window:{},TextEncoder,setTimeout,clearTimeout};
+    vm.runInNewContext(source,ctx);
+    const p=ctx.window.TaskyPreferences,id='a'.repeat(24);
+    const taskDisplay={custom:[id],keepText:[id,'title','title','projects','events','completion','unknown',42],
+        vertical:{keepText:['time','assignee']}};
+    const saved=clone(p.normalize(clone(p.normalize({taskDisplay}))).taskDisplay);
+    assert.deepEqual(saved.keepText,[id,'title','projects']);
+    assert.deepEqual(saved.vertical.keepText,['time','assignee']);
+    assert.equal(p.normalize({}).taskDisplay.keepText,undefined);
+});
+
+test('card alignment persists independently and rejects unknown modes and fields',()=>{
+    const ctx={window:{},TextEncoder,setTimeout,clearTimeout};
+    vm.runInNewContext(source,ctx);
+    const p=ctx.window.TaskyPreferences,id='a'.repeat(24);
+    const taskDisplay={custom:[id],fieldAlign:{[id]:'center',completion:'right',title:'left',fake:'right',time:'up'},
+        vertical:{fieldAlign:{time:'right',projects:'center'}}};
+    const saved=clone(p.normalize(clone(p.normalize({taskDisplay}))).taskDisplay);
+    assert.deepEqual(saved.fieldAlign,{[id]:'center',completion:'right'});
+    assert.deepEqual(saved.vertical.fieldAlign,{time:'right',projects:'center'});
+    assert.equal(p.normalize({}).taskDisplay.fieldAlign,undefined);
+});

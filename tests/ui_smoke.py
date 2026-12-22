@@ -2016,6 +2016,10 @@ with sync_playwright() as pw:
     expect(preview.locator('[data-layout-key=assignee]')).to_have_count(0)
     priority=preview.get_by_role('button',name='Приоритет',exact=True)
     priority.click()
+    keep=options.get_by_role('checkbox',name='Не обрезать текст',exact=True)
+    expect(keep).not_to_be_checked()
+    keep.check()
+    expect(priority).to_have_class(re.compile(r'\bkeep-text\b'))
     caption=options.get_by_role('checkbox',name='Показывать название',exact=True)
     expect(caption).to_be_checked()
     caption.uncheck()
@@ -2035,6 +2039,18 @@ with sync_playwright() as pw:
     expect(preview).to_have_attribute('data-first-field','65a1f0c2e4b0a1b2c3d4e5f7')
     preview.locator('[data-layout-key=title]').click()
     options.get_by_role('button',name='С новой строки',exact=True).click()
+    priority.click()
+    alignment=options.locator('.field-align-options')
+    alignment.get_by_role('button',name='По центру',exact=True).click()
+    def verify_placement(item,center):
+        edges=item.evaluate('''item=>{
+            const line=item.closest('.layout-line').getBoundingClientRect(),box=item.getBoundingClientRect();
+            return [box.left-line.left,line.right-box.right];
+        }''')
+        assert edges[0]>10 and (abs(edges[0]-edges[1])<2 if center else abs(edges[1])<2),edges
+    verify_placement(priority,True)
+    alignment.get_by_role('button',name='Справа',exact=True).click()
+    verify_placement(priority,False)
     options.locator('.card-mode-tabs [data-mode=vertical]').click()
     expect(preview.locator('.task-title')).to_have_text(sample)
     expect(options.get_by_role('checkbox',name='Ответственный',exact=True)).to_be_checked()
@@ -2049,6 +2065,36 @@ with sync_playwright() as pw:
     nav_sections.get_by_role('button',name='Задачи',exact=True).click()
     changed=desktop_page.locator('.content .tasks-list [data-task-row-id="5513"]')
     expect(changed.locator('.layout-line').first).to_contain_text('Высокий')
+    expect(changed.locator('.keep-text')).to_contain_text('Высокий')
+    verify_placement(changed.locator('.keep-text'),False)
+    priority_widths=changed.evaluate('''row=>{
+        const run=document.createElement('div');
+        run.className='layout-run';
+        run.style.cssText='position:absolute;visibility:hidden;width:240px';
+        const first=document.createElement('span'),second=document.createElement('span');
+        for(const node of [first,second]){
+            node.style.cssText='white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:14px monospace';
+            node.textContent='123456789012345678';
+            run.append(node);
+        }
+        row.append(run);
+        const sizes=()=>[first.clientWidth,second.clientWidth,run.scrollWidth,run.clientWidth];
+        try{
+            const natural=first.scrollWidth;
+            first.className='keep-text';
+            const a=sizes();
+            second.className='keep-text';
+            const both=sizes();
+            first.className='';
+            const b=sizes();
+            return {natural,a,b,both};
+        } finally {run.remove();}
+    }''')
+    for key,index in [('a',0),('b',1)]:
+        widths=priority_widths[key]
+        assert widths[index]>=priority_widths['natural']-1 and widths[1-index]<widths[index],priority_widths
+    both=priority_widths['both']
+    assert 0<both[0]<priority_widths['natural'] and abs(both[0]-both[1])<=1 and both[2]<=both[3]+1,priority_widths
     expect(changed.locator('[data-layout-key="65a1f0c2e4b0a1b2c3d4e5f7"]')).to_have_attribute('data-field-wrap','words')
     expect(changed.locator('.layout-line').nth(1).locator('.task-row-main')).to_be_visible()
     expect(changed.locator('.list-task-number')).to_have_text('#5513')
@@ -2083,6 +2129,8 @@ with sync_playwright() as pw:
     expect(options.locator('.layout-preview')).to_have_attribute('data-first-field','65a1f0c2e4b0a1b2c3d4e5f7')
     priority.click()
     expect(caption).not_to_be_checked()
+    expect(keep).to_be_checked()
+    expect(alignment.get_by_role('button',name='Справа',exact=True)).to_have_attribute('aria-pressed','true')
     preview_geometry=preview.locator('.task-row').evaluate(row_geometry)
     assert abs(actual_geometry[0]-preview_geometry[0])<2 and actual_geometry[1:4]==preview_geometry[1:4],(actual_geometry,preview_geometry)
     expect(options.get_by_role('button',name='По словам',exact=True)).to_have_attribute('aria-pressed','true')

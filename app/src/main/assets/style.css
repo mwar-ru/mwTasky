@@ -2875,3 +2875,31 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 .tasks-list .task-row [data-field-wrap=off] :is(.enum-values,.list-participants,.person-inline) {flex-wrap:nowrap}
 .tasks-list .task-row [data-field-wrap] .field-caption {flex:0 0 auto;max-width:100%}
 .tasks-list .task-row [data-field-wrap] .fact-text {max-width:100%}
+
+.layout-label-options {display:flex;justify-content:center;flex-wrap:wrap;gap:0 16px}
+.layout-label-options .choice {font-size:var(--type-note)}
+/* Reserve the natural width of preferred fields. The others grow from
+   an ellipsis to max-content using only the space left over. */
+.tasks-list :is(.layout-run,.row-facts):has(> .keep-text) > .keep-text {
+  flex:0 1 max-content;min-width:0;max-width:100%;
+}
+.tasks-list :is(.layout-run,.row-facts):has(> .keep-text) > :not(.keep-text,.task-state-button) {
+  flex:1 1 0px;min-width:min(1.5em,5%);max-width:max-content;
+}
+@container entity-list (min-width:760px) {
+  :is(#app,.layout-preview) .tasks-list > .task-row:not(.arranged-task):has(> .task-row-main.keep-text):has(> .task-row-meta .task-project):not(:has(.row-projects.keep-text)) {
+    grid-template-columns:30px fit-content(95%) minmax(0,1fr) auto;
+  }
+  :is(#app,.layout-preview) .tasks-list > .task-row:not(.arranged-task):has(.row-projects.keep-text .task-project):not(:has(> .task-row-main.keep-text)) {
+    grid-template-columns:30px minmax(0,1fr) fit-content(95%) auto;
+  }
+}
+
+/* Grow only after flex has determined which runs fit on a line.
+   Auto margins absorb surplus width, never the space needed by text. */
+.layout-line > .layout-run:has(> [data-field-align]) {flex-grow:1}
+.tasks-list .arranged-task .layout-run > [data-field-align] {margin-inline-start:auto}
+.tasks-list .arranged-task .layout-run > [data-field-align=center] {margin-inline-end:auto}
+.tasks-list .arranged-task .layout-run > [data-field-align=center]:has(+ [data-field-align=center]) {margin-inline-end:0}
+.tasks-list .arranged-task .layout-run > [data-field-align=center] + [data-field-align],
+.tasks-list .arranged-task .layout-run > [data-field-align=right] + [data-field-align=right] {margin-inline-start:0}

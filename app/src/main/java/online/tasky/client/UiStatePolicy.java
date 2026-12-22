@@ -150,6 +150,24 @@ final class UiStatePolicy {
             }
             display.put("fieldWrap", new LinkedHashMap<>(wraps));
         }
+        if (input.containsKey("fieldAlign")) {
+            Map<String,Object> alignment = object(input.get("fieldAlign"));
+            if (alignment.size() > 526) throw invalid();
+            for (Map.Entry<String,Object> entry : alignment.entrySet()) {
+                if (!entry.getKey().matches("completion|title|projects|assignee|deadline|closed|activity|time|number|author|created|participants|status|deferred|[0-9a-f]{24}")) throw invalid();
+                choice(entry.getValue(), "center", "right");
+            }
+            display.put("fieldAlign", new LinkedHashMap<>(alignment));
+        }
+        if (input.containsKey("keepText")) {
+            List<String> keep = new ArrayList<>();
+            for (Object value : list(input.get("keepText"), 525)) {
+                String key = text(value, 24);
+                if (!key.matches("title|projects|assignee|deadline|closed|activity|time|number|author|created|participants|status|deferred|[0-9a-f]{24}")) throw invalid();
+                if (!keep.contains(key)) keep.add(key);
+            }
+            display.put("keepText", keep);
+        }
         return display;
     }
 

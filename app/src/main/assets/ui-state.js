@@ -282,6 +282,15 @@
             key!=='projects'&&['letters','words'].includes(value)&&
             (key==='title'||(key!=='events'&&typeof out[key]==='boolean'&&own(out,key))||/^[a-f0-9]{24}$/.test(key)));
         if(wraps.length)out.fieldWrap=Object.fromEntries(wraps.slice(0,524));
+        const alignment=Object.entries(object(display.fieldAlign)).filter(([key,value])=>
+            ['center','right'].includes(value)&&(key==='completion'||key==='title'||
+            (key!=='events'&&own(out,key)&&typeof out[key]==='boolean')||/^[a-f0-9]{24}$/.test(key)));
+        if(alignment.length)out.fieldAlign=Object.fromEntries(alignment.slice(0,526));
+        if(Array.isArray(display.keepText)){
+            const keep=[...new Set(display.keepText.filter(key=>typeof key==='string'&&
+                (key==='title'||(key!=='events'&&own(out,key)&&typeof out[key]==='boolean')||/^[a-f0-9]{24}$/.test(key))))];
+            if(keep.length)out.keepText=keep.slice(0,525);
+        }
         return out;
     }
     function normalize(value) {
