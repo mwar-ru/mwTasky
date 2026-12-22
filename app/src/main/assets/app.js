@@ -1359,7 +1359,8 @@ function syncLayout(){
     if(innerWidth>900||!sideLayout())sidebarOverlay=false;
     app.classList.toggle('sidebar-overlay',sidebarOverlay);
     const side=sideLayout(),compact=compactSidebar();
-    const changed=app.classList.contains('side-layout')!==side||app.classList.contains('side-compact')!==compact;
+    const switched=app.classList.contains('side-layout')!==side;
+    const changed=switched||app.classList.contains('side-compact')!==compact;
     app.classList.toggle('side-layout',side);app.classList.toggle('side-compact',compact);
     let primary=app.querySelector(':scope > .desktop-companion:not(.extra-rail)');
     const dual=!!primary&&dualRails();
@@ -1409,6 +1410,19 @@ function syncLayout(){
     if(side&&favorites&&!favorites.dataset.requested){
         favorites.dataset.requested='true';
         void paintSidebarProjects(favorites);
+    }
+    if(switched&&me&&preferences.taskDisplay?.vertical){
+        for(const view of allViews()){
+            if(view.route.name!=='tasks')continue;
+            for(const row of view.node.querySelectorAll('.tasks-list > .task-row')){
+                if(!row._cardTask)continue;
+                const next=taskRow(row._cardTask,true);
+                if(row.dataset.listKey!==undefined)next.dataset.listKey=row.dataset.listKey;
+                next._listFingerprint=row._listFingerprint;
+                row.replaceWith(next);
+            }
+        }
+        void hydrateLoadedActivity();
     }
     if(changed&&me)refreshTimerDock();
     schedulePageLoad();
@@ -4955,15 +4969,121 @@ async function hydrateLoadedActivity(){
 function taskCard(task) {
     return b(h('strong',{class:'task-title',text:task.title||'Без названия'}),()=>go('task',{id:task.id}),'task-card task-row-main',{'aria-label':'Открыть задачу: '+(task.title||'#'+task.id)});
 }
+// A prefix belongs to the field following a break. Missing values never add blank lines.
+function cardKeys(d){
+    return ['title','projects','assignee','deadline','closed','number','status','author','created',
+        'deferred','participants',...(d.custom||[]),'activity','time'];
+}
+const cardField=token=>token.replace(/^[!?]/,'');
+function cardOrder(d){
+    const keys=new Set(cardKeys(d).filter(k=>k==='title'||d[k]===true||d.custom?.includes(k)));
+    const result=(d.layout||[]).filter(token=>keys.delete(cardField(token)));
+    for(const key of keys){
+        if(key==='title')result.unshift(key);
+        else result.push((!d.layout?.length&&key==='assignee'?'!':'?')+key);
+    }
+    return result;
+}
+function taskFieldLines(order,make){
+    const body=div('task-layout');
+    let line,group;
+    for(const token of order){
+        const key=cardField(token),node=make(key,token);
+        if(!node)continue;
+        if(!line||token.startsWith('!')){
+            line=div('layout-line');body.append(line);group=null;
+        }
+        if(!group||token.startsWith('?')){
+            group=div('layout-run');line.append(group);
+        }
+        node.dataset.layoutKey=key;
+        group.append(node);
+    }
+    return body;
+}
+function cardLayoutEditor(fields,selected,labels,display){
+    const names=new Map([['title','Название задачи'],...Object.entries(labels)]);
+    const samples={title:'Подготовить договор',projects:'Сайт · В работе',assignee:'Мария Орлова',
+        deadline:'До 25 декабря',closed:'Завершена 22 декабря',time:'01:24:30',activity:'Добавлен комментарий',
+        number:'#5513',status:'В работе',author:'Автор · Иван',participants:'Участники · 3',created:'Создана 15 декабря',deferred:'Отложена до 24 декабря'};
+    const preview=div('layout-preview'),tools=div('layout-tools');
+    const node=div('layout-editor',H('Пример карточки',3),
+        p('Перетаскивайте поля или выберите одно, чтобы изменить порядок и перенос перед ним.','muted'),preview,tools);
+    let order=cardOrder(display),current='title',edited=!!display.layout?.length;
+    const label=key=>names.get(key)||'Поле …'+key.slice(-5);
+    function move(from,to){
+        if(to<0||to>=order.length||from===to)return;
+        const [item]=order.splice(from,1);
+        order.splice(to,0,item);edited=true;current=cardField(item);paint();
+        preview.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
+    }
+    function bind(button,key){
+        let drag;
+        function clear(){
+            if(!drag)return;
+            drag.over?.classList.remove('drop-before','drop-after');
+            button.classList.remove('dragging');drag=null;
+        }
+        button.onpointerdown=e=>{
+            if(!e.isPrimary||e.button!==0)return;
+            button.setPointerCapture(e.pointerId);
+            drag={x:e.clientX,y:e.clientY,from:order.findIndex(t=>cardField(t)===key)};
+        };
+        button.onpointermove=e=>{
+            if(!drag||!e.isPrimary||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<5&&!drag.active)return;
+            drag.active=true;button.classList.add('dragging');
+            drag.over?.classList.remove('drop-before','drop-after');
+            const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-layout-key]');
+            drag.over=target&&preview.contains(target)?target:null;
+            if(!drag.over||target===button){drag.to=drag.from;return;}
+            drag.to=order.findIndex(t=>cardField(t)===target.dataset.layoutKey);
+            target.classList.add(drag.to<drag.from?'drop-before':'drop-after');
+        };
+        button.onpointerup=e=>{
+            if(!drag||!e.isPrimary)return;
+            const {from,to,active}=drag;clear();
+            if(active)move(from,to);
+        };
+        button.onlostpointercapture=button.onpointercancel=clear;
+    }
+    function paint(){
+        if(!order.some(t=>cardField(t)===current))current='title';
+        const index=order.findIndex(t=>cardField(t)===current);
+        const body=taskFieldLines(order,(key,token)=>{
+            const icon=key===cardField(order[0])?'':token.startsWith('!')?'↵ ':token.startsWith('?')?'⤷ ':'';
+            const button=b(icon+(samples[key]||label(key)),()=>{current=key;paint();},
+                'layout-piece quiet',{'aria-label':label(key),'aria-pressed':String(key===current),title:label(key)});
+            bind(button,key);return button;
+        });
+        replace(preview,ico('tasks'),body,ico('more'));
+        const mode=order[index].match(/^[!?]/)?.[0]||'';
+        replace(tools,div('layout-pick',b('←',()=>move(index,index-1),'quiet',{disabled:index===0,'aria-label':'Передвинуть раньше'}),
+            h('strong',{text:label(current)}),b('→',()=>move(index,index+1),'quiet',{disabled:index===order.length-1,'aria-label':'Передвинуть позже'})),
+            index?div('layout-modes',...[['','В строке'],['?','Если тесно'],['!','С новой строки']].map(([prefix,text])=>
+                b(text,()=>{order[index]=prefix+current;edited=true;paint();},'quiet',{'aria-pressed':String(mode===prefix)}))):null);
+    }
+    function update(){
+        const d={...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected]};
+        const previous=new Set(order.map(cardField));
+        order=cardOrder(edited?{...d,layout:order}:d);
+        const added=order.find(t=>!previous.has(cardField(t)));
+        if(added)current=cardField(added);
+        edited=true;paint();
+    }
+    paint();
+    return {node,names,paint,update,value:()=>edited?{layout:order.slice()}:{},
+        reset(){edited=false;current='title';order=cardOrder(P.defaults().taskDisplay);paint();}};
+}
+
 function taskListExtras(task,display){
-    const fields=[];
-    const fact=(label,value)=>fields.push(h('span',{class:'list-task-fact'},h('span',{class:'muted',text:label}),value));
-    if(display.number)fields.push(h('span',{class:'list-task-number',text:'#'+task.id}));
-    if(display.status&&task.state)fields.push(status(task.state));
-    if(display.author&&task.created_by)fact('Автор',userBadge(task.created_by));
-    if(display.created&&task.created_at)fact('Создана',dateText(task.created_at));
-    if(display.deferred&&task.delay_at)fact('Отложена до',dateText(task.delay_at));
-    if(display.participants&&task.coworkers?.length)fact('Участники',
+    const fields=new Map();
+    const fact=(key,label,value)=>fields.set(key,h('span',{class:'list-task-fact'},h('span',{class:'muted',text:label}),value));
+    if(display.number)fields.set('number',h('span',{class:'list-task-number',text:'#'+task.id}));
+    if(display.status&&task.state)fields.set('status',status(task.state));
+    if(display.author&&task.created_by)fact('author','Автор',userBadge(task.created_by));
+    if(display.created&&task.created_at)fact('created','Создана',dateText(task.created_at));
+    if(display.deferred&&task.delay_at)fact('deferred','Отложена до',dateText(task.delay_at));
+    if(display.participants&&task.coworkers?.length)fact('participants','Участники',
         h('span',{class:'list-participants'},task.coworkers.map(id=>userAvatar(id,{size:'small'}))));
     for(const id of display.custom){
         const def=customFields.find(f=>String(f.id)===id);
@@ -4971,24 +5091,42 @@ function taskListExtras(task,display){
         const named=task.cfields_named?.find(f=>String(f.id)===id);
         const value=task.cfields?.[id]??named?.value;
         if(!def&&!named||value==null||value===''||Array.isArray(value)&&!value.length)continue;
-        fact(def?.name||named?.name||id,customDisplay(def,value,named));
+        fact(id,def?.name||named?.name||id,customDisplay(def,value,named));
     }
     return fields;
 }
 function taskRow(task,inList=false) {
-    const display=inList?preferences.taskDisplay:null;
+    const settings=preferences.taskDisplay;
+    const display=inList?(sideLayout()?settings:settings.vertical||settings):null;
     task={...(timerTasks.get(String(task.id))||{}),...task};
     const canChange=can('tasks:write')&&(task.state!=='review'||canReviewTask(task));
     const action=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
     const marker=h('span',{class:'status-dot state-'+task.state,'aria-hidden':'true'},task.state==='done'?'✓':'');
     const stateButton=b(marker,()=>canChange?quickState(task.id,task.state==='done'?'open':'done'):go('task',{id:task.id}),'task-state-button',{title:stateNames[task.state]||task.state,'aria-label':(stateNames[task.state]||task.state)+'. '+(canChange?action:'Открыть')+' задачу #'+task.id});
-    return h('div',{class:'task-row'+(display&&!display.time?' hide-row-time':''),'data-task-row-id':String(task.id),'data-task-state':task.state},stateButton,taskCard(task),
-        div('task-row-actions',b(h('span',{class:'task-menu-dots','aria-hidden':'true',text:'⋯'}),()=>taskActions(task),'task-row-menu',{'aria-label':'Действия с задачей #'+task.id}),taskTimerPart(task,'row')),
-        div('task-row-meta',div('task-subline',div('row-projects',(display&&!display.projects?[]:task.projects||[]).reduceRight((tail,link)=>div('project-strip-part',projectBadge(link),tail),null)),
-            div('row-facts',display?.assignee!==false&&task.resp_id?h('span',{class:'task-assignee'},userBadge(task.resp_id)):null,
-                display?.deadline!==false&&task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null,
-                display?.closed!==false&&task.state==='done'&&task.closed_at?h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}):null,
-                display?taskListExtras(task,display):null,display?.activity!==false?activityLine(task.id):null))));
+    const main=taskCard(task);
+    const actions=div('task-row-actions',b(h('span',{class:'task-menu-dots','aria-hidden':'true',text:'⋯'}),()=>taskActions(task),'task-row-menu',{'aria-label':'Действия с задачей #'+task.id}),taskTimerPart(task,'row'));
+    const projects=div('row-projects',(display&&!display.projects?[]:task.projects||[]).reduceRight((tail,link)=>div('project-strip-part',projectBadge(link),tail),null));
+    const facts=display?taskListExtras(task,display):new Map();
+    if(display?.assignee!==false&&task.resp_id)facts.set('assignee',h('span',{class:'task-assignee'},userBadge(task.resp_id)));
+    if(display?.deadline!==false&&task.complete_at)facts.set('deadline',deadlineLabel(task.complete_at,task.state,null,true));
+    if(display?.closed!==false&&task.state==='done'&&task.closed_at)facts.set('closed',h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}));
+    if(display?.activity!==false)facts.set('activity',activityLine(task.id));
+    const rowAttrs={'data-task-row-id':String(task.id),'data-task-state':task.state};
+    function renderRow(attrs,...children){
+        const node=h('div',attrs,...children);
+        if(inList)node._cardTask=task;
+        return node;
+    }
+    if(display?.layout?.length){
+        facts.set('title',main);
+        if(projects.childElementCount)facts.set('projects',projects);
+        if(display.time)facts.set('time',timerCounter(taskTimerModel(task.id,task),'layout-time timer-digits'));
+        const body=taskFieldLines(cardOrder(display),key=>facts.get(key));
+        return renderRow({...rowAttrs,class:'task-row arranged-task hide-row-time'},stateButton,body,actions);
+    }
+    return renderRow({class:'task-row'+(display&&!display.time?' hide-row-time':''),...rowAttrs},stateButton,main,actions,
+        div('task-row-meta',div('task-subline',projects,
+            div('row-facts',...cardKeys(display||{}).map(key=>facts.get(key))))));
 }
 function taskActions(task,details=false,historyToggle=null) {
     const showLink=!details||!app.querySelector('.task-topbar > .task-copy-link')?.offsetWidth;
@@ -5349,6 +5487,8 @@ function refreshTimerUi(onlyId=null) {
         const activeEditor=node.querySelector('.task-time-edit');
         if(activeEditor&&(activeEditor.contains(document.activeElement)||activeEditor.dataset.dirty==='true')&&!taskTimerModel(id).running)continue;
         const next=taskTimerPart(timerTasks.get(String(id)) || {id:Number(id)}, node.dataset.timerPlace);
+        const inlineTime=node.closest('.arranged-task')?.querySelector('.layout-time');
+        if(inlineTime)inlineTime.replaceWith(timerCounter(taskTimerModel(id),'layout-time timer-digits'));
         const currentControl=node.querySelector('button'),nextControl=next.querySelector('button');
         if(node.dataset.timerPlace==='row'&&node.className===next.className&&currentControl?.dataset.timerControl===nextControl?.dataset.timerControl&&currentControl?.disabled===nextControl?.disabled){
             const currentCounter=node.querySelector('.task-time'),nextCounter=next.querySelector('.task-time');
@@ -5931,7 +6071,7 @@ async function tasksScreen(host, alive) {
     if(!filters.query&&plan.none){host.querySelector('.filter-results .list-summary').textContent='Найдено: 0';add(host,empty('Нет сотрудников, соответствующих выбранным отделам и ответственным.'));return;}
     const query = filters.query ? {query:filters.query, limit:20} : plan.query;
     const extra=mineActive&&hours>0?{name:'recent',heading:'Недавно завершённые',query:()=>recentDoneQuery(hours,userId),accept:task=>recentDoneAccept(task,hours,userId)}:null;
-    if(preferences.taskDisplay.custom.length&&!customFields.length){
+    if((preferences.taskDisplay.custom.length||preferences.taskDisplay.vertical?.custom.length)&&!customFields.length){
         try{await call('listCustomFields');}catch(error){
             if(alive())add(host,p('Не удалось загрузить названия полей. '+errText(error),'muted'));
         }
@@ -8967,7 +9107,11 @@ async function manualNotice(){
     }catch{if(valid())preview.textContent='Не удалось подготовить сведения.';}
 }
 function displaySettings(){
-    const epoch=session,display=preferences.taskDisplay,appearance=preferences.appearance;
+    const epoch=session,stored=preferences.taskDisplay,appearance=preferences.appearance;
+    const {vertical,events:storedEvents,...horizontal}=stored;
+    const drafts={horizontal,vertical:vertical||horizontal};
+    let mode=sideLayout()?'horizontal':'vertical';
+    const display=drafts[mode];
     const defaults=P.defaults().taskDisplay;
     const labels={projects:'Проекты и этапы',assignee:'Ответственный',deadline:'Срок выполнения',
         closed:'Дата завершения',time:'Учтённое время',activity:'Последнее событие',
@@ -8977,6 +9121,36 @@ function displaySettings(){
     const choice=(input,text)=>h('label',{class:'choice'},input,text);
     const fields=Object.entries(labels).map(([key,title])=>({key,title,input:check(display[key])}));
     const custom=div('display-custom',busyBox()),selected=new Set(display.custom);
+    let editor=cardLayoutEditor(fields,selected,labels,display);
+    const customInputs=new Map();
+    const panel=div('card-mode-panel',editor.node);
+    const tabs=div('card-mode-tabs');
+    const snapshot=()=>({...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected],...editor.value()});
+    function syncTabs(){
+        panel.dataset.mode=mode;
+        for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+    }
+    function switchMode(next){
+        if(mode===next)return;
+        drafts[mode]=snapshot();
+        mode=next;
+        const draft=drafts[mode];
+        for(const field of fields)field.input.checked=draft[field.key];
+        selected.clear();
+        for(const id of draft.custom)selected.add(id);
+        for(const [id,input] of customInputs)input.checked=selected.has(id);
+        const names=editor.names;
+        editor=cardLayoutEditor(fields,selected,labels,draft);
+        for(const [id,name] of names)editor.names.set(id,name);
+        editor.paint();
+        replace(panel,editor.node);
+        syncTabs();
+    }
+    for(const [key,text] of [['vertical','Вертикальная'],['horizontal','Горизонтальная']]){
+        add(tabs,b(text,()=>switchMode(key),'quiet',{'data-mode':key}));
+    }
+    syncTabs();
+    for(const field of fields)field.input.onchange=()=>editor.update();
     const events=check(showTaskHistory),description=check(appearance.smallDescriptionImages);
     const comments=check(appearance.smallCommentImages),map=check(appearance.boardMinimap!==false);
     const shared=check(preferences.sharedFeeds),compact=check(preferences.feedDisplay==='compact');
@@ -8986,12 +9160,12 @@ function displaySettings(){
     shared.onchange=sync;sync();
     const reset=b('По умолчанию',()=>{
         for(const field of fields)field.input.checked=defaults[field.key];
-        selected.clear();
+        selected.clear();editor.reset();
         for(const input of custom.querySelectorAll('input[type=checkbox]'))input.checked=false;
     },'quiet',{'aria-label':'Сбросить поля списка задач'});
     const content=div('display-options',
         can('tasks:read')?card(row(H('Список задач',3),reset),
-            div('display-grid',fields.map(f=>choice(f.input,f.title))),
+            tabs,panel,div('display-grid',fields.map(f=>choice(f.input,f.title))),
             H('Кастомные поля',3),custom):null,
         card(H('Карточка задачи',3),choice(events,'События в комментариях'),
             choice(description,'Маленькие превью в описании задачи'),choice(comments,'Маленькие превью в комментариях')),
@@ -9001,8 +9175,9 @@ function displaySettings(){
     let saving=false;
     const save=b('Сохранить',async()=>{
         if(saving||epoch!==session)return;
-        if(selected.size>512){toast('Выберите до 512 полей');return;}
-        const next={taskDisplay:{...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected],events:events.checked},
+        drafts[mode]=snapshot();
+        if(Object.values(drafts).some(d=>d.custom.length>512)){toast('Выберите до 512 полей для каждой раскладки');return;}
+        const next={taskDisplay:{...drafts.horizontal,vertical:drafts.vertical,events:events.checked},
             appearance:P.normalizeAppearance({...appearance,smallDescriptionImages:description.checked,
                 smallCommentImages:comments.checked,boardMinimap:map.checked}),
             sharedFeeds:shared.checked,feedDisplay:compact.checked?'compact':'full',railFeedDisplay:rail.checked?'compact':'full'};
@@ -9028,9 +9203,11 @@ function displaySettings(){
             if(!content.isConnected||epoch!==session)return;
             const options=(data.custom_fields||[]).map(field=>{
                 const key=String(field.id),input=check(selected.has(key));
-                input.onchange=()=>input.checked?selected.add(key):selected.delete(key);
+                customInputs.set(key,input);editor.names.set(key,field.name);
+                input.onchange=()=>{if(input.checked)selected.add(key);else selected.delete(key);editor.update();};
                 return choice(input,field.name);
             });
+            editor.paint();
             if(!options.length){replace(custom,p('Кастомных полей нет','muted'));return;}
             const search=h('input',{type:'search',placeholder:'Найти поле','aria-label':'Найти кастомное поле'});
             const empty=p('Совпадений нет','muted');empty.hidden=true;

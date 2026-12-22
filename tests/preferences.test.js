@@ -214,3 +214,28 @@ test('named and last filters keep profile boundaries, manual dates and period id
     assert.deepEqual(stored.filterShelf['reportProject:13'].last,{closed_period:'year'});
     h.setActive('profile-b');assert.deepEqual(clone((await h.prefs.activate('profile-b')).filterShelf),{});
 });
+
+test('task card keeps break modes, rejects unknown, hidden and duplicate fields',()=>{
+    const ctx={window:{},TextEncoder,setTimeout,clearTimeout};
+    vm.runInNewContext(source,ctx);
+    const prefs=ctx.window.TaskyPreferences,id='a'.repeat(24);
+    const taskDisplay={custom:[id],author:false,layout:['?'+id,'title','!projects','?projects','!author','bogus',null,'!'+('b'.repeat(24))]};
+    const saved=prefs.normalize({taskDisplay});
+    assert.deepEqual(clone(prefs.normalize(saved).taskDisplay.layout),['?'+id,'title','!projects']);
+    assert.equal(prefs.normalize({}).taskDisplay.layout,undefined);
+});
+
+test('vertical and horizontal task fields persist separately, comment events stay shared',()=>{
+    const ctx={window:{},TextEncoder,setTimeout,clearTimeout};
+    vm.runInNewContext(source,ctx);
+    const p=ctx.window.TaskyPreferences,id='f'.repeat(24);
+    const taskDisplay={number:true,events:false,layout:['number','!title'],custom:[],
+        vertical:{number:false,events:true,custom:[id],layout:['title','?'+id,'!number']}};
+    const saved=p.normalize(clone(p.normalize({taskDisplay}))).taskDisplay;
+    assert.deepEqual(clone(saved.layout),['number','!title']);
+    assert.deepEqual(clone(saved.vertical.layout),['title','?'+id]);
+    assert.equal(saved.vertical.events,undefined);
+    assert.equal(saved.events,false);
+    assert.deepEqual(clone(saved.vertical.custom),[id]);
+    assert.equal(p.normalize({taskDisplay:{number:true}}).taskDisplay.vertical,undefined);
+});

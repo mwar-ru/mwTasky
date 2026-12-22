@@ -260,6 +260,23 @@
         periodsInto(rq,result.reports.query,['created','closed']);
         periodsInto(notifications,result.notifications,['created','task_created']);
     }
+    function normalizeCard(value,includeEvents) {
+        const display=object(value),out=defaults().taskDisplay;
+        for(const key of [...Object.keys(out),'events']){
+            if((key!=='events'||includeEvents)&&key!=='custom'&&typeof display[key]==='boolean')out[key]=display[key];
+        }
+        if(Array.isArray(display.custom))out.custom=[...new Set(display.custom
+            .filter(key=>typeof key==='string'&&/^[a-f0-9]{24}$/i.test(key)).map(key=>key.toLowerCase()))].slice(0,512);
+        if(Array.isArray(display.layout)){
+            const allowed=new Set(['title',...Object.keys(out).filter(k=>k!=='events'&&k!=='custom'&&out[k]===true),...out.custom]);
+            const layout=[];
+            for(const token of display.layout.slice(0,525)){
+                if(typeof token==='string'&&allowed.delete(token.replace(/^[!?]/,'')))layout.push(token);
+            }
+            if(layout.length)out.layout=layout;
+        }
+        return out;
+    }
     function normalize(value) {
         const source = object(value), result = defaults();
         if (own(source, 'version') && source.version !== 1) throw Error('Эта версия настроек пока не поддерживается');
@@ -272,12 +289,10 @@
         result.feedDisplay=source.feedDisplay==='full'?'full':'compact';
         result.railFeedDisplay=source.railFeedDisplay==='full'?'full':'compact';
         result.sharedFeeds=source.sharedFeeds===true;
-        const display=object(source.taskDisplay);
-        for(const key of [...Object.keys(result.taskDisplay),'events']){
-            if(key!=='custom'&&typeof display[key]==='boolean')result.taskDisplay[key]=display[key];
+        result.taskDisplay=normalizeCard(source.taskDisplay,true);
+        if(source.taskDisplay?.vertical&&typeof source.taskDisplay.vertical==='object'&&!Array.isArray(source.taskDisplay.vertical)){
+            result.taskDisplay.vertical=normalizeCard(source.taskDisplay.vertical,false);
         }
-        if(Array.isArray(display.custom))result.taskDisplay.custom=[...new Set(display.custom
-            .filter(key=>typeof key==='string'&&/^[a-f0-9]{24}$/i.test(key)).map(key=>key.toLowerCase()))].slice(0,512);
         if(source.railNotifications?.category)result.railNotifications=normalizeSnapshot('notifications',source.railNotifications);
         result.userPresets=normalizeUserPresets(source.userPresets);
         normalizeFilters(source,result);

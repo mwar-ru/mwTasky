@@ -72,21 +72,10 @@ final class UiStatePolicy {
         if (source.containsKey("tasks")) out.put("tasks", tasks(object(source.get("tasks"))));
         if (source.containsKey("projects")) out.put("projects", projects(object(source.get("projects"))));
         if (source.containsKey("taskDisplay")) {
-            Map<String,Object> input = object(source.get("taskDisplay")), display = new LinkedHashMap<>();
-            for (String key : new String[]{"projects","assignee","deadline","closed","activity","time",
-                    "number","author","created","participants","status","deferred","events"}) {
-                if (!input.containsKey(key)) continue;
-                if (!(input.get(key) instanceof Boolean)) throw invalid();
-                display.put(key, input.get(key));
-            }
-            if (input.containsKey("custom")) {
-                List<String> custom = new ArrayList<>();
-                for (Object value : list(input.get("custom"), 512)) {
-                    String field = text(value, 24);
-                    if (!field.matches("[0-9a-f]{24}")) throw invalid();
-                    if (!custom.contains(field)) custom.add(field);
-                }
-                display.put("custom", custom);
+            Map<String,Object> input = object(source.get("taskDisplay"));
+            Map<String,Object> display = cardSettings(input, true);
+            if (input.containsKey("vertical")) {
+                display.put("vertical", cardSettings(object(input.get("vertical")), false));
             }
             out.put("taskDisplay", display);
         }
@@ -117,6 +106,35 @@ final class UiStatePolicy {
         for (Object key : map.keySet()) if (!(key instanceof String)) throw invalid();
         return (Map<String, Object>) map;
     }
+    private static Map<String,Object> cardSettings(Map<String,Object> input, boolean includeEvents) {
+        Map<String,Object> display = new LinkedHashMap<>();
+        for (String key : new String[]{"projects","assignee","deadline","closed","activity","time",
+                "number","author","created","participants","status","deferred","events"}) {
+            if ((!includeEvents && "events".equals(key)) || !input.containsKey(key)) continue;
+            if (!(input.get(key) instanceof Boolean)) throw invalid();
+            display.put(key, input.get(key));
+        }
+        if (input.containsKey("custom")) {
+            List<String> custom = new ArrayList<>();
+            for (Object value : list(input.get("custom"), 512)) {
+                String field = text(value, 24);
+                if (!field.matches("[0-9a-f]{24}")) throw invalid();
+                if (!custom.contains(field)) custom.add(field);
+            }
+            display.put("custom", custom);
+        }
+        if (input.containsKey("layout")) {
+            List<String> layout = new ArrayList<>();
+            for (Object value : list(input.get("layout"), 525)) {
+                String token = text(value, 25);
+                if (!token.matches("[!?]?(title|projects|assignee|deadline|closed|activity|time|number|author|created|participants|status|deferred|[0-9a-f]{24})")) throw invalid();
+                layout.add(token);
+            }
+            display.put("layout", layout);
+        }
+        return display;
+    }
+
     private static String text(Object value, int limit) {
         if (!(value instanceof String) || ((String) value).length() > limit) throw invalid();
         return (String) value;
