@@ -268,13 +268,20 @@
         if(Array.isArray(display.custom))out.custom=[...new Set(display.custom
             .filter(key=>typeof key==='string'&&/^[a-f0-9]{24}$/i.test(key)).map(key=>key.toLowerCase()))].slice(0,512);
         if(Array.isArray(display.layout)){
-            const allowed=new Set(['title',...Object.keys(out).filter(k=>k!=='events'&&k!=='custom'&&out[k]===true),...out.custom]);
+            const allowed=new Set(['completion','title',...Object.keys(out).filter(k=>k!=='events'&&k!=='custom'&&out[k]===true),...out.custom]);
             const layout=[];
-            for(const token of display.layout.slice(0,525)){
+            for(const token of display.layout.slice(0,526)){
                 if(typeof token==='string'&&allowed.delete(token.replace(/^[!?]/,'')))layout.push(token);
             }
             if(layout.length)out.layout=layout;
         }
+        const titles=Object.entries(object(display.fieldLabels)).filter(([key,value])=>
+            typeof value==='boolean'&&(key==='title'||(key!=='events'&&typeof out[key]==='boolean'&&own(out,key))||/^[a-f0-9]{24}$/.test(key)));
+        if(titles.length)out.fieldLabels=Object.fromEntries(titles.slice(0,525));
+        const wraps=Object.entries(object(display.fieldWrap)).filter(([key,value])=>
+            key!=='projects'&&['letters','words'].includes(value)&&
+            (key==='title'||(key!=='events'&&typeof out[key]==='boolean'&&own(out,key))||/^[a-f0-9]{24}$/.test(key)));
+        if(wraps.length)out.fieldWrap=Object.fromEntries(wraps.slice(0,524));
         return out;
     }
     function normalize(value) {

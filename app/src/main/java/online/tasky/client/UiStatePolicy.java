@@ -125,12 +125,30 @@ final class UiStatePolicy {
         }
         if (input.containsKey("layout")) {
             List<String> layout = new ArrayList<>();
-            for (Object value : list(input.get("layout"), 525)) {
+            for (Object value : list(input.get("layout"), 526)) {
                 String token = text(value, 25);
-                if (!token.matches("[!?]?(title|projects|assignee|deadline|closed|activity|time|number|author|created|participants|status|deferred|[0-9a-f]{24})")) throw invalid();
+                if (!token.matches("[!?]?(completion|title|projects|assignee|deadline|closed|activity|time|number|author|created|participants|status|deferred|[0-9a-f]{24})")) throw invalid();
                 layout.add(token);
             }
             display.put("layout", layout);
+        }
+        if (input.containsKey("fieldLabels")) {
+            Map<String,Object> labels = object(input.get("fieldLabels"));
+            if (labels.size() > 525) throw invalid();
+            for (Map.Entry<String,Object> entry : labels.entrySet()) {
+                if (!(entry.getValue() instanceof Boolean) ||
+                    !entry.getKey().matches("title|projects|assignee|deadline|closed|activity|time|number|author|created|participants|status|deferred|[0-9a-f]{24}")) throw invalid();
+            }
+            display.put("fieldLabels", new LinkedHashMap<>(labels));
+        }
+        if (input.containsKey("fieldWrap")) {
+            Map<String,Object> wraps = object(input.get("fieldWrap"));
+            if (wraps.size() > 524) throw invalid();
+            for (Map.Entry<String,Object> entry : wraps.entrySet()) {
+                if (!entry.getKey().matches("title|assignee|deadline|closed|activity|time|number|author|created|participants|status|deferred|[0-9a-f]{24}")) throw invalid();
+                choice(entry.getValue(), "words", "letters");
+            }
+            display.put("fieldWrap", new LinkedHashMap<>(wraps));
         }
         return display;
     }

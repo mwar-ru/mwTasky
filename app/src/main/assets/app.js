@@ -4646,6 +4646,16 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
     let pending=null,autoFailed=false,initializing=true;
     const auto=owned&&!opts.all&&!window.__fixtureManualPagination;
     const list=div('list animated-list'+(opts.listClass?' '+opts.listClass:'')),footer=div('page-footer');
+    if(owner?.route.name==='tasks'&&opts.listClass==='tasks-list'){
+        const observer=new ResizeObserver(()=>{
+            if(!list.isConnected||!list.clientWidth)return;
+            const mode=sideLayout()?'horizontal':'vertical';
+            cardMeasures[mode]={width:list.getBoundingClientRect().width,windowWidth:innerWidth};
+        });
+        observer.observe(list);
+        const cleanup=owner.dispose;
+        owner.dispose=()=>{observer.disconnect();cleanup?.();};
+    }
     const counter=host.querySelector(':scope > .filter-results > .list-summary');
     const summary=counter||div('list-summary');
     list.dataset.listScope=id+':'+key;
@@ -4977,9 +4987,10 @@ function cardKeys(d){
 const cardField=token=>token.replace(/^[!?]/,'');
 function cardOrder(d){
     const keys=new Set(cardKeys(d).filter(k=>k==='title'||d[k]===true||d.custom?.includes(k)));
+    keys.add('completion');
     const result=(d.layout||[]).filter(token=>keys.delete(cardField(token)));
     for(const key of keys){
-        if(key==='title')result.unshift(key);
+        if(key==='title'||key==='completion')result.unshift(key);
         else result.push((!d.layout?.length&&key==='assignee'?'!':'?')+key);
     }
     return result;
@@ -5001,14 +5012,31 @@ function taskFieldLines(order,make){
     }
     return body;
 }
+const cardMeasures={};
+function previewCardWidth(mode){
+    const measure=cardMeasures[mode],page=pageScroller();
+    if(mode!==(sideLayout()?'horizontal':'vertical'))return measure?.width||(mode==='vertical'?366:900);
+    if(measure&&measure.windowWidth===innerWidth)return measure.width;
+    const content=page?.querySelector(':scope > .content');
+    if(!content)return measure?.width||innerWidth;
+    const style=getComputedStyle(content);
+    return Math.max(1,page.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight));
+}
+const cardPrefixes={title:'Название',projects:'Проекты и этапы',assignee:'Ответственный',deadline:'Срок',
+    closed:'Завершена',time:'Учтённое время',activity:'Последнее событие',number:'Номер',status:'Статус',
+    author:'Автор',participants:'Участники',created:'Создана',deferred:'Отложена до'};
+function labelVisible(flags,key){
+    return flags?.[key]??(['author','participants','created','deferred','closed'].includes(key)||/^[a-f0-9]{24}$/.test(key));
+}
 function cardLayoutEditor(fields,selected,labels,display,example){
+    let wraps={...display.fieldWrap};
+    let flags={...display.fieldLabels};
+    const labelSettings=()=>({...Object.keys(flags).length?{fieldLabels:{...flags}}:{},
+        ...Object.keys(wraps).length?{fieldWrap:{...wraps}}:{}});
     function currentFields(){
-        return {...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected],...(edited?{layout:order.slice()}:{})};
+        return {...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected],...labelSettings(),...(edited?{layout:order.slice()}:{})};
     }
-    const names=new Map([['title','Название задачи'],...Object.entries(labels)]);
-    const samples={title:'Подготовить договор',projects:'Сайт · В работе',assignee:'Мария Орлова',
-        deadline:'До 25 декабря',closed:'Завершена 22 декабря',time:'01:24:30',activity:'Добавлен комментарий',
-        number:'#5513',status:'В работе',author:'Автор · Иван',participants:'Участники · 3',created:'Создана 15 декабря',deferred:'Отложена до 24 декабря'};
+    const names=new Map([['completion','Галочка выполнения'],['title','Название задачи'],...Object.entries(labels)]);
     const preview=div('layout-preview'),tools=div('layout-tools');
     preview.addEventListener('contextmenu',event=>{event.stopImmediatePropagation();event.preventDefault();},true);
     function selectField(key){
@@ -5065,44 +5093,47 @@ function cardLayoutEditor(fields,selected,labels,display,example){
         };
         button.onlostpointercapture=button.onpointercancel=clear;
     }
-    function paint(){
+    function paint(keepControls=false){
         if(!order.some(t=>cardField(t)===current))current='title';
         const index=order.findIndex(t=>cardField(t)===current);
         if(preview.querySelector('.dragging'))return;
         const task=example.task;
         preview.dataset.firstField=cardField(order[0]);
         heading.textContent=task?'Пример карточки · #'+task.id:'Пример карточки · образец';
-        const available=new Set();
-        const row=task?taskRow(task,true,currentFields()):null;
-        const missing=div('layout-missing');
-        if(row){
-            for(const piece of row.querySelectorAll('[data-layout-key]')){
-                const key=piece.dataset.layoutKey;
-                available.add(key);
-            }
-        }
-        const placeholder=key=>b(task?label(key):samples[key]||label(key),null,'quiet layout-placeholder',{'data-layout-key':key});
-        if(row){
-            for(const token of order){
-                const key=cardField(token);
-                if(!available.has(key))missing.append(placeholder(key));
-            }
-            replace(preview,div('tasks-list preview-list',row),
-                missing.childElementCount?p('Нет данных в этой задаче','muted'):null,
-                missing.childElementCount?missing:null);
-        }else replace(preview,taskFieldLines(order,placeholder));
+        const row=taskRow(task||{id:0,title:'Подготовить договор',resp_id:me.user.id,state:'open',work_time:5070},true,
+            {...currentFields(),previewNames:names});
+        row.dataset.cardTone=example.tone||'0';
+        const viewport=div('preview-viewport',div('list tasks-list preview-list',row));
+        const left=preview.querySelector('.preview-viewport')?.scrollLeft||0;
+        replace(preview,viewport);
+        viewport.scrollLeft=left;
         for(const piece of preview.querySelectorAll('[data-layout-key]')){
             const key=piece.dataset.layoutKey;
             piece.classList.add('layout-piece');
             piece.setAttribute('role','button');piece.tabIndex=0;
             piece.setAttribute('aria-label',label(key));
             piece.setAttribute('aria-pressed',String(key===current));
-            piece.title=label(key);
+            piece.title=label(key)+(!task||piece.hasAttribute('data-example')?' · Пример значения':'');
             bind(piece,key);
         }
         const mode=order[index].match(/^[!?]/)?.[0]||'';
+        if(keepControls===true)return;
+        const toggle=h('input',{type:'checkbox',checked:labelVisible(flags,current)});
+        toggle.onchange=()=>{
+            if(toggle.checked===labelVisible(null,current))delete flags[current];
+            else flags[current]=toggle.checked;
+            paint(true);
+        };
         replace(tools,div('layout-pick',b('←',()=>move(index,index-1),'quiet',{disabled:index===0,'aria-label':'Передвинуть раньше'}),
-            h('strong',{text:label(current)}),b('→',()=>move(index,index+1),'quiet',{disabled:index===order.length-1,'aria-label':'Передвинуть позже'})),
+            h('strong',{text:label(current)+(!task||row.querySelector('[data-layout-key="'+current+'"][data-example]')?' · пример':'')}),b('→',()=>move(index,index+1),'quiet',{disabled:index===order.length-1,'aria-label':'Передвинуть позже'})),
+            current!=='completion'?h('label',{class:'choice layout-caption'},toggle,'Показывать название'):null,
+            !['projects','completion'].includes(current)?div('layout-rule',p('Текст внутри поля','muted'),div('layout-modes field-wrap-options',
+                ...[['off','Откл.'],['words','По словам'],['letters','По буквам']].map(([value,text])=>
+                    b(text,()=>{
+                        if(value==='off')delete wraps[current];else wraps[current]=value;
+                        paint();
+                    },'quiet',{'aria-pressed':String((wraps[current]||'off')===value)})))):null,
+            index?p('Перенос перед полем','muted'):null,
             index?div('layout-modes',...[['','В строке'],['?','Если тесно'],['!','С новой строки']].map(([prefix,text])=>
                 b(text,()=>{order[index]=prefix+current;edited=true;paint();},'quiet',{'aria-pressed':String(mode===prefix)}))):null);
     }
@@ -5115,13 +5146,13 @@ function cardLayoutEditor(fields,selected,labels,display,example){
         edited=true;paint();
     }
     paint();
-    return {node,names,paint,update,value:()=>edited?{layout:order.slice()}:{},
-        reset(){edited=false;current='title';order=cardOrder(P.defaults().taskDisplay);paint();}};
+    return {node,names,paint,update,value:()=>({...labelSettings(),...(edited?{layout:order.slice()}:{})}),
+        reset(){flags={};wraps={};edited=false;current='title';order=cardOrder(P.defaults().taskDisplay);paint();}};
 }
 
 function taskListExtras(task,display){
     const fields=new Map();
-    const fact=(key,label,value)=>fields.set(key,h('span',{class:'list-task-fact'},h('span',{class:'muted',text:label}),value));
+    const fact=(key,label,value)=>fields.set(key,h('span',{class:'list-task-fact'},labelVisible(display.fieldLabels,key)?h('span',{class:'muted field-caption',text:label}):null,value));
     if(display.number)fields.set('number',h('span',{class:'list-task-number',text:'#'+task.id}));
     if(display.status&&task.state)fields.set('status',status(task.state));
     if(display.author&&task.created_by)fact('author','Автор',userBadge(task.created_by));
@@ -5153,14 +5184,65 @@ function taskRow(task,inList=false,previewFields=null) {
     const facts=display?taskListExtras(task,display):new Map();
     if(display?.assignee!==false&&task.resp_id)facts.set('assignee',h('span',{class:'task-assignee'},userBadge(task.resp_id)));
     if(display?.deadline!==false&&task.complete_at)facts.set('deadline',deadlineLabel(task.complete_at,task.state,null,true));
-    if(display?.closed!==false&&task.state==='done'&&task.closed_at)facts.set('closed',h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}));
+    if(display?.closed!==false&&task.state==='done'&&task.closed_at)facts.set('closed',h('span',{class:'task-closed',text:(!display||labelVisible(display.fieldLabels,'closed')?'Завершена ':'')+dateText(task.closed_at)}));
     if(display?.activity!==false&&(!previewFields||activityCache.has(String(task.id))))facts.set('activity',activityLine(task.id));
+    if(previewFields){
+        if(display.projects&&!projects.childElementCount){
+            const badge=projectPill({color:'#2563eb'},'Сайт');
+            badge.classList.add('task-project');
+            badge.append(h('span',{class:'task-stage'},colorDot('#d97706'),h('span',{text:'В работе'})));
+            projects.append(div('project-strip-part',badge));
+            projects.dataset.example='true';
+        }
+        if(!task.id&&display.number)facts.get('number').textContent='#5513';
+        for(const key of cardKeys(display)){
+            if(facts.has(key)||(!display[key]&&!display.custom.includes(key)))continue;
+            let item;
+            if(key==='assignee')item=h('span',{class:'task-assignee'},userBadge(me.user.id));
+            else if(key==='deadline')item=h('span',{class:'task-due'},ico('clock'),'25 декабря');
+            else if(key==='closed')item=h('span',{class:'task-closed',text:(labelVisible(display.fieldLabels,key)?'Завершена ':'')+'22 декабря'});
+            else if(key==='activity')item=p('Добавлен комментарий','task-last-activity');
+            else if(key==='status')item=status('open');
+            else if(key==='author'||key==='participants'||key==='created'||key==='deferred'||display.custom.includes(key)){
+                const def=customFields.find(f=>String(f.id)===key);
+                const option=def?.enums?.[0];
+                const value=key==='author'?userBadge(me.user.id):
+                    key==='participants'?h('span',{class:'list-participants'},userAvatar(me.user.id,{size:'small'})):
+                    key==='created'?'15 декабря':key==='deferred'?'24 декабря':
+                    option?enumBadge(def,option.id,option.name):
+                    ({number:'42',date:'25 декабря',datetime:'25 декабря 12:00',checkbox:'Да',url:'example.org'})[def?.type]||'Пример';
+                const caption=cardPrefixes[key]||def?.name||display.previewNames.get(key)||'Поле';
+                item=h('span',{class:'list-task-fact'},labelVisible(display.fieldLabels,key)?
+                    h('span',{class:'muted field-caption',text:caption}):null,value);
+            }
+            if(item){item.dataset.example='true';facts.set(key,item);}
+        }
+    }
+    if(display?.fieldLabels){
+        for(const [key,element] of [['title',main.querySelector('.task-title')],['projects',projects.childElementCount?projects:null],
+            ...['assignee','deadline','status','number','activity'].map(key=>[key,facts.get(key)])]){
+            if(element&&labelVisible(display.fieldLabels,key))element.dataset.cardCaption=cardPrefixes[key];
+        }
+    }
+    if(display){
+        main.dataset.fieldWrap=display.fieldWrap?.title||'off';
+        for(const [key,item] of facts){
+            item.dataset.fieldWrap=display.fieldWrap?.[key]||'off';
+            if(item.classList.contains('list-task-fact')){
+                for(const child of [...item.childNodes])if(child.nodeType===Node.TEXT_NODE)
+                    child.replaceWith(h('span',{class:'fact-text',text:child.textContent}));
+            }
+        }
+    }
     const rowAttrs={'data-task-row-id':String(task.id),'data-task-state':task.state};
     function renderRow(attrs,...children){
         const node=h('div',attrs,...children);
+        if(display?.time)node.dataset.timeWrap=display.fieldWrap?.time||'off';
+        if(display?.time&&display.fieldLabels?.time)node.classList.add('show-time-caption');
         if(previewFields){
             delete node.dataset.taskRowId;
             if(!display.layout?.length){
+                stateButton.dataset.layoutKey='completion';
                 main.dataset.layoutKey='title';
                 if(projects.childElementCount)projects.dataset.layoutKey='projects';
                 for(const [key,item] of facts)if(item)item.dataset.layoutKey=key;
@@ -5180,11 +5262,12 @@ function taskRow(task,inList=false,previewFields=null) {
         return node;
     }
     if(display?.layout?.length){
+        facts.set('completion',stateButton);
         facts.set('title',main);
         if(projects.childElementCount)facts.set('projects',projects);
         if(display.time)facts.set('time',timerCounter(taskTimerModel(task.id,task),'layout-time timer-digits'));
         const body=taskFieldLines(cardOrder(display),key=>facts.get(key));
-        return renderRow({...rowAttrs,class:'task-row arranged-task hide-row-time'},stateButton,body,actions);
+        return renderRow({...rowAttrs,class:'task-row arranged-task hide-row-time'},body,actions);
     }
     return renderRow({class:'task-row'+(display&&!display.time?' hide-row-time':''),...rowAttrs},stateButton,main,actions,
         div('task-row-meta',div('task-subline',projects,
@@ -9187,8 +9270,8 @@ function displaySettings(){
     if(can('tasks:read')){
         for(const view of allViews()){
             if(view.route.name!=='tasks')continue;
-            const first=view.node.querySelector('.tasks-list > .task-row')?._cardTask;
-            if(first?.title){example.task=first;break;}
+            const row=view.node.querySelector('.tasks-list > .task-row');
+            if(row?._cardTask?.title){example.task=row._cardTask;example.tone=row.dataset.cardTone;break;}
         }
         if(!example.task)example.task=Array.from(timerTasks.values()).find(t=>t.title&&t.id&&t.state);
     }
@@ -9197,8 +9280,10 @@ function displaySettings(){
     const panel=div('card-mode-panel',editor.node);
     const tabs=div('card-mode-tabs');
     const snapshot=()=>({...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected],...editor.value()});
+    const sizePreview=()=>panel.style.setProperty('--preview-width',previewCardWidth(mode)+'px');
     function syncTabs(){
         panel.dataset.mode=mode;
+        sizePreview();
         for(const button of tabs.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
     }
     function switchMode(next){
@@ -9265,7 +9350,10 @@ function displaySettings(){
         for(const view of allViews())if(['tasks','notifications'].includes(view.route.name))invalidateView(view);
         applyAppearance();closeModal();draw();
     },'primary');
-    if(!modal('Отображение',content,null,[b('Отмена',()=>closeModal(),'quiet'),save]))return;
+    const geometry=new ResizeObserver(sizePreview);
+    if(!modal('Отображение',content,()=>geometry.disconnect(),[b('Отмена',()=>closeModal(),'quiet'),save]))return;
+    if(pageScroller())geometry.observe(pageScroller());
+    geometry.observe(document.documentElement);
     activeModal.beforeClose=()=>!saving;
     async function load(){
         replace(custom,busyBox());

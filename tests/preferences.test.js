@@ -239,3 +239,19 @@ test('vertical and horizontal task fields persist separately, comment events sta
     assert.deepEqual(clone(saved.vertical.custom),[id]);
     assert.equal(p.normalize({taskDisplay:{number:true}}).taskDisplay.vertical,undefined);
 });
+
+test('task labels are independent per layout, including explicit false and custom fields',()=>{
+    const ctx={window:{},TextEncoder,setTimeout,clearTimeout};
+    vm.runInNewContext(source,ctx);
+    const p=ctx.window.TaskyPreferences,id='a'.repeat(24);
+    const taskDisplay={custom:[id],layout:['title','!completion','?completion'],fieldLabels:{[id]:false,assignee:true,bogus:true,time:1},
+        fieldWrap:{[id]:'words',title:'letters',projects:'words',unknown:'words',created:'wrong'},
+        vertical:{custom:[id],fieldLabels:{[id]:true,assignee:false,events:true}}};
+    const saved=p.normalize(clone(p.normalize({taskDisplay}))).taskDisplay;
+    assert.deepEqual(clone(saved.layout),['title','!completion']);
+    assert.deepEqual(clone(saved.fieldWrap),{[id]:'words',title:'letters'});
+    assert.equal(saved.vertical.fieldWrap,undefined);
+    assert.deepEqual(clone(saved.fieldLabels),{[id]:false,assignee:true});
+    assert.deepEqual(clone(saved.vertical.fieldLabels),{[id]:true,assignee:false});
+    assert.equal(p.normalize({taskDisplay:{custom:[id]}}).taskDisplay.fieldLabels,undefined);
+});
