@@ -5001,13 +5001,32 @@ function taskFieldLines(order,make){
     }
     return body;
 }
-function cardLayoutEditor(fields,selected,labels,display){
+function cardLayoutEditor(fields,selected,labels,display,example){
+    function currentFields(){
+        return {...Object.fromEntries(fields.map(f=>[f.key,f.input.checked])),custom:[...selected],...(edited?{layout:order.slice()}:{})};
+    }
     const names=new Map([['title','Название задачи'],...Object.entries(labels)]);
     const samples={title:'Подготовить договор',projects:'Сайт · В работе',assignee:'Мария Орлова',
         deadline:'До 25 декабря',closed:'Завершена 22 декабря',time:'01:24:30',activity:'Добавлен комментарий',
         number:'#5513',status:'В работе',author:'Автор · Иван',participants:'Участники · 3',created:'Создана 15 декабря',deferred:'Отложена до 24 декабря'};
     const preview=div('layout-preview'),tools=div('layout-tools');
-    const node=div('layout-editor',H('Пример карточки',3),
+    preview.addEventListener('contextmenu',event=>{event.stopImmediatePropagation();event.preventDefault();},true);
+    function selectField(key){
+        current=key;paint();
+        preview.querySelector('.layout-piece[aria-pressed=true]')?.focus({preventScroll:true});
+    }
+    preview.addEventListener('click',event=>{
+        event.preventDefault();event.stopImmediatePropagation();
+        const field=event.target.closest('.layout-piece');
+        if(field)selectField(field.dataset.layoutKey);
+    },true);
+    preview.addEventListener('keydown',event=>{
+        if(!['Enter',' '].includes(event.key))return;
+        const field=event.target.closest('.layout-piece');
+        if(field){event.preventDefault();event.stopImmediatePropagation();selectField(field.dataset.layoutKey);}
+    },true);
+    const heading=H('Пример карточки',3);
+    const node=div('layout-editor',heading,
         p('Перетаскивайте поля или выберите одно, чтобы изменить порядок и перенос перед ним.','muted'),preview,tools);
     let order=cardOrder(display),current='title',edited=!!display.layout?.length;
     const label=key=>names.get(key)||'Поле …'+key.slice(-5);
@@ -5049,13 +5068,38 @@ function cardLayoutEditor(fields,selected,labels,display){
     function paint(){
         if(!order.some(t=>cardField(t)===current))current='title';
         const index=order.findIndex(t=>cardField(t)===current);
-        const body=taskFieldLines(order,(key,token)=>{
-            const icon=key===cardField(order[0])?'':token.startsWith('!')?'↵ ':token.startsWith('?')?'⤷ ':'';
-            const button=b(icon+(samples[key]||label(key)),()=>{current=key;paint();},
-                'layout-piece quiet',{'aria-label':label(key),'aria-pressed':String(key===current),title:label(key)});
-            bind(button,key);return button;
-        });
-        replace(preview,ico('tasks'),body,ico('more'));
+        if(preview.querySelector('.dragging'))return;
+        const task=example.task;
+        preview.dataset.firstField=cardField(order[0]);
+        heading.textContent=task?'Пример карточки · #'+task.id:'Пример карточки · образец';
+        const available=new Set();
+        const row=task?taskRow(task,true,currentFields()):null;
+        const missing=div('layout-missing');
+        if(row){
+            for(const piece of row.querySelectorAll('[data-layout-key]')){
+                const key=piece.dataset.layoutKey;
+                available.add(key);
+            }
+        }
+        const placeholder=key=>b(task?label(key):samples[key]||label(key),null,'quiet layout-placeholder',{'data-layout-key':key});
+        if(row){
+            for(const token of order){
+                const key=cardField(token);
+                if(!available.has(key))missing.append(placeholder(key));
+            }
+            replace(preview,div('tasks-list preview-list',row),
+                missing.childElementCount?p('Нет данных в этой задаче','muted'):null,
+                missing.childElementCount?missing:null);
+        }else replace(preview,taskFieldLines(order,placeholder));
+        for(const piece of preview.querySelectorAll('[data-layout-key]')){
+            const key=piece.dataset.layoutKey;
+            piece.classList.add('layout-piece');
+            piece.setAttribute('role','button');piece.tabIndex=0;
+            piece.setAttribute('aria-label',label(key));
+            piece.setAttribute('aria-pressed',String(key===current));
+            piece.title=label(key);
+            bind(piece,key);
+        }
         const mode=order[index].match(/^[!?]/)?.[0]||'';
         replace(tools,div('layout-pick',b('←',()=>move(index,index-1),'quiet',{disabled:index===0,'aria-label':'Передвинуть раньше'}),
             h('strong',{text:label(current)}),b('→',()=>move(index,index+1),'quiet',{disabled:index===order.length-1,'aria-label':'Передвинуть позже'})),
@@ -5095,9 +5139,9 @@ function taskListExtras(task,display){
     }
     return fields;
 }
-function taskRow(task,inList=false) {
+function taskRow(task,inList=false,previewFields=null) {
     const settings=preferences.taskDisplay;
-    const display=inList?(sideLayout()?settings:settings.vertical||settings):null;
+    const display=previewFields||(inList?(sideLayout()?settings:settings.vertical||settings):null);
     task={...(timerTasks.get(String(task.id))||{}),...task};
     const canChange=can('tasks:write')&&(task.state!=='review'||canReviewTask(task));
     const action=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
@@ -5110,10 +5154,28 @@ function taskRow(task,inList=false) {
     if(display?.assignee!==false&&task.resp_id)facts.set('assignee',h('span',{class:'task-assignee'},userBadge(task.resp_id)));
     if(display?.deadline!==false&&task.complete_at)facts.set('deadline',deadlineLabel(task.complete_at,task.state,null,true));
     if(display?.closed!==false&&task.state==='done'&&task.closed_at)facts.set('closed',h('span',{class:'task-closed',text:'Завершена '+dateText(task.closed_at)}));
-    if(display?.activity!==false)facts.set('activity',activityLine(task.id));
+    if(display?.activity!==false&&(!previewFields||activityCache.has(String(task.id))))facts.set('activity',activityLine(task.id));
     const rowAttrs={'data-task-row-id':String(task.id),'data-task-state':task.state};
     function renderRow(attrs,...children){
         const node=h('div',attrs,...children);
+        if(previewFields){
+            delete node.dataset.taskRowId;
+            if(!display.layout?.length){
+                main.dataset.layoutKey='title';
+                if(projects.childElementCount)projects.dataset.layoutKey='projects';
+                for(const [key,item] of facts)if(item)item.dataset.layoutKey=key;
+                if(display.time)actions.querySelector('.task-time').dataset.layoutKey='time';
+            }
+            // Snapshot only. Never register preview controls for live timer or activity updates.
+            for(const el of node.querySelectorAll('[data-task-timer-id],[data-task-activity],[data-timer]')){
+                delete el.dataset.taskTimerId;delete el.dataset.taskActivity;delete el.dataset.timer;
+            }
+            for(const el of node.querySelectorAll('button,a,[tabindex]')){
+                el.tabIndex=-1;
+                if(!el.dataset.layoutKey)el.setAttribute('aria-hidden','true');
+            }
+            return node;
+        }
         if(inList)node._cardTask=task;
         return node;
     }
@@ -9121,7 +9183,16 @@ function displaySettings(){
     const choice=(input,text)=>h('label',{class:'choice'},input,text);
     const fields=Object.entries(labels).map(([key,title])=>({key,title,input:check(display[key])}));
     const custom=div('display-custom',busyBox()),selected=new Set(display.custom);
-    let editor=cardLayoutEditor(fields,selected,labels,display);
+    const example={task:null};
+    if(can('tasks:read')){
+        for(const view of allViews()){
+            if(view.route.name!=='tasks')continue;
+            const first=view.node.querySelector('.tasks-list > .task-row')?._cardTask;
+            if(first?.title){example.task=first;break;}
+        }
+        if(!example.task)example.task=Array.from(timerTasks.values()).find(t=>t.title&&t.id&&t.state);
+    }
+    let editor=cardLayoutEditor(fields,selected,labels,display,example);
     const customInputs=new Map();
     const panel=div('card-mode-panel',editor.node);
     const tabs=div('card-mode-tabs');
@@ -9140,7 +9211,7 @@ function displaySettings(){
         for(const id of draft.custom)selected.add(id);
         for(const [id,input] of customInputs)input.checked=selected.has(id);
         const names=editor.names;
-        editor=cardLayoutEditor(fields,selected,labels,draft);
+        editor=cardLayoutEditor(fields,selected,labels,draft,example);
         for(const [id,name] of names)editor.names.set(id,name);
         editor.paint();
         replace(panel,editor.node);
@@ -9221,7 +9292,31 @@ function displaySettings(){
             if(content.isConnected&&epoch===session)replace(custom,p(errText(error),'error'),b('Повторить',load,'quiet'));
         }
     }
-    if(can('tasks:read'))void load();
+    async function loadExample(){
+        try{
+            if(!example.task){
+                const data=await call('listTasks',{query:{limit:1}});
+                if(epoch!==session||!content.isConnected)return;
+                example.task=data.tasks?.[0];
+                if(!example.task)return;
+                editor.paint();
+            }
+            const id=String(example.task.id);
+            if(activityCache.has(id)||(!drafts.vertical.activity&&!drafts.horizontal.activity))return;
+            const args={path:{task_id:Number(id)},query:{limit:1}};
+            const parts=await Promise.all(['getTaskFeed',...(can('comments:read')?['listComments']:[])].map(async op=>{
+                try{
+                    const result=await call(op,args);
+                    const item=op==='getTaskFeed'?result.events?.[0]:result.comments?.[0];
+                    if(item&&activityDate(item))return {...item,comment:op==='listComments'};
+                }catch{}
+            }));
+            if(epoch!==session||!content.isConnected||activityCache.has(id))return;
+            const last=parts.filter(Boolean).sort((a,b)=>activityDate(b).localeCompare(activityDate(a)))[0];
+            if(last){activityCache.set(id,{last,at:0});editor.paint();}
+        }catch{/* Keep the editable sample if the workspace is offline. */}
+    }
+    if(can('tasks:read')){void load();void loadExample();}
 }
 function feedSettings(){
     const toggle=h('input',{type:'checkbox',checked:preferences.sharedFeeds});

@@ -184,6 +184,40 @@ with sync_playwright() as pw:
     assert_no_horizontal_overflow()
     snapshot('tasks')
     badge=page.locator('.task-row[data-task-row-id="5513"] .task-project').first
+    def verify_project_strip(row):
+        expect(row.locator('.task-stage').first).to_be_visible()
+        result=row.locator('.row-projects').evaluate('''strip=>{
+            const area=strip.closest('.tasks-list');
+            const probe=document.createElement('div');
+            probe.className='task-row arranged-task';
+            probe.style.cssText='position:absolute;visibility:hidden;display:block;max-width:100%;pointer-events:none';
+            const run=document.createElement('div');
+            run.className='layout-run';
+            const copy=strip.cloneNode(false);
+            const head=strip.querySelector('.project-strip-part').cloneNode(false);
+            const tail=head.cloneNode(false);
+            const first=strip.querySelector('.task-project').cloneNode(true);
+            first.querySelector('.badge-name').textContent='Сайт';
+            first.querySelector('.task-stage span').textContent='План';
+            const last=first.cloneNode(true);
+            const words=last.querySelectorAll('.badge-name,.task-stage span');
+            for(const word of words)word.textContent='Разработка личного кабинета '.repeat(5);
+            copy.append(head);head.append(first,tail);tail.append(last);
+            run.append(copy);probe.append(run);area.append(probe);
+            try {
+                run.style.width='240px';
+                const before=first.offsetWidth;
+                tail.style.display='none';
+                const natural=first.offsetWidth;
+                tail.style.removeProperty('display');
+                return {before,natural,last:last.offsetWidth,fit:copy.scrollWidth<=copy.clientWidth+1,
+                    single:first.offsetHeight===last.offsetHeight&&first.offsetTop===last.offsetTop,
+                    clipped:[...words].every(w=>getComputedStyle(w).whiteSpace==='nowrap'&&
+                        getComputedStyle(w).textOverflow==='ellipsis'&&w.scrollWidth>w.clientWidth)};
+            } finally {probe.remove();}
+        }''')
+        assert result['before']==result['natural'] and result['last']>0 and result['fit'] and result['single'] and result['clipped'],result
+    verify_project_strip(page.locator('.content .tasks-list [data-task-row-id="5513"]').first)
     expect(badge).to_have_attribute('data-badge-color','#2563eb')
     expect(badge.locator('.project-icon')).to_have_count(0)
     assert page.evaluate('window.TaskyProjectIcons.render(43,"#16a34a") === null')
@@ -1972,19 +2006,27 @@ with sync_playwright() as pw:
     options.get_by_role('checkbox',name='Номер задачи',exact=True).check()
     options.get_by_role('checkbox',name='Приоритет',exact=True).check()
     preview=options.locator('.layout-preview')
+    expect(preview.locator('.preview-list .task-title')).to_be_visible()
+    sample=preview.locator('.task-title').inner_text()
+    assert sample
+    expect(preview.locator('.list-task-number')).to_have_text(re.compile(r'^#[0-9]+$'))
+    expect(preview.locator('[data-task-row-id],[data-task-timer-id]')).to_have_count(0)
+    preview.locator('.task-title').first.evaluate('el=>el.parentElement.click()')
+    expect(options).to_be_visible()
     expect(preview.locator('[data-layout-key=assignee]')).to_have_count(0)
     priority=preview.get_by_role('button',name='Приоритет',exact=True)
     priority.drag_to(preview.locator('[data-layout-key=title]'))
-    expect(preview.locator('.layout-piece').first).to_have_attribute('aria-label','Приоритет')
+    expect(preview).to_have_attribute('data-first-field','65a1f0c2e4b0a1b2c3d4e5f7')
     preview.locator('[data-layout-key=title]').click()
     options.get_by_role('button',name='С новой строки',exact=True).click()
     options.locator('.card-mode-tabs [data-mode=vertical]').click()
+    expect(preview.locator('.task-title')).to_have_text(sample)
     expect(options.get_by_role('checkbox',name='Ответственный',exact=True)).to_be_checked()
     expect(options.get_by_role('checkbox',name='Приоритет',exact=True)).not_to_be_checked()
     options.get_by_role('checkbox',name='Проекты и этапы',exact=True).uncheck()
     options.locator('.card-mode-tabs [data-mode=horizontal]').click()
     expect(options.get_by_role('checkbox',name='Проекты и этапы',exact=True)).to_be_checked()
-    expect(preview.locator('.layout-piece').first).to_have_attribute('aria-label','Приоритет')
+    expect(preview).to_have_attribute('data-first-field','65a1f0c2e4b0a1b2c3d4e5f7')
     options.get_by_role('checkbox',name='События в комментариях',exact=True).uncheck()
     desktop_page.locator('.sheet-actions').get_by_role('button',name='Сохранить',exact=True).click()
     expect(options).to_have_count(0)
@@ -1994,6 +2036,7 @@ with sync_playwright() as pw:
     expect(changed.locator('.layout-line').nth(1).locator('.task-row-main')).to_be_visible()
     expect(changed.locator('.list-task-number')).to_have_text('#5513')
     expect(changed.locator('.task-assignee')).to_have_count(0)
+    verify_project_strip(changed)
     expect(changed.locator('.enum-values')).to_contain_text('Высокий')
     prior_size=desktop_page.viewport_size
     desktop_page.set_viewport_size({'width':390,'height':820})
@@ -2010,7 +2053,7 @@ with sync_playwright() as pw:
     open_display()
     expect(options.get_by_role('checkbox',name='События в комментариях',exact=True)).to_be_checked()
     expect(options.get_by_role('checkbox',name='Приоритет',exact=True)).to_be_checked()
-    expect(options.locator('.layout-piece').first).to_have_attribute('aria-label','Приоритет')
+    expect(options.locator('.layout-preview')).to_have_attribute('data-first-field','65a1f0c2e4b0a1b2c3d4e5f7')
     options.get_by_role('button',name='Сбросить поля списка задач').click()
     expect(options.locator('.layout-piece').first).to_have_attribute('data-layout-key','title')
     expect(options.get_by_role('checkbox',name='Приоритет',exact=True)).not_to_be_checked()

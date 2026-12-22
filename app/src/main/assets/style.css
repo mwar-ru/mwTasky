@@ -1684,7 +1684,7 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   .tasks-list > .task-row > .task-state-button {width:30px;min-width:30px;height:24px;min-height:24px}
   .tasks-list > .task-row > .task-row-main.task-card {min-height:24px;padding:0;text-align:left}
   .tasks-list > .task-row > .task-row-meta,.task-row-meta > .task-subline {display:contents}
-  .row-projects {grid-column:3;grid-row:1;display:flex;flex-wrap:wrap;align-items:center;gap:3px;min-width:0}
+  .row-projects {grid-column:3;grid-row:1}
   .row-projects:empty {display:none}
   .row-facts {grid-column:1/4;grid-row:2;display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;font-size:var(--type-meta);color:var(--muted)}
   .row-facts .task-last-activity {flex:1 1 8em;width:auto;min-width:0;margin:0}
@@ -1710,12 +1710,25 @@ html.mouse-autoscroll:has(.pan-marker) * {cursor:move!important}
   #app .tasks-list > .task-row {grid-template-columns:30px fit-content(65%) minmax(0,1fr) auto;column-gap:0}
   #app .tasks-list > .task-row:not(:has(.task-project)) {grid-template-columns:30px minmax(0,1fr) 0 auto}
   .tasks-list .task-row-main .task-title {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .row-projects,.row-projects .project-strip-part {display:flex;flex-flow:row nowrap;align-items:center;min-width:0;overflow:hidden}
-  .row-projects .project-strip-part {flex:1 1 0}
-  .row-projects .task-project {box-sizing:border-box;min-width:0;max-width:100%;flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
-  .row-projects .task-project > span:not(.project-icon):not(.task-stage),.row-projects .task-stage > span:last-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-  .row-projects .task-stage {min-width:0;flex-wrap:nowrap;overflow:hidden}
 }
+/* The field may move to another line. Inside it each badge takes its
+   natural width first and the nested remainder gets only the space left. */
+.tasks-list .row-projects:not(:empty),
+.tasks-list .row-projects .project-strip-part {
+  display:flex;flex-flow:row nowrap;align-items:center;min-width:0;max-width:100%;overflow:hidden;
+}
+.tasks-list .row-projects .project-strip-part {flex:1 1 0%}
+.tasks-list .row-projects .task-project {
+  flex:0 1 auto;flex-wrap:nowrap;white-space:nowrap;min-width:0;max-width:100%;overflow:hidden;
+}
+.tasks-list .row-projects .task-stage {
+  flex-wrap:nowrap;min-width:0;white-space:nowrap;overflow:hidden;
+}
+.tasks-list .row-projects .badge-name,
+.tasks-list .row-projects .task-stage > span:last-child {
+  min-width:0;white-space:nowrap;overflow-wrap:normal;overflow:hidden;text-overflow:ellipsis;
+}
+
 #app button[data-timer-control="start"],#app button[data-timer-control="start"]:hover:not(:disabled),
 #app .ai-toggle,#app .ai-toggle:hover:not(:disabled),#app .menu-icon:has(.ai-glyph) {
   background:var(--symbol-back,var(--surface2));border-color:var(--line)
@@ -2790,26 +2803,26 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 .arranged-task .task-layout {grid-area:1/2;font-size:var(--type-meta);color:var(--muted)}
 .arranged-task .task-row-main.task-card {width:auto;min-height:24px;padding:0;text-align:left;justify-content:center;color:var(--text)}
 .arranged-task .task-title {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.arranged-task .row-projects {display:flex;overflow:hidden;gap:3px;align-items:center}
-.arranged-task .row-projects .project-strip-part {flex:0 1 auto}
 .arranged-task .task-last-activity {width:auto;margin:0}
 .arranged-task .layout-time {font-size:var(--type-meta);font-variant-numeric:tabular-nums;white-space:nowrap}
 .arranged-task .layout-run > :not(.task-row-main) {overflow:hidden;text-overflow:ellipsis}
 .layout-editor {min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:4px 0 8px}
 .layout-editor :is(h3,p) {margin:0}
 .layout-editor p {font-size:var(--type-note)}
-.layout-preview {
-  display:grid;grid-template-columns:16px minmax(0,1fr) 16px;align-items:center;gap:6px;
-  padding:10px 8px;border:1px solid var(--line);border-radius:12px;background:var(--tint)
+.sheet.action-sheet:has(.card-mode-panel) {max-width:980px}
+.layout-preview {display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0}
+.preview-list {min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}
+.preview-list .task-row-main.task-card {background:transparent}
+.preview-list :is(.task-state-button,.task-row-actions button) {pointer-events:none}
+.layout-missing {display:flex;align-items:center;flex-wrap:wrap;gap:5px}
+.layout-preview .layout-piece {touch-action:none;user-select:none;cursor:grab}
+.layout-preview .layout-piece > * {pointer-events:none}
+.layout-preview .layout-piece[aria-pressed=true],.layout-preview .layout-piece:hover {
+  outline:1px solid var(--accent-ink);outline-offset:1px;border-radius:5px
 }
-.layout-preview > .icon-svg {width:16px;height:16px;color:var(--muted)}
-.layout-preview .layout-run {flex-wrap:nowrap}
-.layout-preview .layout-run > .layout-piece {min-width:min(26px,100%);padding-inline:4px}
-.layout-preview .layout-line {overflow-x:auto;padding:3px;scrollbar-width:thin}
-.layout-editor button {min-width:0;min-height:32px;padding:5px 7px;font-size:var(--type-note);border:1px solid var(--line);border-radius:8px}
-.layout-editor button[aria-pressed=true] {border-color:var(--accent-ink);color:var(--accent-ink);background:var(--tint)}
-.layout-editor .layout-piece {display:block;touch-action:none;user-select:none;cursor:grab;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.layout-piece[data-layout-key=title] {font-size:var(--type-body);font-weight:600}
+.layout-tools button,.layout-placeholder {min-width:0;min-height:32px;padding:5px 7px;font-size:var(--type-note);border:1px solid var(--line);border-radius:8px}
+.layout-placeholder {display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-style:dashed}
+.layout-tools button[aria-pressed=true] {border-color:var(--accent-ink);color:var(--accent-ink);background:var(--tint)}
 .layout-piece.dragging {opacity:.55;cursor:grabbing}
 .layout-piece.drop-before {box-shadow:-3px 0 var(--accent-ink)}
 .layout-piece.drop-after {box-shadow:3px 0 var(--accent-ink)}
