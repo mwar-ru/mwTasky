@@ -1,6 +1,6 @@
 {
   "name": "mwtaskyandroid",
-  "version": "0.9.58",
+  "version": "0.9.59",
   "private": true,
   "description": "Independent Tasky REST API client for Android, Windows, Linux and macOS",
   "author": {

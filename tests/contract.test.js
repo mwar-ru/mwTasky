@@ -110,3 +110,29 @@ test('AI reruns workspace search across pages, sorts before limiting and isolate
     assert.equal((await run()).length,0);
     assert.equal(api.aiSearchChange(history,[]).search_task_ids.length,0);
 });
+
+test('task context reads only local unread notifications of one task across both folders',async()=>{
+    const source=require('node:fs').readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8');
+    const part=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
+    const writes=[],watch={pages:new Map(),local:new Set(['2'])};
+    const env={feedWatch:watch,can:()=>true,toast:()=>{},errText:String,
+        activityDate:()=>'',notificationCommentId:()=>null,
+        unreadHere:e=>!e.readed&&!watch.local.has(String(e.id)),
+        call:async(op,{query:q})=>{
+            assert.equal(op,'listNotifications');assert.equal(q.readed,0);
+            const ids=q.category==='archive'?[4]:q.before_id?[5]:[1,2,3,6];
+            return {events:ids.map(id=>({id,task_id:id===3?8:7,readed:id===6?1:0})),
+                next_before_id:q.category==='active'&&!q.before_id?10:null};
+        },
+        native:async(op,{action,ids})=>{assert.equal(op,'deviceNotifications');assert.equal(action,'markRead');writes.push(...ids);},
+        updateReadViews:(w,ids)=>ids.forEach(id=>w.local.add(id))};
+    const mark=require('node:vm').runInNewContext([
+        part('const readingTaskNotices=', 'function entityMenu('),
+        part('async function unreadForTask(', 'function updateReadViews('),
+        part('async function markTaskNotices(', 'function threadReadTracker('),
+        'readContextTask'
+    ].join('\n'),env);
+    await Promise.all([mark(7),mark(7)]);
+    await mark(7);
+    assert.deepEqual(writes.sort(),['1','4','5']);
+});

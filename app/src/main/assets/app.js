@@ -475,6 +475,7 @@ async function call(id, args = {}, force = false,monitor=false) {
 }
 
 function clearSession() {
+    cancelLinkPress();dismissLinkMenu();heldLink=null;
     modelCatalogues.clear();modelDetails.clear();llamaInfoCache.clear();aiCapabilities.clear();
     feedWatch=null;dockTraySignature='';playSerial++;soundSource?.stop();
     closeImageScreen();
@@ -1174,7 +1175,7 @@ async function paintSidebarProjects(box){
         replace(box,[...favorites.values()].map(project=>b(
             [projectIcon(project,true),h('span',{text:project.name})],
             ()=>go('board',{id:project.id}),'nav-btn sidebar-project',
-            {'aria-current':route.name==='board'&&String(route.id)===String(project.id)?'page':undefined,'aria-label':'Проект: '+project.name,title:project.name}
+            {'aria-current':route.name==='board'&&String(route.id)===String(project.id)?'page':undefined,'aria-label':'Проект: '+project.name,title:project.name,'data-context-project':project.id}
         )));
         box.hidden=!favorites.size;
         box.closest('.sidebar-range')?.measureSidebar?.();
@@ -1814,6 +1815,7 @@ function attachScrollControls(page){
     return release;
 }
 function renderShell(main){
+    cancelLinkPress();dismissLinkMenu();
     pageFind?.close();
     rememberScreen();
     releaseScrollControls();
@@ -2828,6 +2830,8 @@ function runHeaderSearch(input,global,host=null){
                 openSearchResult(doc);
             },'lookup-item');
             button.dataset.result=doc.field+':'+t.id;
+            if(doc.field==='projects')button.dataset.contextProject=t.id;
+            if(doc.field==='events')button._contextNotice=t;
             return button;
         };
         const buttons=docs.slice(0,limit).map(makeButton);
@@ -3011,26 +3015,97 @@ function copyableLink(target){
     const url=markdownUrl(node.getAttribute('href')||node.dataset.copyUrl);
     if(url)return {node,url};
 }
-function showLinkMenu({node,url},x,y){
+function cardContext(target){
+    if(!me||profileBusy||!target.closest||target.closest('a,[data-copy-url],[data-attachment-menu],input,textarea,select,[contenteditable=true],[contenteditable=plaintext-only],.layout-preview,.event-data,.link-copy-menu'))return;
+    const node=target.closest('.notification-card,[data-context-project],[data-context-task],[data-task-row-id],[data-desktop-task-id],[data-recent-id],.timer-dock,.lookup-item');
+    if(!node||node.closest('[inert]')||window.getSelection()?.toString().trim())return;
+    if(target.closest('.task-state-button,.task-row-menu,.event-disclosure,[data-task-timer-id],.dock-state-action')&&!node.matches('.lookup-item'))return;
+    const notice=node._contextNotice;
+    const d=node.dataset,project=!!d.contextProject;
+    const raw=d.contextProject||d.contextTask||d.taskRowId||d.desktopTaskId||d.recentId||d.taskId||notice?.task_id||
+        (d.result?.startsWith('tasks:')?d.result.slice(6):null);
+    const id=Number(raw);
+    if(!(Number.isSafeInteger(id)&&id>0)&&!notice)return;
+    return {node,entity:true,id:Number.isSafeInteger(id)&&id>0?id:null,project,notice};
+}
+const readingTaskNotices=new WeakMap();
+async function readContextTask(id){
+    const w=feedWatch;
+    if(!w||!can('notifications:read'))return;
+    let pending=readingTaskNotices.get(w);
+    if(!pending)readingTaskNotices.set(w,pending=new Set());
+    if(pending.has(id))return;
+    pending.add(id);
+    try{
+        const events=await unreadForTask(w,id);
+        if(w!==feedWatch)return;
+        await markTaskNotices(w,events);
+        if(w===feedWatch)toast(events.length?'Прочитано на этом устройстве: '+events.length:'Непрочитанных событий нет');
+    }catch(error){if(w===feedWatch)toast('Не удалось прочитать все события. '+errText(error));}
+    finally{pending.delete(id);}
+}
+function entityMenu({node,id,project,notice}){
+    const epoch=session,kind=project?'projects':'tasks';
+    const menu=div('link-copy-menu entity-actions');
+    const title=project?'Проект #'+id:id?'Задача #'+id:'Событие';
+    menu.setAttribute('role','group');menu.setAttribute('aria-label',title);
+    menu.append(h('small',{text:title}));
+    const item=(icon,text,action)=>menu.append(b([ico(icon),text],async()=>{
+        dismissLinkMenu();
+        if(epoch!==session||!me)return;
+        try{await action();}catch(e){if(epoch===session)toast(errText(e));}
+    },'quiet'));
+    const copy=async text=>{await native('copy',{text});if(epoch===session)toast('Скопировано');};
+    if(project){
+        item('board','Открыть проект',()=>go('board',{id}));
+    }else if(id){
+        if(can('tasks:read')){
+            if(!windowTask&&!(route.name==='task'&&Number(route.id)===id))
+                item('tasks','Открыть задачу',()=>notice?openFeedTask(notice):go('task',{id}));
+            if(desktopBridge&&!windowTask)item('externalPage','Открыть в отдельном окне',()=>openSeparateTask(id));
+        }
+        if(can('notifications:read')&&feedWatch)item('check','Прочитать все события по задаче',()=>readContextTask(id));
+    }
+    if(id){
+        item('link',project?'Копировать ссылку на проект':'Копировать ссылку на задачу',()=>copy(workspaceEntityUrl(kind,id)));
+        item('externalPage','Открыть в браузере',()=>native('openWeb',{url:workspaceEntityUrl(kind,id),browserOnly:true}));
+    }
+    if(notice||node.classList.contains('task-history-event')){
+        const text=node.innerText.trim();
+        if(text)item('copyComment','Копировать текст события',()=>copy(text));
+    }
+    return menu;
+}
+function showLinkMenu(link,x,y){
+    const {node,url}=link;
     cancelLinkPress();
-    if(!node.isConnected)return;
+    if(!node.isConnected||link.entity&&window.getSelection()?.toString().trim())return;
     dismissLinkMenu();
     heldLink=node;
-    const menu=linkMenu=div('link-copy-menu',b('Копировать ссылку',async()=>{
+    const menu=linkMenu=link.entity?entityMenu(link):div('link-copy-menu',b('Копировать ссылку',async()=>{
         dismissLinkMenu();
         try{await native('copy',{text:url});toast('Ссылка скопирована');}
         catch(error){toast(errText(error));}
     },'quiet'),node._openTask?b('Открыть задачу',()=>{dismissLinkMenu();node._openTask();},'quiet'):null);
     menu.addEventListener('mousedown',event=>event.preventDefault());
+    menu.addEventListener('contextmenu',event=>event.preventDefault());
+    menu.addEventListener('keydown',event=>{
+        if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return;
+        event.preventDefault();
+        const choices=[...menu.querySelectorAll('button')],i=choices.indexOf(document.activeElement);
+        const index=event.key==='Home'?0:event.key==='End'?choices.length-1:(i+choices.length+(event.key==='ArrowDown'?1:-1))%choices.length;
+        choices[index]?.focus({preventScroll:true});
+        choices[index]?.scrollIntoView({block:'nearest'});
+    });
     document.body.append(menu);
     if(menu.showPopover){menu.popover='manual';menu.showPopover();}
-    if(!x&&!y){const rect=node.getBoundingClientRect();x=rect.left;y=rect.bottom;}
+    if(!x&&!y){menu.querySelector('button')?.focus({preventScroll:true});const rect=node.getBoundingClientRect();x=rect.left;y=rect.bottom;}
     const {width,height}=menu.getBoundingClientRect();
     menu.style.left=Math.max(6,Math.min(x,innerWidth-width-6))+'px';
     menu.style.top=Math.max(6,Math.min(y+10+height<=innerHeight-6?y+10:y-height-10,innerHeight-height-6))+'px';
 }
 document.addEventListener('contextmenu',event=>{
-    const link=copyableLink(event.target);
+    const link=copyableLink(event.target)||cardContext(event.target);
     if(!link)return;
     event.preventDefault();event.stopPropagation();
     if(linkMenu&&heldLink===link.node)return;
@@ -3042,7 +3117,7 @@ document.addEventListener('pointerdown',event=>{
     if(linkMenu?.contains(event.target))return;
     dismissLinkMenu();
     if(!event.isPrimary||event.pointerType==='mouse')return;
-    const link=copyableLink(event.target);
+    const link=copyableLink(event.target)||cardContext(event.target);
     if(!link)return;
     const {pointerId,clientX:x,clientY:y}=event;
     linkPress={pointerId,x,y,timer:setTimeout(()=>showLinkMenu(link,x,y),500)};
@@ -3374,6 +3449,7 @@ if(!desktop){
         consumed=null;
         if(!event.isPrimary||event.pointerType!=='touch')return;
         if(event.target.closest('a,[data-copy-url],[data-attachment-menu],[data-person-details],[data-tasky-avatar]'))return;
+        if(cardContext(event.target))return;
         const clipped=clippedHeaderText(event.target);
         const button=clipped||event.target.closest('button,[role="button"]');
         const label=clipped?.textContent.trim()||button?.dataset.formatHint||button?.title||button?.getAttribute('aria-label');
@@ -6413,7 +6489,7 @@ async function recentTasks() {
         if (epoch !== session || activeModal !== dialog) return;
         replace(content, tasks.length ? tasks.map(task => b([
             status(task.state), div('grow', h('strong', {text:task.title}), h('div', {class:'muted'}, userBadge(task.resp_id))), ico('chevron')
-        ], () => go('task', {id:task.id}), 'recent-task')) : empty('Эти задачи сейчас недоступны.'));
+        ], () => go('task', {id:task.id}), 'recent-task',{'data-recent-id':task.id})) : empty('Эти задачи сейчас недоступны.'));
     } catch (error) {
         if (epoch === session && activeModal === dialog) replace(content, div('error', errText(error)), b('Повторить', recentTasks, 'secondary'));
     }
@@ -8271,13 +8347,13 @@ function taskEventCard(event,task){
         toggle.title=toggle.getAttribute('aria-label');
     },'event-disclosure',{'aria-expanded':'false','aria-controls':payload.id,'aria-label':'Показать данные события',title:'Показать данные события'});
     const body=notificationEventBody(event),actor=reactionEvent(event)?.actor||event.owner_id;
-    return div('card task-history-event',
+    return h('div',{class:'card task-history-event','data-context-task':task.id},
         div('event-copy',h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
             body?eventBodyView(event,body,task):null,
             div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor),timelineTime(event.created_at||event.date))),
         toggle,payload);
 }
-function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card');}
+function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card',{'data-context-project':pr.id});}
 function projectsScreen(host, alive) {
     const filters = projectFilters;
     add(host,quickAccess(can('projects:write')?creationButton('Новый проект',createProject):null));
@@ -8844,6 +8920,7 @@ function renderFeed(host,alive,rail=null){
             if(selected){node.classList.add('active');node.setAttribute('aria-current','page');}
         }
         const title=eventChangeTitle(e)||node.querySelector('strong').textContent;
+        node._contextNotice=e;
         node.feedEntry={id:e.task_id,feedId:e.id,owner,readed:e.readed,title,[pairedNotice]:e[pairedNotice],
             summary:[title,comment?activityComment(text||''):detail?.textContent].filter(Boolean).join(' · ').slice(0,240),date:e.date};
         if(comment){node._loadFullComment=loadFull;if(preferences[displayKey]==='full')queueMicrotask(loadFull);}
@@ -9004,6 +9081,15 @@ function updateReadViews(w,ids){
     }
     for(const view of allViews())if(view.route.name==='notifications'&&view.valid)view.repaintRead?.();
 }
+async function markTaskNotices(w,events){
+        for(let i=0;i<events.length;i+=500){
+            if(w!==feedWatch)return;
+            const ids=events.slice(i,i+500).map(e=>e.id);
+            await native('deviceNotifications',{action:'markRead',ids});
+            if(w!==feedWatch)return;
+            updateReadViews(w,ids);
+        }
+    }
 function threadReadTracker(thread,taskId,boundary,loadToNotice){
     let rows=null,visible=false,run=0,timer,divider,top=0,frame,started=false,targetKey;
     const w=feedWatch;
@@ -9059,22 +9145,13 @@ function threadReadTracker(thread,taskId,boundary,loadToNotice){
         anchorFrame=requestAnimationFrame(followMarker);
         timer=setTimeout(clear,5000);
     }
-    async function mark(events){
-        for(let i=0;i<events.length;i+=500){
-            if(w!==feedWatch)return;
-            const ids=events.slice(i,i+500).map(e=>e.id);
-            await native('deviceNotifications',{action:'markRead',ids});
-            if(w!==feedWatch)return;
-            updateReadViews(w,ids);
-        }
-    }
     function openFromFeed(){
         if(!boundary||!w||w!==feedWatch||!can('notifications:read'))return;
         // Retain only the earliest position. A fast tab switch can join the pending lookup.
         boundary.lookup=unreadForTask(w,taskId).then(events=>{
             if(w!==feedWatch)return;
             boundary.first=events.reduce((first,e)=>!first||e.date<first.date?e:first,null);
-            return mark(events);
+            return markTaskNotices(w,events);
         }).catch(error=>{
             if(w===feedWatch&&thread.isConnected)toast('Не удалось отметить уведомления прочитанными. '+errText(error));
         }).finally(()=>{boundary.lookup=null;});
@@ -9097,7 +9174,7 @@ function threadReadTracker(thread,taskId,boundary,loadToNotice){
             if(w!==feedWatch||!events.length)return;
             const first=events.reduce((a,b)=>a.date<=b.date?a:b);
             if(!saved&&active())await paint(first,active);
-            await mark(events);
+            await markTaskNotices(w,events);
         }catch(error){
             started=false;
             if(ticket===run&&w===feedWatch)toast('Не удалось отметить уведомления прочитанными. '+errText(error));
