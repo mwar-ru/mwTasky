@@ -92,6 +92,8 @@ with sync_playwright() as pw:
     task_link.fill('plan reliza')
     expect(page.locator('.filter-lookup [data-result="tasks:5516"]')).to_be_visible()
     expect(page.locator('.filter-lookup .result-task').first).to_be_visible()
+    expect(page.locator('.filter-lookup .search-task-state .status-dot').first).to_be_visible()
+    expect(page.locator('.filter-lookup button.search-task-state')).to_have_count(0)
     expect(page.locator('.filter-lookup .task-row-actions,.filter-lookup .task-state-button')).to_have_count(0)
     task_link.press('Escape')
     expect(page.locator('.filter-lookup')).to_have_count(0)

@@ -25,3 +25,21 @@ test('workspace lookup matches Cyrillic, Latin, aliases and visible text',()=>{
         assert.equal(rank('ь','Тест'),0);
     }
 });
+
+test('search sorts the whole selection before paging and never uses deadlines',()=>{
+    const src=require('node:fs').readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8');
+    const order=require('node:vm').runInNewContext('const closedClockOffset=null;'+src.slice(src.indexOf('function parseClosedTime('),src.indexOf('function rememberRecentTransition('))+src.slice(src.indexOf('function sortSearchTasks('),src.indexOf('function openSearchResult('))+';sortSearchTasks');
+    const stamp=d=>'2026-03-'+String(d).padStart(2,'0')+' 12:00:00';
+    const rows=Array.from({length:35},(_,i)=>({item:{id:i+1,state:'open',created_at:stamp(1)}}));
+    rows[0].item.complete_at=stamp(31);
+    rows[32].item.created_at=stamp(2);
+    rows[33].item.state='done';rows[33].item.closed_at=stamp(30);
+    rows[34].item.state='done';rows[34].item.closed_at=stamp(29);
+    rows[1].item.modified_at=stamp(5);
+    const ids=items=>Array.from(order(items),x=>x.item.id);
+    assert.equal(ids(rows)[0],33);
+    assert.deepEqual(ids(rows).slice(-2),[34,35]);
+    assert.deepEqual(ids(rows.slice(-2)),[34,35]);
+    for(const {item} of rows)item.modified_at??=item.created_at;
+    assert.equal(ids(rows)[0],2);
+});

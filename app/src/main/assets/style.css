@@ -2915,3 +2915,13 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 .page-find button {flex:none;width:30px;padding:4px}
 ::highlight(matches-page) {background-color:#ffe383;color:#181917}
 ::highlight(current-page-match) {background-color:#fb8500;color:#171207}
+
+.tasks-list .arranged-task .layout-run > .search-task-state {
+    display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;
+    min-width:24px;height:24px;pointer-events:none;
+}
+.task-row .status-dot.state-done {
+    color:#fff;background:#128441;border-color:#0f783b;
+    font-weight:800;font-size:15px;line-height:1;
+    box-shadow:0 0 0 2px rgb(34 197 94 / 20%);
+}
