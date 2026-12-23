@@ -102,6 +102,9 @@ with sync_playwright() as pw:
     expect(page.locator('.filter-lookup .search-task-state .status-dot').first).to_be_visible()
     expect(page.locator('.filter-lookup button.search-task-state')).to_have_count(0)
     expect(page.locator('.filter-lookup .task-row-actions,.filter-lookup .task-state-button')).to_have_count(0)
+    page.locator('.filter-lookup [data-result="tasks:5516"]').click(button='right')
+    expect(actions).to_have_attribute('aria-label','Задача #5516')
+    page.keyboard.press('Escape')
     task_link.press('Escape')
     expect(page.locator('.filter-lookup')).to_have_count(0)
     task_link.fill('')
@@ -519,10 +522,20 @@ with sync_playwright() as pw:
     # Shared task, shared author, then both. Missing IDs never match.
     expect(notices.nth(28).locator('.feed-common .notification-task')).to_be_visible()
     action=notices.nth(29).locator('.notice-action')
-    action.scroll_into_view_if_needed()
-    action.dispatch_event('pointerdown',dict(pointerType='touch',isPrimary=True,pointerId=77,clientX=64,clientY=100))
-    expect(actions).to_be_visible()
-    action.dispatch_event('pointerup',dict(pointerType='touch',isPrimary=True,pointerId=77))
+    # Use a real touch sequence after scrolling settles. A pending scroll event
+    # correctly cancels a hold, even one synthesized by a test.
+    action.evaluate("el=>el.scrollIntoView({block:'center',behavior:'instant'})")
+    action.evaluate("el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
+    point=action.evaluate('''el=>{
+        const r=el.getClientRects()[0],x=r.left+r.width/2,y=r.top+r.height/2;
+        if(!el.contains(document.elementFromPoint(x,y)))throw Error('Event covered at touch point');
+        return {x,y};
+    }''')
+    cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[point]})
+    try:
+        expect(actions).to_be_visible()
+    finally:
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
     expect(actions).to_have_attribute('aria-label','Задача #'+str(notices.nth(29).evaluate('n=>n.feedEntry.id')))
     page.keyboard.press('Escape')
     expect(actions).to_have_count(0)
