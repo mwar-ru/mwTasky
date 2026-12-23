@@ -8,3 +8,20 @@ test('comments allow JSON, reply and multipart attachment-only',()=>{const a=A.r
 test('schema validation: strict integers, mandatory fields, enums, offsets and limits',()=>{assert.throws(()=>A.request('getTask',{path:{task_id:1.5}}));assert.throws(()=>A.request('getTask',{path:{task_id:'10'}}));assert.throws(()=>A.request('createTask',{body:{}}));assert.throws(()=>A.request('updateTask',{path:{task_id},body:{state:'unknown'}}));assert.throws(()=>A.request('listTasks',{query:{limit:61}}));assert.throws(()=>A.request('listTasks',{query:{offset:990,limit:30}}));assert.throws(()=>A.request('deleteComment',{path:{task_id,comment_id:'bad'}}));assert.throws(()=>A.request('taskTimer',{path:{task_id},body:{action:'edit',work_time:3600000}}));assert.throws(()=>A.request('setUserPhoto',{path:{user_id},photo:{id:'a',mime:'image/gif'}}));});
 test('cursor, before_id and offset pagination',()=>{assert.deepEqual(A.nextPage('listTasks',{next_cursor:'abc'},{limit:30,offset:0},30),{limit:30,offset:undefined,cursor:'abc'});assert.deepEqual(A.nextPage('listComments',{next_before_id:comment_id},{limit:20},20),{limit:20,before_id:comment_id});assert.equal(A.nextPage('listTasks',{next_cursor:null,total:1000},{limit:30,offset:0},30),null);assert.deepEqual(A.nextPage('searchTasks',{total:40},{query:'test',limit:20},20),{query:'test',limit:20,offset:20});assert.deepEqual(A.nextPage('listTasks',{total:1200,next_cursor:null},{sort:{abc:'asc'},offset:960,limit:30},30),{sort:{abc:'asc'},offset:990,limit:10});assert.equal(A.nextPage('listTasks',{total:1200,next_cursor:null},{sort:{abc:'asc'},offset:990,limit:10},10),null);});
 test('partial PATCH and duration',()=>{assert.deepEqual(A.changes({title:'same',complete_at:'2026-09-01'},{title:'same',complete_at:'',state:'done'}),{complete_at:'',state:'done'});assert.equal(A.duration(3599999),'999:59:59');});
+
+test('workspace lookup matches Cyrillic, Latin, aliases and visible text',()=>{
+    const source=require('node:fs').readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8');
+    const matcher=require('node:vm').runInNewContext(source.slice(source.indexOf('function searchFold('),source.indexOf('function openSearchResult('))+'\nsearchMatcher');
+    for(const global of [false,true]){
+        const rank=(q,title,aliases='',visible='')=>matcher(q,global,aliases)({item:{id:123},title,visible});
+        for(const [a,b] of [['Авито','Avito'],['Chatter','Чаттер'],['План релиза','plan reliza']]){
+            assert.ok(rank(a,b));assert.ok(rank(b,a));
+        }
+        assert.ok(rank('заказ АВТ','заказ Avito','Авито = АВТ'));
+        assert.ok(rank('Avito','АВТ','Авито = АВТ'));
+        assert.equal(rank('АВТ','Avito'),0);
+        assert.ok(rank('Чаттер','задача','','Chatter'));
+        assert.ok(rank('#123','задача'));
+        assert.equal(rank('ь','Тест'),0);
+    }
+});
