@@ -43,3 +43,70 @@ test('search sorts the whole selection before paging and never uses deadlines',(
     for(const {item} of rows)item.modified_at??=item.created_at;
     assert.equal(ids(rows)[0],2);
 });
+
+test('AI reruns workspace search across pages, sorts before limiting and isolates chats',async()=>{
+    const source=require('node:fs').readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8');
+    const part=(from,to)=>{
+        const start=source.indexOf(from),end=source.indexOf(to,start);
+        assert.ok(start>=0&&end>start,from);
+        return source.slice(start,end);
+    };
+    const task=(id,title,day,state='open')=>({id,title,state,created_at:'2026-01-0'+day+' 10:00:00'});
+    let pages=[[task(1,'Авито',1),task(2,'Другое',4),task(3,'Avito',4,'done')],[task(4,'Объявления',3)]];
+    const reads=[],filter={filters:{limit:30},mine:false,preset:'all',query:''};
+    const env={structuredClone,activeProfileId:'p',route:{name:'tasks',query:'Avito',searchBase:{}},taskFilters:filter,
+        preferences:{searchAliases:'Авито = Объявления',taskDisplay:{custom:[]}},
+        me:{account:{}},closedClockOffset:null,activityCache:new Map(),stateNames:{},userName:String,dateText:String,
+        hasDepartmentFilter:()=>false,taskFilterPlan:(_,f)=>({query:f.filters}),directory:async()=>{},
+        workspaceDomain:()=>false,can:()=>false,A:{operations:{listComments:{},getTaskFeed:{}},
+            nextPage:(_,result,q)=>q.cursor?null:{...q,cursor:'next'}},
+        call:async(op,{path,query},fresh)=>{
+            assert.equal(fresh,true);
+            if(op==='listTasks'){
+                assert.equal(query.limit,30);
+                return {tasks:pages[query.cursor?1:0],total:pages.flat().length};
+            }
+            assert.equal(op,'getTask');reads.push(path.task_id);
+            return {task:pages.flat().find(t=>t.id===path.task_id)};
+        }};
+    const api=require('node:vm').runInNewContext([
+        part('function searchDocument(','function openSearchResult('),
+        part('function parseClosedTime(','function rememberRecentTransition('),
+        part('function taskSearchAccept(','async function tasksScreen('),
+        part('async function readSelection(','const aiRelatedCache='),
+        part('function aiStable(','function aiScopeDescription('),
+        part('function aiSearchTasks(','async function aiAnalyze('),
+        '({aiCollect,aiScope,aiKey,aiSearchChange,aiSelectionDelta,aiEnrichmentEnabled})'
+    ].join('\n'),env);
+    const scope=api.aiScope(),run=(limit=0)=>api.aiCollect(scope,limit,()=>true,()=>{});
+    assert.equal(scope.search,'Avito');
+    assert.equal(api.aiEnrichmentEnabled({scope},{autoEnrich:true}),false);
+    assert.equal(api.aiEnrichmentEnabled({scope,autoEnrich:true},{autoEnrich:false}),true);
+    assert.equal(api.aiEnrichmentEnabled({scope:{page:'tasks'}},{autoEnrich:true}),true);
+    assert.equal(api.aiEnrichmentEnabled({scope:{page:'chat'}},{autoEnrich:true}),false);
+    const primary={task:{id:123}},extra={task:{id:234},context_source:'related'};
+    const enriched=[{records:[primary,extra]},{records:[extra]}];
+    assert.equal(api.aiSearchChange(enriched,[primary]),null);
+    assert.equal(api.aiSelectionDelta(enriched,[{task:extra.task}],true).length,1);
+    env.route.query='Другой';
+    assert.notEqual(api.aiKey(scope),api.aiKey(api.aiScope()));
+    delete env.route.searchBase;
+    assert.notEqual(api.aiKey(scope),api.aiKey(api.aiScope()));
+    await run(1);assert.deepEqual(reads.splice(0),[4]);
+    const old=await run();assert.deepEqual(reads.splice(0),[4,1,3]);
+    pages=[[task(1,'Авито',1),task(2,'Другой',4)],[task(5,'Avito',5)]];
+    const fresh=await run();assert.deepEqual(reads.splice(0),[5,1]);
+    const history=[{records:old}];
+    assert.deepEqual(Array.from(api.aiSearchChange(history,fresh).search_task_ids),[5,1]);
+    assert.deepEqual(Array.from(api.aiSelectionDelta(history,fresh)).filter(x=>x.task).map(x=>x.task.id),[5]);
+    assert.equal(api.aiSearchChange([{records:fresh}],fresh),null);
+    const done={...scope,filter:{...scope.filter,filters:{limit:30,'state[]':['done']}}};
+    assert.notEqual(api.aiKey(scope),api.aiKey(done));
+    pages=[[task(1,'Авито',1)],[task(6,'Avito',3,'done')]];
+    await api.aiCollect(done,0,()=>true,()=>{});
+    assert.deepEqual(reads.splice(0),[6]);
+    assert.deepEqual(Array.from(api.aiSearchChange([{records:fresh}],fresh.filter(x=>x.task?.id===1)).search_task_ids),[1]);
+    pages=[[],[]];
+    assert.equal((await run()).length,0);
+    assert.equal(api.aiSearchChange(history,[]).search_task_ids.length,0);
+});

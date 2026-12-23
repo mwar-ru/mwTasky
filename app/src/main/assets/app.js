@@ -6428,6 +6428,9 @@ function favoriteProjects() {
         return item;
     }, {empty:'В Tasky пока нет избранных проектов.'});
 }
+function taskSearchAccept(match,accept){
+    return match?t=>(!accept||accept(t))&&!!match(searchDocument({field:'tasks',item:t,visible:''})):accept;
+}
 async function tasksScreen(host, alive) {
     const lookup=route.searchBase?route.query:'';
     const match=lookup?searchMatcher(lookup,true):null;
@@ -6490,7 +6493,7 @@ async function tasksScreen(host, alive) {
         }
         if(!alive())return;
     }
-    const accepts=fn=>match?t=>(!fn||fn(t))&&!!match(searchDocument({field:'tasks',item:t,visible:''})):fn;
+    const accepts=fn=>taskSearchAccept(match,fn);
     if(extra&&match)extra.accept=accepts(extra.accept);
     listPage(host, alive, filters.query ? 'searchTasks' : 'listTasks', {query}, 'tasks', task=>taskRow(task,true,null,!!match),
         {workspaceSearch:!!match,all:!!match||!filters.query&&shortCalendarPeriod(filters.filters),empty:'По выбранным условиям задач нет',listClass:'tasks-list',extra,accept:filters.query?undefined:accepts(plan.accept),queryFactory:!filters.query&&filters.preset==='overdue'?()=>({...query,complete_to:localCalendarTime()}):undefined});
@@ -10119,6 +10122,34 @@ async function* aiRows(op,path,query,field,live,backoff,prepare){
         query=next;
     }
 }
+async function aiSearchIds(scope,limit,live,status,backoff){
+    const f=scope.filter,match=searchMatcher(scope.search,true);
+    status('Выполняю поиск задач…');
+    const people=hasDepartmentFilter(f.filters)?(await loadTaskFilterDirectory()).users:[];
+    const plan=taskFilterPlan(people,f);
+    if(plan.none)return [];
+    await directory({custom:!!(preferences.taskDisplay.custom.length||preferences.taskDisplay.vertical?.custom.length)});
+    const streams=[[plan.query,plan.accept]];
+    if(f.mine&&f.preset==='mine_active'&&scope.hours>0){
+        const id=me.user.id;
+        streams.push([recentDoneQuery(scope.hours,id),task=>recentDoneAccept(task,scope.hours,id)]);
+    }
+    const ids=new Set();
+    let scanned=0;
+    for(const [query,predicate] of streams){
+        const accept=taskSearchAccept(match,predicate),rows=[];
+        let expected=null,count=0;
+        const check=page=>{if(expected===null&&typeof page.total==='number')expected=page.total;};
+        for await(const item of aiRows('listTasks',{},{...query,limit:30},'tasks',live,backoff,check)){
+            count++;scanned++;
+            if(scanned%30===0)status('Проверено задач: '+scanned);
+            if(!ids.has(item.id)&&accept(item)&&(!query['state[]']?.length||query['state[]'].includes(item.state)))rows.push({item});
+        }
+        if(expected!==null&&count<expected)throw Error('Tasky вернул не все задачи. Уточните фильтр поиска.');
+        for(const {item} of sortSearchTasks(rows))ids.add(item.id);
+    }
+    return limit>0?[...ids].slice(0,limit):[...ids];
+}
 async function aiCollect(scope,limit,live,status,related){
     const ids=new Set(related?.ids),alerts=[],created=new Map(),backoff={until:0};
     let feed;
@@ -10140,6 +10171,8 @@ async function aiCollect(scope,limit,live,status,related){
             if(Number.isSafeInteger(id)&&id>0)ids.add(id);
             if(full())break;
         }
+    }else if(!related&&scope.search){
+        for(const id of await aiSearchIds(scope,limit,live,status,backoff))ids.add(id);
     }else if(!related){
         const f=scope.filter;
         const people=hasDepartmentFilter(f.filters)&&!f.query?(await loadTaskFilterDirectory()).users:[];
@@ -10160,7 +10193,7 @@ async function aiCollect(scope,limit,live,status,related){
             ids.clear();newest.forEach(id=>ids.add(id));
         }
     }
-    if(ids.size)await directory();
+    if(ids.size&&!scope.search)await directory();
     const taskIds=[...ids];
     const results=new Array(taskIds.length);
     let next=0,finished=0,failure;
@@ -10297,14 +10330,14 @@ function aiStable(x){
 function aiScope(){
     const page=route.name;
     if(page==='board')return {page:'tasks',board:{id:route.id,mode:route.mode||'board',stageIds:route.mode==='list'?null:route.stageIds??null,states:route.states||[]},filter:{mine:false,preset:'custom',query:'',filters:{'projects[]':[route.id],...(route.states?.length?{'state[]':route.states}:{}),limit:50}}};
-    return page==='task'?{page,id:route.id}:page==='tasks'?{page,filter:structuredClone(taskFilters),...(taskFilters.preset==='mine_active'?{hours:recentDoneHoursFor()}:{})}:{page,filter:structuredClone(notificationFilters)};
+    return page==='task'?{page,id:route.id}:page==='tasks'?{page,filter:structuredClone(taskFilters),...(route.searchBase?{search:route.query}:{}),...(taskFilters.preset==='mine_active'?{hours:recentDoneHoursFor()}:{})}:{page,filter:structuredClone(notificationFilters)};
 }
 function aiKey(scope){return JSON.stringify([activeProfileId,aiStable(scope)]);}
 function aiProfilePrefix(){return JSON.stringify([activeProfileId]).slice(0,-1)+',';}
 function aiScopeDescription(record){
     if(record.scope.page==='chat')return 'Обычный чат';
     const {scope}=record,f=scope.filter||{};
-    const filter=scope.id?'#'+scope.id:f.query?'Поиск: '+f.query:
+    const filter=scope.search?'Поиск «'+scope.search+'»':scope.id?'#'+scope.id:f.query?'Поиск: '+f.query:
         scope.page==='tasks'?taskPresets.find(item=>item[0]===f.preset)?.[1]||'Свой фильтр':
         [f.category==='archive'?'Архив':'Активные',f.readed===0?'Непрочитанные':f.readed===1?'Прочитанные':'Все'].join(' · ');
     const base=record.filterLabel||(aiPages[scope.page]||'Выборка')+' · '+filter;
@@ -10355,7 +10388,7 @@ async function aiHistory(unreadOnly=false,latestOnly=false){
     });
 }
 function aiRequestRows(record){
-    const common={key:record.key,scope:record.scope,filterLabel:record.filterLabel,scopeLabel:aiScopeDescription(record),limit:record.selectionLimit??Number(record.limit??100)};
+    const common={key:record.key,...(record.scope.search?{autoEnrich:aiEnrichmentEnabled(record,preferences.ai)}:{}),scope:record.scope,filterLabel:record.filterLabel,scopeLabel:aiScopeDescription(record),limit:record.selectionLimit??Number(record.limit??100)};
     const first=record.messages.find(message=>message.role==='user'&&!message.systemInstruction);
     if(record.scope.page==='chat'){
         if(!first&&!record.lastRequest)return [];
@@ -10392,7 +10425,7 @@ async function aiRerun(item){
     if(epoch!==session)return;
     aiCancel(item.key);
     const context=provider?.context||P.defaultAIContext;
-    const record={key:item.key,scope:item.scope,filterLabel:item.filterLabel,
+    const record={key:item.key,scope:item.scope,filterLabel:item.filterLabel,...(item.scope.search?{autoEnrich:item.autoEnrich===true}:{}),
         limit:item.limit,provider:provider?.id,model,context,messages:[],memory:[],updated:Date.now()};
     if(item.scope.page==='chat')Object.assign(record,aiInstruction(item.chatSystem));
     await aiDisk('put',item.key,record);
@@ -10470,7 +10503,7 @@ function aiOpenChat(){
 }
 function aiOpenAnalysis(){
     const scope=aiScope();
-    const label=(scope.board?projectName(scope.board.id):aiPages[scope.page]||'')+' · '+(scope.id?taskTitles.get(String(scope.id))||'#'+scope.id:currentFilterSummary());
+    const label=(scope.search?'Поиск «'+scope.search+'»':scope.board?projectName(scope.board.id):aiPages[scope.page]||'')+' · '+(scope.id?taskTitles.get(String(scope.id))||'#'+scope.id:currentFilterSummary());
     return aiOpen(aiKey(scope),{scope,filterLabel:label});
 }
 function aiNavigateScope({scope,key}){
@@ -10478,6 +10511,7 @@ function aiNavigateScope({scope,key}){
     if((Object.hasOwn(aiPages,route.name)||route.name==='board'&&can('tasks:read'))&&aiKey(aiScope())===key){aiClose();return;}
     if(scope.board){go('board',{...scope.board,stageIds:scope.board.stageIds??undefined});return;}
     const args=scope.id?{id:scope.id}:scope.hours!=null?{recentDoneHours:scope.hours}:{};
+    if(scope.search)Object.assign(args,{query:scope.search,searchBase:structuredClone(route.searchBase||taskFilters)});
     go(scope.page,args,false,()=>{
         if(scope.page==='tasks'){
             for(const name of Object.keys(taskFilters))delete taskFilters[name];
@@ -10496,6 +10530,7 @@ async function aiToggle(){
         else aiNavigateScope(aiView.record);
         return;
     }
+    if(route.name==='tasks'&&route.searchBase)return aiOpenAnalysis();
     const key=active||aiReadyKey();
     if(key)await aiOpen(key);
     else if(aiCanAnalyze())await aiOpenAnalysis();
@@ -11081,7 +11116,20 @@ function aiChatRecords(record){
     const records=groups.flat();
     aiRecordCache.set(record,{groups,records});return records;
 }
-function aiSelectionDelta(messages,fresh){
+function aiSearchTasks(records){
+    return records.filter(item=>item.task&&item.context_source!=='related').map(item=>({task_id:item.task.id}));
+}
+function aiSearchChange(messages,fresh){
+    const previous=messages.findLast(m=>m.searchTasks||m.records?.some(item=>item.task&&item.context_source!=='related'));
+    const before=(previous?.searchTasks||aiSearchTasks(previous?.records||[])).map(t=>t.task_id);
+    const after=aiSearchTasks(fresh).map(t=>t.task_id);
+    return JSON.stringify(before)===JSON.stringify(after)?null:{search_task_ids:after};
+}
+function aiEnrichmentEnabled(record,config){
+    if(record.scope.page==='chat')return false;
+    return record.autoEnrich??(record.scope.search?false:config.autoEnrich);
+}
+function aiSelectionDelta(messages,fresh,search=false){
     const known=new Map();
     const canonical=(key,value)=>value&&typeof value==='object'&&!Array.isArray(value)
         ?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value;
@@ -11093,6 +11141,7 @@ function aiSelectionDelta(messages,fresh){
         return {key,value};
     }
     for(const message of messages)for(const record of message.records||[]){
+        if(search&&record.context_source==='related')continue;
         const {key,value}=identify(record);known.set(key,value);
     }
     return fresh.filter(record=>{
@@ -11110,7 +11159,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
     const resumeText=r.pendingPart!=null&&!retry?prompt.trim():'';
     const initial=!plain&&!r.messages.length;
     r.usageTotal??={input:0,output:0,estimated:false,partial:!initial&&!plain};
-    r.autoEnrich=plain?false:r.autoEnrich??preferences.ai.autoEnrich;
+    r.autoEnrich=aiEnrichmentEnabled(r,preferences.ai);
     if(!manualCompact&&!enrich&&!refresh&&!retry&&r.pendingPart==null){
         r.lastRequest={id:aiId(),at:run.start,prompt};
     }
@@ -11284,12 +11333,18 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
             return;
         }
         if(refresh&&r.pendingPart==null){
-            const fresh=await timed('Обновление данных фильтра',()=>aiCollect(r.scope,r.selectionLimit??100,()=>live()&&!abort.signal.aborted,status));
+            const fresh=await timed(r.scope.search?'Повторный поиск задач':'Обновление данных фильтра',()=>aiCollect(r.scope,r.selectionLimit??100,()=>live()&&!abort.signal.aborted,status));
             checkRunning();
-            const records=aiSelectionDelta(r.messages,fresh);
-            if(!records.length){note('Новых или изменённых данных по фильтру нет.');await save();return;}
+            const records=aiSelectionDelta(r.messages,fresh,!!r.scope.search);
+            if(r.scope.search){
+                const change=aiSearchChange(r.messages,fresh);
+                if(change)records.unshift(change);
+            }
+            if(!records.length){note(r.scope.search?'Результаты поиска не изменились.':'Новых или изменённых данных по фильтру нет.');await save();return;}
             prompt='Обнови предыдущий итог по запросу «'+r.messages[0].content+'». Ниже новые и изменённые записи по тому же фильтру. Сохрани актуальные выводы из предыдущего ответа.';
+            if(r.scope.search)prompt='Обнови итог по исходному запросу «'+r.messages[0].content+'». Ниже изменения. Если передан search_task_ids, это полный актуальный список ID для анализа с учётом лимита. Исключи из ответа все остальные задачи, даже если они были в предыдущей выборке. Пустой список означает, что совпадений больше нет.';
             user={role:'user',id:aiId(),postedAt:run.start,scope:r.scope,content:prompt,records};
+            if(r.scope.search)user.searchTasks=aiSearchTasks(fresh);
             r.messages.push(user);r.pendingUserId=user.id;r.pendingPart=0;
             delete r.analysisMode;delete r.packetBudget;
         }else if(enrich){
@@ -11314,6 +11369,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         }else if(initial){
             const selection=await timed('Сбор данных для анализа',async step=>{
                 const data=await aiCollect(r.scope,limit,()=>live()&&!abort.signal.aborted,status);
+                if(r.scope.search&&!data.length)throw Error('Поиск не нашёл задач. Измените запрос или фильтр и повторите анализ.');
                 step.details.push(aiScopeDescription(r),'Записей в выборке: '+number(data.length)+'.');
                 return data;
             },true);checkRunning();
@@ -11333,7 +11389,7 @@ async function aiAnalyze(r,provider,model,thought,context,prompt,limit,{manualCo
         else{user={role:'user',id:run.requestId,content:prompt,postedAt:run.start};r.messages.push(user);}
         if(user.records&&(initial||enrich||refresh)&&!r.messages.some(m=>m.role==='analysis-selection'&&m.selectionId===user.id&&m.recordCount===user.records.length)){
             const index=aiTaskIndex(aiChatRecords(r)),selected=new Map();
-            for(const item of user.records){
+            for(const item of user.searchTasks||user.records){
                 const id=String(item.task?.id??item.task_id??item.notification?.task_id??'');
                 if(!selected.has(id)&&/^[1-9]\d*$/.test(id)&&Number.isSafeInteger(Number(id))){
                     selected.set(id,{id,title:index.get(id)?.title||''});
@@ -11605,7 +11661,7 @@ function aiRender(){
                 const url=workspaceDomain(me?.account?.domain)?currentTaskUrl(id):null;
                 const link=url?aiTaskLinkNode(url,url,caption,null,openRelated):b(caption,()=>openRelated(id),'quiet md-link');
                 link.replaceChildren(h('code',{text:caption}));
-                const remove=(r.autoEnrich??config.autoEnrich)?null:b('×',async()=>{
+                const remove=(aiEnrichmentEnabled(r,config))?null:b('×',async()=>{
                     if(aiRunning.has(r.key)||aiView?.record!==r)return;
                     r.excludedRelated=[...new Set([...(r.excludedRelated||[]),item.id])];
                     aiRender();
@@ -11786,10 +11842,12 @@ function aiRender(){
     const scroll=div('ai-scroll stack',!model?b('Настроить провайдера и выбрать модель',()=>{aiClose();aiSettings();}):null,!started&&!locked?details:!locked&&r.error&&r.pendingPart===0?control.node:null,messages,run?liveThinking.node:null,partial,r.error?div('error',r.error,r.retryAction&&!locked?b('Повторить попытку',()=>{const a=r.retryAction;void aiAnalyze(r,provider,model,r.thought,r.context||P.defaultAIContext,a.prompt,a.limit,{...a,retry:true,enrich:a.enrich&&r.pendingPart==null});},'secondary'):null):null);
     status.classList.add('ai-status');
     const scopeLabel=aiScopeDescription(r);
-    const autoEnrich=h('input',{type:'checkbox',checked:r.autoEnrich??config.autoEnrich,onchange:event=>{
+    const autoEnrich=h('input',{type:'checkbox',checked:aiEnrichmentEnabled(r,config),onchange:event=>{
         r.autoEnrich=event.currentTarget.checked;
-        config.autoEnrich=r.autoEnrich;
-        persistPreferences(true);
+        if(!r.scope.search){
+            config.autoEnrich=r.autoEnrich;
+            persistPreferences(true);
+        }
         if(run)view.progress?.();
         else{
             if(r.messages.length)void aiDisk('put',r.key,r).catch(error=>toast(errText(error)));
@@ -11805,7 +11863,7 @@ function aiRender(){
     if(started||locked){
         const menu=h('details',{class:'ai-chat-options',open:!!view.optionsOpen},
             h('summary',{'aria-label':'Меню ИИ',title:'Меню ИИ'},ico('more')),findPageAction(),controls,switchMode,plain?null:enrichment,
-            plain?null:b('Дополнить контекст актуальными данными по фильтру',()=>aiAnalyze(r,provider,model,r.thought,r.context||P.defaultAIContext,'',r.selectionLimit??100,{refresh:true}),'secondary',{disabled:locked||r.pendingPart!=null||!model||!started}));
+            plain?null:b(r.scope.search?'Обновить результаты поиска':'Дополнить контекст актуальными данными по фильтру',()=>aiAnalyze(r,provider,model,r.thought,r.context||P.defaultAIContext,'',r.selectionLimit??100,{refresh:true}),'secondary',{disabled:locked||r.pendingPart!=null||!model||!started}));
         menu.ontoggle=()=>{if(menu.isConnected)view.optionsOpen=menu.open;};
         view.menu=dropdownDetails(menu);
     }else{
