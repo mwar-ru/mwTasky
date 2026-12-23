@@ -138,7 +138,7 @@
             reports:window.TaskyReports ? window.TaskyReports.defaults() : {preset:'current',query:{}},
             taskDisplay:{projects:true,assignee:true,deadline:true,closed:true,activity:true,time:true,
                 number:false,author:false,created:false,participants:false,status:false,deferred:false,custom:[]},
-            boards:{}, filterShelf:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', railFeedDisplay:'compact', sharedFeeds:false, railNotifications:{}, userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
+            boards:{}, searchAliases:'', filterShelf:{}, recentTaskIds:[], drafts:{}, descriptionDrafts:{}, feedDisplay:'compact', railFeedDisplay:'compact', sharedFeeds:false, railNotifications:{}, userPresets:[], sounds:normalizeSounds({}), ai:normalizeAI({})
         };
     }
     function sort(value, project) {
@@ -312,6 +312,7 @@
         if(source.railNotifications?.category)result.railNotifications=normalizeSnapshot('notifications',source.railNotifications);
         result.userPresets=normalizeUserPresets(source.userPresets);
         normalizeFilters(source,result);
+        result.searchAliases=typeof source.searchAliases==='string'&&source.searchAliases.length<=8000?source.searchAliases.trim():'';
         result.filterShelf=normalizeShelf(source.filterShelf);
         result.recentTaskIds = ids(source.recentTaskIds, 12);
         const drafts = Object.entries(object(source.drafts));

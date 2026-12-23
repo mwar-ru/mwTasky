@@ -86,6 +86,7 @@ final class UiStatePolicy {
         if (source.containsKey("railNotifications")) out.put("railNotifications",notifications(object(source.get("railNotifications"))));
         if (source.containsKey("notifications")) out.put("notifications", notifications(object(source.get("notifications"))));
         if (source.containsKey("reports")) out.put("reports",reports(object(source.get("reports"))));
+        if (source.containsKey("searchAliases")) out.put("searchAliases", text(source.get("searchAliases"), 8000));
         if (source.containsKey("filterShelf")) out.put("filterShelf",filterShelf(object(source.get("filterShelf"))));
         if (source.containsKey("boards")) out.put("boards", boards(object(source.get("boards"))));
         if (source.containsKey("recentTaskIds")) out.put("recentTaskIds", ids(source.get("recentTaskIds"), 12));

@@ -950,6 +950,7 @@ window.taskySessionInvalidated = async message => {
 };
 function applyPreferences() {
     const state = preferences;
+    migrateSearchAliases(state);
     showTaskHistory=state.taskDisplay.events??legacyTaskHistory;
     applyAppearance(state.appearance);
     // Previous releases saved the active selection but had no recall button.
@@ -2573,14 +2574,36 @@ function latinSearch(value){
     return searchFold(value).replace(/[а-я]/g,c=>searchLetters[c]).replace(/kh/g,'h').replace(/shch/g,'sch');
 }
 function aliasStorage(){return 'mwTasky.aliases:'+JSON.stringify([activeProfileId,me.account.id,me.user.id]);}
-function readAliases(){try{return localStorage.getItem(aliasStorage())||'';}catch{return '';}}
+function readAliases(){return preferences.searchAliases||'';}
+function migrateSearchAliases(state){
+    // The short-lived 0.9.56 build kept aliases only in the renderer.
+    if(!me||!activeProfileId||!P.status().ready)return;
+    const key=aliasStorage();
+    try{
+        const legacy=localStorage.getItem(key);
+        if(!legacy||legacy.length>8000||state.searchAliases&&state.searchAliases!==legacy)return;
+        state.searchAliases=legacy;
+        if(P.save(state,true))void P.flush().then(ok=>{
+            if(ok&&preferences===state&&localStorage.getItem(key)===legacy)localStorage.removeItem(key);
+        }).catch(()=>{});
+    }catch{}
+}
 function searchAliases(){
     const area=h('textarea',{rows:8,maxLength:8000,placeholder:'Авито = Avito = АВТ\nЧаттер = Chatter = Чат отдела','aria-label':'Алиасы поиска'});
     area.value=readAliases();
-    modal('Алиасы поиска',stack(p('Каждая строка — группа равнозначных названий через знак =. Кириллица и латиница сопоставляются автоматически. Настройка действует для этого профиля на устройстве.'),area),null,[
+    modal('Алиасы поиска',stack(p('Каждая строка — группа равнозначных названий через знак =. Кириллица и латиница сопоставляются автоматически. Алиасы сохраняются в профиле. Для синхронизации выберите общий файл настроек на компьютерах.'),area),null,[
         b('Сохранить',()=>{
             if(area.value.split('\n').some(line=>line.trim()&&line.split('=').filter(x=>x.trim()).length<2))return toast('Укажите минимум два названия в каждой группе');
-            try{localStorage.setItem(aliasStorage(),area.value.trim());closeModal();}catch{toast('Не удалось сохранить алиасы');}
+            const previous=preferences.searchAliases;
+            preferences.searchAliases=area.value.trim();
+            if(!persistPreferences(true)){
+                preferences.searchAliases=previous;
+                toast('Не удалось сохранить алиасы');return;
+            }
+            const key=aliasStorage();
+            void P.flush().then(ok=>{if(ok)localStorage.removeItem(key);}).catch(()=>{});
+            closeModal();
+            for(const view of [...viewSnapshots.values()])if(view.route.searchBase&&view!==currentView)invalidateView(view);
         },'primary')]);
 }
 function searchMatcher(text,global,aliases=readAliases()){
@@ -11765,7 +11788,7 @@ function aiRender(){
     const head=app.querySelector('.topbar');
     head.insertBefore(view.header,panel.search);
     view.writing?.dispose();
-    replace(panel,view.menu?null:controls,view.menu||plain?null:enrichment,
+    replace(panel,started||locked?null:controls,started||locked||plain?null:enrichment,
         scroll,div('ai-composer',composer,send));
     function positionLatest(streamUpdate=false){
         if(!view.followLatest)return;

@@ -382,6 +382,7 @@ with sync_playwright() as pw:
         button('Сброс').click()
         button('Подтвердить').click()
         expect(button('Проанализировать')).to_be_visible()
+        expect(page.get_by_label('Модель', exact=True)).to_be_visible()
     # Force multiple packets and a final report taller than the viewport.
     task_record = next(json.loads(line) for line in first.splitlines() if line.startswith('{"task":'))
     assert {'responsible', 'creator', 'created_at', 'projects'} <= task_record['facts'].keys()

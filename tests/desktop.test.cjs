@@ -257,6 +257,10 @@ test('schema 2 feed-mode migration preserves existing settings and keeps descrip
  a.uiState.railNotifications={category:'archive',readed:1,created_period:'threeMonths'};
  a.uiState.sharedFeeds=true;C.sync(a);C.sync(b);
  assert.equal(b.uiState.sharedFeeds,true);
+ a.uiState.searchAliases='Авито = АВТ\nЧаттер = Chat';C.sync(a);C.sync(b);
+ assert.equal(b.uiState.searchAliases,a.uiState.searchAliases);
+ b.uiState.searchAliases='';C.sync(b);C.sync(a);
+ assert.equal(a.uiState.searchAliases,'');
  const field='65a1f0c2e4b0a1b2c3d4e5f7';
  b.uiState.taskDisplay={author:true,events:false,assignee:false,custom:[field,field,'invalid']};
  C.sync(b);C.sync(a);
