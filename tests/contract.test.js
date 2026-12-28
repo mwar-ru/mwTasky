@@ -152,3 +152,16 @@ test('timer intervals and edits follow task history without modifying raw events
     assert.deepEqual(edit.item.data,{work_time:60960});
     assert.equal(eventFiles({type:'files',data:{files:[{id:214125},null,{id:0}]}}).length,1);
 });
+
+test('deadline events use the changed endpoint and preserve explicit nulls',()=>{
+    const source=require('fs').readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8');
+    const fn=(a,b)=>source.slice(source.indexOf('function '+a+'('),source.indexOf('function '+b+'('));
+    const format=require('vm').runInNewContext(fn('dateText','deadlineTime')+fn('emptyHistoryValue','peopleEventChange')+
+        fn('deadlineHistoryTitle','fieldEventChange')+';deadlineHistoryTitle');
+    const d={changed:'to',old_at:null,new_at:'2026-12-16 13:44:00',complete_at:'2026-12-16 13:44:00',complete_from:null};
+    assert.equal(format(d),'Срок установлен: 16.12.2026 13:44');
+    assert.equal(format({...d,old_at:'2026-12-15'}),'Срок изменён: 15.12.2026 → 16.12.2026 13:44');
+    assert.equal(format({...d,old_at:d.new_at,new_at:null}),'Срок снят (было: 16.12.2026 13:44)');
+    assert.equal(format({changed:'from',complete_from:'2026-12-12',complete_at:d.new_at}),'Начало срока установлено: 12.12.2026');
+    assert.equal(format({old_val:null,new_val:d.new_at}),format(d));
+});

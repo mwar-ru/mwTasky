@@ -8349,9 +8349,25 @@ function peopleEventChange(type,d,rich){
     if(removed.size)lines.push(line(removed.size===1?'Удалён участник':'Удалены участники',list(removed)));
     return !lines.length?null:lines.length===1?lines[0]:rich?h('span',{},lines[0],' · ',lines[1]):lines.join(' · ');
 }
+function deadlineHistoryTitle(d){
+    const start=d.changed==='from'||d.changed==='complete_from';
+    const old=Object.hasOwn(d,'old_at')?d.old_at:d.old_val;
+    // Explicit null clears the endpoint, even if a snapshot still contains a date.
+    const next=Object.hasOwn(d,'new_at')?d.new_at:Object.hasOwn(d,'new_val')?d.new_val:
+        start?d.complete_from:d.complete_at;
+    const label=start?'Начало срока':'Срок';
+    if(emptyHistoryValue(next)){
+        if(next===undefined)return label+(start?' изменено':' изменён')+(emptyHistoryValue(old)?'':' (было: '+dateText(old)+')');
+        return label+(start?' удалено':' снят')+(emptyHistoryValue(old)?'':' (было: '+dateText(old)+')');
+    }
+    if(emptyHistoryValue(old))return label+(start?' установлено: ':' установлен: ')+dateText(next);
+    return label+(start?' изменено: ':' изменён: ')+dateText(old)+' → '+dateText(next);
+}
 function fieldEventChange(event,rich){
     const type=String(event.type||'').replace(/^task_/,''),d=event.data||{};
     const state=value=>stateNames[value]||value;
+    if(['deadline_changed','complete_changed','complete_at_changed','complete_from_changed'].includes(type))
+        return deadlineHistoryTitle(type==='complete_from_changed'?{...d,changed:'from'}:d);
     const first=emptyHistoryValue(d.old_val)&&!emptyHistoryValue(d.new_val);
     if(first&&['body_changed','description_changed'].includes(type))return 'Описание добавлено';
     if(['status_changed_closed','status_changed_open'].includes(type)||type==='status_changed_actived'&&!first)return eventLabel(type);
@@ -8360,14 +8376,13 @@ function fieldEventChange(event,rich){
     const date=value=>dateText(value);
     const seconds=value=>Number.isFinite(Number(value))&&Number(value)>=0?A.duration(Number(value)):String(value);
     const formats={title_changed:String,status_changed_actived:state,status_changed:state,state_changed:state,
-        deadline_changed:date,complete_changed:date,complete_at_changed:date,delay_changed:date,
+        delay_changed:date,
         timer_edit:seconds,work_time_changed:seconds,verifiable_changed:value=>['1','true'].includes(String(value))?'Включён':'Выключен'};
     const fmt=Object.hasOwn(formats,type)?formats[type]:null;
     const parts=[];
     if(first&&fmt&&typeof d.new_val!=='object'){
         const label=({title_changed:'Название задано',status_changed:'Статус установлен',state_changed:'Статус установлен',
-            status_changed_actived:'Статус установлен',deadline_changed:'Срок установлен',complete_changed:'Срок установлен',
-            complete_at_changed:'Срок установлен',delay_changed:'Отсрочка установлена',verifiable_changed:'Контроль'})[type]||eventLabel(type);
+            status_changed_actived:'Статус установлен',delay_changed:'Отсрочка установлена',verifiable_changed:'Контроль'})[type]||eventLabel(type);
         return label+': '+fmt(d.new_val);
     }
     if(fmt){
