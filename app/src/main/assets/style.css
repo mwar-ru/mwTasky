@@ -2944,12 +2944,18 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 @media (pointer:coarse){.link-copy-menu.entity-actions > button {min-height:44px}}
 
 .task-history-event .event-title{white-space:pre-line}
-.history-files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:5px;margin-block:4px;min-width:0}
-.history-files .attachment-file,.history-picture,.history-picture .inline-image{min-width:0;max-width:100%;overflow-wrap:anywhere}
-.history-picture{display:flex;flex-direction:column;align-items:flex-start}
-.history-picture .attachment-preview img{max-height:180px;object-fit:contain}
-.history-picture .quiet{padding:3px 8px;font-size:inherit}
 
+.history-files{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:4px;margin-block:3px;min-width:0}
+.history-picture{display:flex;align-items:center;gap:4px;min-width:0}
+#app .history-picture .inline-image{flex:1;min-width:0;width:auto;max-width:none;margin:0}
+#app .history-picture .attachment-image,.history-files .attachment-file{flex-direction:row;align-items:center;gap:6px;padding:4px;min-width:0;margin:0}
+.history-picture .attachment-preview{flex:0 0 52px;width:52px;height:52px;min-height:0;border-radius:5px}
+.history-picture .attachment-preview img{width:100%;height:100%;object-fit:contain}
+.history-picture .attachment-preview > span{display:none}
+.history-picture .attachment-name,.history-files .attachment-file strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal;line-height:1.25;min-width:0;font-size:var(--type-note)}
+.history-picture > .quiet{flex:0 0 36px;padding:6px}
+.history-files .attachment-file .grow{min-width:0}
+.history-files .attachment-file p{margin:0}
 /* The first event of another task inside an actor group. */
 #app :is(.notification-card,.rail-notice):is([data-feed-part=middle],[data-feed-part=last]):not(.repeat-task):not(.run-start) {
   border-top: 2px solid var(--text);

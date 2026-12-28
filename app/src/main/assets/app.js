@@ -3391,6 +3391,7 @@ function imageViewer(task,file,url,title,trigger=document.activeElement,localSrc
 const inlineGestures=new Map();let inlineCleanup=null;
 // Small previews are plain buttons. Only the full viewer handles zoom there.
 function attachPreviewZoom(preview,image,reset){
+    if(preview.closest('.history-picture'))return null;
     let gestures=null;
     function detach(){
         gestures?.dispose();gestures=null;
@@ -8218,7 +8219,7 @@ function eventFileTiles(e,task){
         const file={...raw,id:+raw.id,name:String(raw.name||'Вложение')};
         if(!fileIsImage(file))return fileTile(task,file);
         return div('history-picture',imageTile(task,file,publicAttachmentUrl(file)||null,file.name),
-            b('Скачать',()=>downloadFile(task.id,file),'quiet',{'aria-label':'Скачать '+file.name}));
+            b(ico('download'),()=>downloadFile(task.id,file),'quiet',{title:'Скачать '+file.name,'aria-label':'Скачать '+file.name}));
     }));
 }
 // Use historical endpoints only. The actor and the current assignee may both differ.
