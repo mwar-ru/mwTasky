@@ -136,3 +136,19 @@ test('task context reads only local unread notifications of one task across both
     await mark(7);
     assert.deepEqual(writes.sort(),['1','4','5']);
 });
+
+test('timer intervals and edits follow task history without modifying raw events',()=>{
+    const source=require('fs').readFileSync(require.resolve('../app/src/main/assets/app.js'),'utf8');
+    const code=source.slice(source.indexOf('const timerHistory='),source.indexOf('function eventFileTiles('));
+    const {timerRows,timerEventTitle,eventFiles}=require('vm').runInNewContext(code+';({timerRows,timerEventTitle,eventFiles})',
+        {A,eventLabel:type=>type,activityDate:()=>''});
+    const row=(type,n,id=1)=>({item:{type,task_id:id,data:{work_time:n}},fingerprint:''});
+    const titles=(rows,thread=true,seed)=>Array.from(timerRows(rows,thread,seed),r=>timerEventTitle(r.item));
+    const start=row('timer_start',0),pause=row('timer_pause',60360),edit=row('timer_edit',60960);
+    assert.deepEqual(titles([start,pause,edit]),['timer_start · 00:00:00\ntimer_pause · 00:00:00 → 16:46:00','timer_edit: 16:46:00 → 16:56:00']);
+    assert.deepEqual(titles([start,row('files'),row('timer_pause',60)]),['timer_start · 00:00:00',null,'timer_pause · 00:00:00 → 00:01:00']);
+    assert.deepEqual(titles([start,row('timer_edit',60,2)],false),['timer_start · 00:00:00','timer_edit: 00:01:00']);
+    assert.deepEqual(titles([row('timer_edit',0)],true,{kind:'pause',after:60}),['timer_edit: 00:01:00 → 00:00:00']);
+    assert.deepEqual(edit.item.data,{work_time:60960});
+    assert.equal(eventFiles({type:'files',data:{files:[{id:214125},null,{id:0}]}}).length,1);
+});

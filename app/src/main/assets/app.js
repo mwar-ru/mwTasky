@@ -4949,6 +4949,21 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         reconcileList(list,searchEntries.slice(0,searchLimit),renderItem,true);
         schedulePageLoad();
     });
+    const olderTimers=new Map();
+    async function lookupTimer(query){
+        const visited=new Set();
+        while(query?.before_id&&alive()&&!visited.has(query.before_id)){
+            visited.add(query.before_id);
+            const result=await call('getTaskFeed',{path:args.path,query});
+            const events=result.events||[];
+            for(const event of events){
+                const t=timerInfo(event);
+                if(t)return t;
+            }
+            query=A.nextPage('getTaskFeed',result,query,events.length);
+        }
+        return null;
+    }
     function show(confirmServer=true){
         const seen=new Set(), entries=[];
         const bridging=id==='listTasks'&&opts.extra?.name==='recent';
@@ -4978,12 +4993,30 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
             }
             if(stream.config.heading&&section.length)entries.push({key:'heading:'+stream.config.name,fingerprint:stream.config.heading,node:()=>h('h3',{class:'recent-done-heading',text:stream.config.heading})});
             if(id==='listNotifications'){
-                const merged=mergeFeedComments(section,fingerprint);
+                const merged=mergeFeedComments(timerRows([...section].reverse(),false).reverse(),fingerprint);
                 total=Math.max(0,total-(section.length-merged.length));
                 entries.push(...merged);
             }else entries.push(...(opts.workspaceSearch?sortSearchTasks(section):section));
         }
-        if(opts.oldestFirst)entries.reverse().sort((a,b)=>activityDate(a.item).localeCompare(activityDate(b.item)));
+        if(opts.oldestFirst){
+            entries.reverse().sort((a,b)=>activityDate(a.item).localeCompare(activityDate(b.item)));
+            const first=entries.find(row=>timerInfo(row.item));
+            const timer=timerInfo(first?.item);
+            const query=streams.find(st=>st.config.id==='getTaskFeed')?.query;
+            if(query?.before_id&&timer&&timer.kind!=='start'&&timer.old==null){
+                const cursor=query.before_id;
+                if(!olderTimers.has(cursor)){
+                    olderTimers.set(cursor,null);
+                    lookupTimer(query).then(value=>{
+                        olderTimers.set(cursor,value);
+                        if(value&&alive()&&streams.some(st=>st.query?.before_id===cursor))show(false);
+                    },()=>olderTimers.delete(cursor));
+                }
+            }
+            const timeline=timerRows(entries,true,olderTimers.get(query?.before_id));
+            entries.length=0;
+            for(const row of timeline)entries.push(row);
+        }
         if(!entries.length)entries.push({key:'empty',fingerprint:'empty:'+String(streams.some(st=>st.query)),node:()=>empty(opts.accept&&streams.some(st=>st.query)?(auto?'Ищем совпадения на следующих страницах…':'На загруженных страницах совпадений нет. Нажмите «Показать ещё».'):opts.empty||'Ничего не найдено')});
         const scroll=opts.oldestFirst&&currentView===owner&&list.getClientRects().length?(opts.scroller?.()||pageScroller()):null;
         const height=list.scrollHeight,atBottom=scroll&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<=4;
@@ -8128,21 +8161,65 @@ function projectEventChanges(event){
     if(old.pid&&next.pid&&String(old.pid)!==String(next.pid))return [change(old,null,'remove'),change(null,next,'add')];
     return [change(old,next,'move')];
 }
-function timerEventTitle(event){
-    const type=String(event.type||'').replace(/^task_/,'');
-    const edit=['timer_edit','timer_clear','work_time_changed'].includes(type);
-    if(!edit&&!/^timer_(start|started|pause|paused|stop|stopped)$/.test(type))return null;
+const timerHistory=Symbol('timerHistory');
+function timerSeconds(value){
+    if(value&&typeof value==='object')value=value.total_time??value.work_time??value.seconds;
+    if(typeof value!=='number'&&!(typeof value==='string'&&/^\d+$/.test(value)))return null;
+    return Number.isSafeInteger(+value)&&+value>=0?+value:null;
+}
+function timerInfo(event){
+    const type=String(event?.type||'').replace(/^task_/,'');
+    const kind=/^timer_(start|started)$/.test(type)?'start':/^timer_(pause|paused|stop|stopped)$/.test(type)?'pause':
+        ['timer_edit','timer_clear','work_time_changed'].includes(type)?'edit':null;
+    if(!kind)return null;
     const d=event.data||{};
-    function duration(value){
-        if(value&&typeof value==='object')value=value.total_time??value.work_time??value.seconds;
-        if(typeof value!=='number'&&!(typeof value==='string'&&/^\d+$/.test(value)))return null;
-        return Number.isSafeInteger(Number(value))&&Number(value)>=0?A.duration(Number(value)):null;
+    const after=timerSeconds(d.new_val??d.new_work_time??d.to)??timerSeconds(d.total_time??d.work_time??d.seconds??event.total_time??event.work_time)??(type==='timer_clear'?0:null);
+    return {type,kind,after,old:timerSeconds(d.old_val??d.old_work_time??d.from),elapsed:timerSeconds(d.time_spent)};
+}
+function timerRows(rows,thread,seed){
+    const prior=new Map(),output=[];
+    if(seed)prior.set('thread',seed);
+    for(const row of rows){
+        const e=row.item,t=timerInfo(e),key=thread?'thread':e?.task_id;
+        if(t&&key){
+            const last=prior.get(key),pause=t.kind==='pause';
+            const delta=pause&&t.elapsed!=null&&t.after!=null&&t.elapsed<=t.after?t.after-t.elapsed:null;
+            const before=t.old??(pause?(last?.kind==='start'?last.after:null)??delta:last?.after)??null;
+            const pair=thread&&pause&&last?.kind==='start'&&last.row&&last.row===output.at(-1)&&
+                String(last.row.item.owner_id)===String(e.owner_id)&&activityDate(last.row.item).slice(0,10)===activityDate(e).slice(0,10)
+                ?output.pop().item:null;
+            if(t.kind!=='start'){
+                row.item={...e,[timerHistory]:{before,pair}};
+                row.fingerprint+=JSON.stringify([before,pair]);
+            }
+            prior.set(key,{...t,row});
+        }
+        output.push(row);
     }
-    const before=duration(d.old_val??d.old_work_time??d.from);
-    const after=duration(d.new_val??d.new_work_time??d.to)??duration(d.total_time??d.work_time??d.seconds??event.total_time??event.work_time);
-    const label=eventLabel(type);
-    if(edit&&(before||after))return label+': '+(before||'не указано')+' → '+(after||'не указано');
-    return after?label+' · '+after:null;
+    return output;
+}
+function timerEventTitle(event){
+    const t=timerInfo(event);
+    if(!t)return null;
+    const {before=t.old,pair}=event[timerHistory]||{};
+    const after=t.after==null?'':A.duration(t.after);
+    const label=eventLabel(t.type);
+    const value=before!=null&&t.kind!=='start'&&after?A.duration(before)+' → '+after:after;
+    return (pair?(timerEventTitle(pair)||eventLabel(pair.type))+'\n':'')+
+        label+(value?(t.kind==='edit'?': ':' · ')+value:'');
+}
+function eventFiles(e){
+    return /^(task_)?files$/.test(e.type)&&Array.isArray(e.data?.files)?e.data.files.filter(f=>f&&Number.isSafeInteger(+f.id)&&+f.id>0):[];
+}
+function eventFileTiles(e,task){
+    const files=eventFiles(e);
+    if(!task?.id||!files.length)return null;
+    return div('history-files',...files.map(raw=>{
+        const file={...raw,id:+raw.id,name:String(raw.name||'Вложение')};
+        if(!fileIsImage(file))return fileTile(task,file);
+        return div('history-picture',imageTile(task,file,publicAttachmentUrl(file)||null,file.name),
+            b('Скачать',()=>downloadFile(task.id,file),'quiet',{'aria-label':'Скачать '+file.name}));
+    }));
 }
 // Use historical endpoints only. The actor and the current assignee may both differ.
 function peopleEventChange(type,d,rich){
@@ -8312,6 +8389,11 @@ function reactionEvent(event){
         phrase:verb+suffix};
 }
 function eventChangeTitle(event,rich=false){
+    const files=eventFiles(event);
+    if(files.length){
+        const title=files.length===1?'Прикреплён файл':'Прикреплены файлы · '+files.length;
+        return rich?title:title+': '+files.map(f=>f.name||'Вложение').join(', ');
+    }
     const reaction=reactionEvent(event);
     if(reaction)return reaction.title;
     const timer=timerEventTitle(event);
@@ -8341,7 +8423,10 @@ function taskEventCard(event,task){
     const payload=h('pre',{id:'event-data-'+(++sequence),class:'mono event-data',hidden:true});
     const toggle=b(ico('down'),()=>{
         payload.hidden=!payload.hidden;
-        if(!payload.hidden&&!payload.textContent)payload.textContent=JSON.stringify({type:event.type,data:event.data||{}},null,2);
+        if(!payload.hidden&&!payload.textContent){
+            const raw=e=>({type:e.type,data:e.data||{}}),start=event[timerHistory]?.pair;
+            payload.textContent=JSON.stringify(start?[raw(start),raw(event)]:raw(event),null,2);
+        }
         toggle.setAttribute('aria-expanded',String(!payload.hidden));
         toggle.setAttribute('aria-label',payload.hidden?'Показать данные события':'Скрыть данные события');
         toggle.title=toggle.getAttribute('aria-label');
@@ -8349,7 +8434,7 @@ function taskEventCard(event,task){
     const body=notificationEventBody(event),actor=reactionEvent(event)?.actor||event.owner_id;
     return h('div',{class:'card task-history-event','data-context-task':task.id},
         div('event-copy',h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
-            body?eventBodyView(event,body,task):null,
+            eventFileTiles(event,task),body?eventBodyView(event,body,task):null,
             div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor),timelineTime(event.created_at||event.date))),
         toggle,payload);
 }
@@ -8911,7 +8996,7 @@ function renderFeed(host,alive,rail=null){
             reaction?null:h('span',{class:'muted notice-byline'},userBadge(e.owner_id)),
             h('span',{class:'notice-action'},action),
             h('span',{class:'notice-when'},feedTimestamp(e.date)));
-        const body=div('grow notice-content',heading,e.task_id?notificationTaskLine(e.task_id):null,detail,fullState);
+        const body=div('grow notice-content',heading,e.task_id?notificationTaskLine(e.task_id):null,eventFileTiles(e,{id:e.task_id}),detail,fullState);
         const node=h('div',{class:'notification-card','role':'button',tabindex:'0',onclick:event=>{if(!event.target.closest('a,button,input'))open();},onkeydown:event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();open();}}},noticeDot(notificationState(e)),body,e.task_id&&can('tasks:read')?ico('chevron'):null);
         if(rail){
             const selected=route.feedId!=null&&String(route.feedId)===String(e.id);
