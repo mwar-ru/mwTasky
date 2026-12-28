@@ -2949,3 +2949,10 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 .history-picture{display:flex;flex-direction:column;align-items:flex-start}
 .history-picture .attachment-preview img{max-height:180px;object-fit:contain}
 .history-picture .quiet{padding:3px 8px;font-size:inherit}
+
+/* The first event of another task inside an actor group. */
+#app :is(.notification-card,.rail-notice):is([data-feed-part=middle],[data-feed-part=last]):not(.repeat-task):not(.run-start) {
+  border-top: 2px solid var(--text);
+  border-top-color: color-mix(in srgb,var(--text) 52%,var(--accent) 48%);
+  margin-top: 0;
+}
