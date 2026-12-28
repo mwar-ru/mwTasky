@@ -3623,7 +3623,8 @@ function mdLinkNode(link,links,depth,task){
     if(links&&attached){const forced=explicitDocumentLink(url,task,attached);const inline=!forced&&(image||!canonicalAttachmentLink(url,task,attached)&&(fileIsImage(attached)||imageUrl(url)));return atom(markAttachment(inline?imageTile(task,attached,url,title):fileTile(task,attached),attached,inline?'image':'document',forced));}
     if(task?.aiOutput && url && (image||imageUrl(url)))return h('a',{class:'md-link',href:url,onclick:e=>{e.preventDefault();openMarkdownLink(url);}},title||url);
     if(links&&(image||imageUrl(url))&&url?.startsWith('https://'))return atom(imageTile(task,null,url,title||'Изображение'));
-    if(mention&&Number.isSafeInteger(Number(mention[1]))){const node=userBadge(Number(mention[1]),{name:title.replace(/^@/,'')});node.classList.add('user-mention');node.dataset.personDetails=mention[1];node.setAttribute('title','Открыть профиль сотрудника');if(!edit){node.tabIndex=0;node.setAttribute('role','button');node.setAttribute('aria-label','Профиль: '+title.replace(/^@/,''));}return atom(node);}
+    if(mention&&Number.isSafeInteger(Number(mention[1]))){if(!links)return h('span',{class:'mention-name',text:title.replace(/^@/,'')||userName(mention[1])});
+        const node=userBadge(Number(mention[1]),{name:title.replace(/^@/,'')});node.classList.add('user-mention');node.dataset.personDetails=mention[1];node.setAttribute('title','Открыть профиль сотрудника');if(!edit){node.tabIndex=0;node.setAttribute('role','button');node.setAttribute('aria-label','Профиль: '+title.replace(/^@/,''));}return atom(node);}
     if(edit&&url)return h('a',{class:'md-link',href:url,'data-md-url':raw},mdInline(title||url,false,depth+1,task));
     if(links&&url)return h('a',{class:'md-link',href:url,onclick:e=>{e.preventDefault();e.stopPropagation();openMarkdownLink(url);}},mdInline(title||url,false,depth+1,task));
     // Preserve unsupported/protected Markdown links in editable content as opaque atoms.
@@ -5257,6 +5258,23 @@ function canReviewTask(task) {
 
 function notificationTaskText(id){const title=taskTitles.get(String(id))||timerTasks.get(String(id))?.title;return '#'+id+(title?' '+title:'');}
 function notificationTaskLine(id){return h('p',{class:'notification-task','data-notification-task':String(id),text:notificationTaskText(id)});}
+function replyExcerpt(text){
+    const source=markdown(String(text||''),false),walker=document.createTreeWalker(source,NodeFilter.SHOW_TEXT);
+    const excerpt=h('span',{class:'reply-excerpt'});
+    let remaining=120,space=false;
+    while(remaining>0&&walker.nextNode()){
+        const node=walker.currentNode,raw=node.data;
+        const clean=raw.replace(/\s+/g,' ').trim();
+        if(!clean){space=space||!!raw;continue;}
+        if(excerpt.hasChildNodes()&&(space||/^\s/.test(raw))){excerpt.append(' ');remaining--;}
+        const part=clean.slice(0,remaining);
+        if(part)excerpt.append(node.parentElement?.classList.contains('mention-name')?h('span',{class:'mention-name',text:part}):part);
+        remaining-=part.length;
+        space=/\s$/.test(raw);
+    }
+    if(!excerpt.hasChildNodes())excerpt.textContent='Вложение';
+    return excerpt;
+}
 function activityComment(text){return markdown(String(text||''),false).textContent.replace(/\s+/g,' ').trim().slice(0,240);}
 function activityDate(e){const value=String(e?.created_at||e?.date||'').replace('T',' ');return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(value)?value:'';}
 function activityText(id){const entry=activityCache.get(String(id));if(!entry)return 'Последнее действие: загрузка…';if(entry.error)return entry.last?activityTextValue(entry.last)+' · не обновлено':'Последнее действие недоступно';if(!entry.last)return 'Нет доступных событий';return activityTextValue(entry.last)+(entry.partial?' · неполные данные':'');}
@@ -7969,11 +7987,11 @@ function commentsPanel(host,thread,alive,task,historyToggle){
         if(button.childElementCount&&button._original===original)return;
         button._original=original;
         if(!original){replace(button,h('span',{text:'Ответ на комментарий · '+id}));return;}
-        const excerpt=activityComment(original.text||'').trim().slice(0,120)||'Вложение';
+        const excerpt=replyExcerpt(original.text);
         replace(button,userAvatar(original.owner_id,{size:'small'}),
             h('span',{class:'reply-meta'},h('span',{class:'muted',text:'Ответ'}),userLabel(original.owner_id),
                 original.created_at?commentTime(original.created_at):null),
-            h('span',{class:'reply-excerpt',text:excerpt}));
+            excerpt);
     },async jump(id){
         if(node.classList.contains('writer-full'))node.collapseWriter();
         const target=commentRow(id)||await timeline.findEarlier(()=>commentRow(id));
@@ -8336,7 +8354,7 @@ function fieldEventChange(event,rich){
     const state=value=>stateNames[value]||value;
     const first=emptyHistoryValue(d.old_val)&&!emptyHistoryValue(d.new_val);
     if(first&&['body_changed','description_changed'].includes(type))return 'Описание добавлено';
-    if(type==='status_changed_actived'&&!first)return eventLabel(type);
+    if(['status_changed_closed','status_changed_open'].includes(type)||type==='status_changed_actived'&&!first)return eventLabel(type);
     const change=peopleEventChange(type,d,rich);
     if(change)return change;
     const date=value=>dateText(value);
@@ -8498,9 +8516,8 @@ function taskEventCard(event,task){
     const body=notificationEventBody(event),actor=reactionEvent(event)?.actor||event.owner_id;
     return h('div',{class:'card task-history-event','data-context-task':task.id,'data-history-actor':actor??''},
         div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor)),
-        timelineTime(event.created_at||event.date,'muted history-clock'),
-        h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
-        toggle,
+        div('history-action',timelineTime(event.created_at||event.date,'muted history-clock'),
+            h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),toggle),
         body||eventFiles(event).length?div('event-copy',eventFileTiles(event,task),body?eventBodyView(event,body,task):null):null,
         payload);
 }

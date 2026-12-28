@@ -2964,21 +2964,27 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 }
 
 
+
 .content .comment-list > .card.task-history-event {
-  grid-template-columns:max-content minmax(0,1fr) 26px;align-items:start;gap:0 7px;padding:2px 3px 2px 8px;
+  display:flex;flex-flow:row wrap;align-items:flex-start;gap:0 10px;padding:2px 3px 2px 8px;
 }
-.comment-list .task-history-event > .event-byline {grid-column:1/-1;flex-wrap:nowrap;min-width:0;padding:3px 0 1px}
+.comment-list .task-history-event > .event-byline {flex:0 1 auto;flex-wrap:nowrap;min-width:0;max-width:100%;min-height:26px}
 .comment-list .event-byline .user-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.comment-list .task-history-event > .history-clock {
-  grid-column:1;margin:0;font-size:var(--type-meta);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:26px;color:var(--muted)
-}
-.comment-list .task-history-event > .event-title {grid-column:2;min-width:0;overflow-wrap:anywhere;line-height:1.4;padding-block:max(0px,calc(13px - .7em))}
-.comment-list .task-history-event > .event-disclosure {grid-column:3;align-self:start;width:26px;height:26px;border-radius:6px}
-.comment-list .task-history-event > .event-disclosure:is(:hover,:focus-visible,[aria-expanded=true]) {background:var(--surface2);color:var(--text)}
-.comment-list .task-history-event > .event-copy {grid-column:1/-1;padding-bottom:3px}
+.comment-list .history-action {display:grid;flex:1 1 max-content;min-width:0;max-width:100%;grid-template-columns:max-content minmax(0,1fr) 26px;align-items:start;gap:7px}
+.comment-list .history-action .history-clock {margin:0;font-size:var(--type-meta);font-variant-numeric:tabular-nums;white-space:nowrap;line-height:26px;color:var(--muted)}
+.comment-list .history-action .event-title {min-width:0;overflow-wrap:anywhere;line-height:1.4;padding-block:max(0px,calc(13px - .7em))}
+.comment-list .history-action .event-disclosure {align-self:start;width:26px;height:26px;border-radius:6px}
+.comment-list .history-action .event-disclosure:is(:hover,:focus-visible,[aria-expanded=true]) {background:var(--surface2);color:var(--text)}
+.comment-list .task-history-event > :is(.event-copy,.event-data) {flex:0 0 100%;min-width:0;padding-bottom:3px}
 .comment-list .custom-history-title .enum-pill {vertical-align:middle}
 .content .comment-list > .card.task-history-event.history-more {border-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
 .content .comment-list > .card.task-history-event + .card.task-history-event.history-follow {
   margin-top:-3px;border-top:1px solid var(--line);border-top-left-radius:0;border-top-right-radius:0
 }
 .comment-list .task-history-event + .task-history-event.history-follow .event-byline {display:none}
+
+.reply-quote .reply-excerpt {color:var(--text)}
+.reply-excerpt .mention-name,.markdown .user-mention,.markdown .user-mention > .user-name,
+.comment-editor .rich-editor .user-mention > .user-name {
+  color:var(--accent-ink);font-weight:600;text-decoration:none
+}
