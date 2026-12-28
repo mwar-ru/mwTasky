@@ -8237,6 +8237,9 @@ function eventFileTiles(e,task){
     }));
 }
 // Use historical endpoints only. The actor and the current assignee may both differ.
+function emptyHistoryValue(v){
+    return v==null||typeof v==='string'&&!v.trim()||Array.isArray(v)&&v.every(emptyHistoryValue);
+}
 function peopleEventChange(type,d,rich){
     function field(...keys){
         for(const key of keys)if(Object.hasOwn(d,key))return d[key];
@@ -8290,6 +8293,8 @@ function peopleEventChange(type,d,rich){
             const items=people(value);
             return items.size?list(items):[value==null||value===''||Number(value)===0?'Не назначен':'Нет данных'];
         }
+        if((emptyHistoryValue(before)||before===0||before==='0'||before?.id===0)&&people(after).size)
+            return line('Ответственный назначен',endpoint(after));
         const parts=before===undefined?['Стало — ',...endpoint(after)]:after===undefined?
             ['Было — ',...endpoint(before)]:[...endpoint(before),' → ',...endpoint(after)];
         return line('Ответственный изменён',parts);
@@ -8329,16 +8334,24 @@ function peopleEventChange(type,d,rich){
 function fieldEventChange(event,rich){
     const type=String(event.type||'').replace(/^task_/,''),d=event.data||{};
     const state=value=>stateNames[value]||value;
-    if(type==='status_changed_actived')return eventLabel(type);
+    const first=emptyHistoryValue(d.old_val)&&!emptyHistoryValue(d.new_val);
+    if(first&&['body_changed','description_changed'].includes(type))return 'Описание добавлено';
+    if(type==='status_changed_actived'&&!first)return eventLabel(type);
     const change=peopleEventChange(type,d,rich);
     if(change)return change;
     const date=value=>dateText(value);
     const seconds=value=>Number.isFinite(Number(value))&&Number(value)>=0?A.duration(Number(value)):String(value);
-    const formats={title_changed:String,status_changed:state,state_changed:state,
+    const formats={title_changed:String,status_changed_actived:state,status_changed:state,state_changed:state,
         deadline_changed:date,complete_changed:date,complete_at_changed:date,delay_changed:date,
         timer_edit:seconds,work_time_changed:seconds,verifiable_changed:value=>['1','true'].includes(String(value))?'Включён':'Выключен'};
     const fmt=Object.hasOwn(formats,type)?formats[type]:null;
     const parts=[];
+    if(first&&fmt&&typeof d.new_val!=='object'){
+        const label=({title_changed:'Название задано',status_changed:'Статус установлен',state_changed:'Статус установлен',
+            status_changed_actived:'Статус установлен',deadline_changed:'Срок установлен',complete_changed:'Срок установлен',
+            complete_at_changed:'Срок установлен',delay_changed:'Отсрочка установлена',verifiable_changed:'Контроль'})[type]||eventLabel(type);
+        return label+': '+fmt(d.new_val);
+    }
     if(fmt){
         for(const [key,prefix] of [['old_val','Было'],['new_val','Стало']]){
             if(!Object.hasOwn(d,key)||typeof d[key]==='object'&&d[key]!==null)continue;
@@ -8419,7 +8432,9 @@ function customHistoryTitle(d,rich){
         }
         return parts.length?parts:['не указано'];
     };
-    const pieces=[label+': ',...value(d.old_val,d.old_val_name),' → ',...value(d.new_val,d.new_val_name)];
+    const pieces=[label+': '];
+    if(!emptyHistoryValue(d.old_val))pieces.push(...value(d.old_val,d.old_val_name),' → ');
+    pieces.push(...value(d.new_val,d.new_val_name));
     return rich?h('span',{class:'custom-history-title'},pieces):pieces.join('');
 }
 function eventChangeTitle(event,rich=false,resolved=false){
@@ -8451,15 +8466,16 @@ function eventChangeTitle(event,rich=false,resolved=false){
     const parts=[];
     for(const {old,next,kind,project} of changes){
         if(parts.length)parts.push(' · ');
-        parts.push(({move:'Перемещено в проекте',add:'Добавлено в проект',remove:'Откреплено от проекта'})[kind]+': ',
+        const assigned=kind==='move'&&(!old?.sid||String(old.sid)==='0')&&next?.stage;
+        parts.push((assigned?'Назначен этап проекта':({move:'Перемещено в проекте',add:'Добавлено в проект',remove:'Откреплено от проекта'})[kind])+': ',
             rich?projectPill(project):project.name);
-        const endpoints=kind==='move'?[old,next]:[next||old];
+        const endpoints=kind==='move'&&!assigned?[old,next]:[next||old];
         if(endpoints.some(point=>point.stage)){
             parts.push(': ');
             endpoints.forEach((point,index)=>{
                 if(!point.stage)return;
                 if(index&&old?.stage)parts.push(' → ');
-                else if(kind==='move'&&(!old.stage||!next.stage))parts.push(index?'в этап ':'из этапа ');
+                else if(!assigned&&kind==='move'&&(!old.stage||!next.stage))parts.push(index?'в этап ':'из этапа ');
                 if(point.stage&&rich)parts.push(colorDot(point.stage.color),' ');
                 parts.push(point.stage?.name||'Этап не указан');
             });
@@ -8481,12 +8497,12 @@ function taskEventCard(event,task){
     },'event-disclosure',{'aria-expanded':'false','aria-controls':payload.id,'aria-label':'Показать данные события',title:'Показать данные события'});
     const body=notificationEventBody(event),actor=reactionEvent(event)?.actor||event.owner_id;
     return h('div',{class:'card task-history-event','data-context-task':task.id,'data-history-actor':actor??''},
-        div('event-copy',
-            div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor)),
-            h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
-            timelineTime(event.created_at||event.date,'muted history-clock'),
-            eventFileTiles(event,task),body?eventBodyView(event,body,task):null),
-        toggle,payload);
+        div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor)),
+        timelineTime(event.created_at||event.date,'muted history-clock'),
+        h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
+        toggle,
+        body||eventFiles(event).length?div('event-copy',eventFileTiles(event,task),body?eventBodyView(event,body,task):null):null,
+        payload);
 }
 function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card',{'data-context-project':pr.id});}
 function projectsScreen(host, alive) {
