@@ -2962,3 +2962,18 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
   border-top-color: color-mix(in srgb,var(--text) 52%,var(--accent) 48%);
   margin-top: 0;
 }
+
+.content .comment-list > .card.task-history-event {align-items:start;padding-block:3px}
+.comment-list .task-history-event .event-copy {display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;min-height:26px}
+.comment-list .event-copy > .event-byline {flex-wrap:nowrap;max-width:100%;min-width:0}
+.comment-list .event-byline .user-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.comment-list .event-copy > .event-title {min-width:0;max-width:100%}
+.comment-list .history-clock {margin-inline-start:auto;white-space:nowrap;font-size:var(--type-meta)}
+.comment-list .event-copy > :is(.history-files,.markdown) {flex:1 0 100%;min-width:0}
+.comment-list .task-history-event .event-disclosure {align-self:start}
+.comment-list .custom-history-title .enum-pill {vertical-align:middle}
+.content .comment-list > .card.task-history-event.history-more {border-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0}
+.content .comment-list > .card.task-history-event + .card.task-history-event.history-follow {
+  margin-top:-3px;border-top:1px solid var(--line);border-top-left-radius:0;border-top-right-radius:0
+}
+.comment-list .task-history-event + .task-history-event.history-follow .event-byline {display:none}

@@ -1517,6 +1517,19 @@ function timelineRows(rows,kind){
         out.push(node);
     }
     if(kind==='feed')groupFeedRows(rows);
+    if(kind==='comments'){
+        let prev=null;
+        for(const node of out){
+            const actor=node.dataset.historyActor;
+            const same=!!actor&&prev?.dataset.historyActor===actor&&!!node._calendarGroup&&prev._calendarGroup===node._calendarGroup;
+            if(actor){
+                node.classList.toggle('history-follow',same);
+                node.classList.remove('history-more');
+            }
+            if(same)prev.classList.add('history-more');
+            prev=node;
+        }
+    }
     return out;
 }
 function decorateTimeline(list,kind){
@@ -8119,7 +8132,8 @@ const eventNames=Object.freeze({
 function eventLabel(type){const key=String(type||'').toLowerCase();if(Object.hasOwn(eventNames,key))return eventNames[key];const short=key.replace(/^task_/,'');return Object.hasOwn(eventNames,short)?eventNames[short]:'Изменение задачи';}
 // Use the historical endpoints from the event. The current task can already be in another stage.
 function projectEventChanges(event){
-    const type=String(event.type||'').replace(/^task_/,'');
+    const raw=String(event.type||'').replace(/^task_/,'');
+    const type=raw==='project_attach'?'project_added':raw==='project_detach'?'project_removed':raw;
     if(!['stage_changed','stage_moved','project_move','project_moved','moved_in_project','project_stage_changed','projects_changed','project_added','project_removed','project_deleted'].includes(type))return [];
     const d=event.data||{},common=d.project_id??d.project?.id;
     const before=d.old_val??d.from,after=d.new_val??d.to;
@@ -8389,7 +8403,40 @@ function reactionEvent(event){
     return {actor,title:(actor?verb[0].toUpperCase()+verb.slice(1):removed?'Снята реакция':'Добавлена реакция')+suffix,
         phrase:verb+suffix};
 }
-function eventChangeTitle(event,rich=false){
+function customHistoryTitle(d,rich){
+    const field=customFields.find(f=>String(f.id)===String(d.field_id));
+    const label=field?.name||d.field_name||d.field?.name||'Поле #'+d.field_id;
+    const value=(raw,named)=>{
+        const list=Array.isArray(raw)?raw:[raw],parts=[];
+        for(const [index,v] of list.entries()){
+            if(v==null||v==='')continue;
+            const id=typeof v==='object'?v.id??v.value:v;
+            const opt=field?.enums?.find(entry=>String(entry.id)===String(id));
+            const name=opt?.name||v?.name||(Array.isArray(named)?named[index]:named);
+            const text=String(name||(['select','multiselect'].includes(field?.type)?'Вариант #'+id:id??'—'));
+            if(parts.length)parts.push(', ');
+            parts.push(rich&&opt?enumBadge(field,id,name):text);
+        }
+        return parts.length?parts:['не указано'];
+    };
+    const pieces=[label+': ',...value(d.old_val,d.old_val_name),' → ',...value(d.new_val,d.new_val_name)];
+    return rich?h('span',{class:'custom-history-title'},pieces):pieces.join('');
+}
+function eventChangeTitle(event,rich=false,resolved=false){
+    const type=String(event.type||'').replace(/^task_/,''),data=event.data||{};
+    const custom=type==='cfield_changed'&&data.field_id!=null;
+    if(rich&&!resolved){
+        const missingField=custom&&!customFields.some(f=>String(f.id)===String(data.field_id));
+        const missingProject=['project_attach','project_detach','project_added','project_removed'].includes(type)&&
+            (!projects.has(String(data.project_id))||data.stage_id&&!stages.has(String(data.stage_id)));
+        if(missingField&&can('tasks:read')||missingProject&&can('projects:read')){
+            const epoch=session,slot=h('span',{},eventChangeTitle(event,true,true));
+            const request=missingField?call('listCustomFields'):loadProjectDirectory();
+            void request.then(()=>{if(epoch===session)replace(slot,eventChangeTitle(event,true,true));}).catch(()=>{});
+            return slot;
+        }
+    }
+    if(custom)return customHistoryTitle(data,rich);
     const files=eventFiles(event);
     if(files.length){
         const title=files.length===1?'Прикреплён файл':'Прикреплены файлы · '+files.length;
@@ -8433,10 +8480,12 @@ function taskEventCard(event,task){
         toggle.title=toggle.getAttribute('aria-label');
     },'event-disclosure',{'aria-expanded':'false','aria-controls':payload.id,'aria-label':'Показать данные события',title:'Показать данные события'});
     const body=notificationEventBody(event),actor=reactionEvent(event)?.actor||event.owner_id;
-    return h('div',{class:'card task-history-event','data-context-task':task.id},
-        div('event-copy',h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
-            eventFileTiles(event,task),body?eventBodyView(event,body,task):null,
-            div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor),timelineTime(event.created_at||event.date))),
+    return h('div',{class:'card task-history-event','data-context-task':task.id,'data-history-actor':actor??''},
+        div('event-copy',
+            div('event-byline',userAvatar(actor,{size:'small'}),userLabel(actor)),
+            h('strong',{class:'event-title'},eventChangeTitle(event,true)||eventLabel(event.type)),
+            timelineTime(event.created_at||event.date,'muted history-clock'),
+            eventFileTiles(event,task),body?eventBodyView(event,body,task):null),
         toggle,payload);
 }
 function projectCard(pr){const mark=projectIcon(pr);return b([mark,div('grow',h('strong',{text:pr.name||'Проект #'+pr.id}),p([pr.open_tasks!==undefined?pr.open_tasks+' открытых':null,pr.stages?.length?pr.stages.length+' этапов':null,pr.fav?'★ Избранный':null].filter(Boolean).join(' · ')||'Проект #'+pr.id,'muted'),pr.prev?p(pr.prev,'project-desc'):null),ico('chevron')],()=>go('board',{id:pr.id}),'project-card',{'data-context-project':pr.id});}
