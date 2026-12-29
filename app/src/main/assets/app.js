@@ -5954,6 +5954,14 @@ async function startDockTask({id,profile}){
             await timerAction(id,'start');
     }catch{void loadTimer(true);}
 }
+function syncTimerCounter(dest,source){
+    if(dest.textContent!==source.textContent)dest.textContent=source.textContent;
+    dest.title=source.title;
+    for(const attr of ['data-timer','data-loaded']){
+        if(source.hasAttribute(attr))dest.setAttribute(attr,source.getAttribute(attr));
+        else dest.removeAttribute(attr);
+    }
+}
 function refreshTimerDock() {
     if(windowTask)return;
     const previous=app.querySelector('.timer-dock'),slot=app.querySelector('.sidebar-timer-slot'),side=sideLayout(),compact=compactSidebar();
@@ -5986,6 +5994,33 @@ function refreshTimerDock() {
     app.classList.toggle('has-timer-dock',!hidden&&!side);
     if(hidden){previous?.remove();return;}
     const state=(model.running?'Идёт':'Остановлен')+(timerSyncError?' · не удалось обновить':'');
+    // Focus and polling may both complete between pointerdown and click.
+    // Keep the actual hit targets while the task, layout and actions are unchanged.
+    const host=side&&slot?slot:app;
+    const structure=JSON.stringify([session,activeProfileId,model.id,model.running,model.canStart,model.task.state,
+        can('tasks:write'),model.task.state==='review'&&canReviewTask(model.task),side,compact,collapsed]);
+    if(previous?.parentElement===host&&previous._dockStructure===structure){
+        const counter=timerCounter(model);
+        for(const node of previous.querySelectorAll('.timer-digits'))syncTimerCounter(node,counter);
+        for(const node of previous.querySelectorAll('.timer-dock-title,.dock-mini-title')){
+            if(node.textContent!==model.title)node.textContent=model.title;
+            if(node.hasAttribute('title'))node.title=model.title;
+        }
+        const mini=previous.querySelector('.dock-mini[title]');
+        if(mini)mini.title=model.title;
+        const status=previous.querySelector('.timer-dock-state');
+        if(status&&status.textContent!==state)status.textContent=state;
+        const play=previous.querySelector('[data-timer-control]');
+        if(play){
+            play.disabled=busy||(timerBusy&&timerActionId===model.id);
+            play.setAttribute('aria-busy',String(play.disabled));
+        }
+        const check=previous.querySelector('.dock-state-action');
+        if(check)check.disabled=timerBusy||busy;
+        const activity=previous.querySelector('[data-task-activity]');
+        if(activity)paintActivityLine(activity);
+        return;
+    }
     const main=b([h('strong',{class:'timer-dock-title',text:model.title}),h('span',{class:'timer-dock-state',text:state}),timerCounter(model,'timer-dock-time timer-digits'),activityLine(model.id)],()=>go('task',{id:model.id}),'timer-dock-main',{'aria-label':'Открыть задачу таймера #'+model.id});
     const toggleAction=()=>{if(side&&compact){sideTimerExpanded=collapsed;try{localStorage.setItem('sidebar-timer:'+activeProfileId,sideTimerExpanded?'expanded':'collapsed');}catch{}}else if(side){
         wideDockCollapsed=!collapsed;
@@ -5997,7 +6032,8 @@ function refreshTimerDock() {
     const dock=h('section',{class:'timer-dock '+(model.running?'is-running':'is-paused')+(collapsed?' collapsed':'')+(side?' sidebar-dock':'')+(compact?' sidebar-dock-compact':'')+(compact&&!collapsed?' sidebar-dock-expanded':''),'aria-label':'Таймер задачи','data-task-id':String(model.id),'data-timer-status':model.running?'running':'paused'},
         compact?[b(h('strong',{class:'dock-mini-title',text:model.title}),toggleAction,'dock-mini',{title:model.title}),toggle,
             collapsed?[timerControl(model,'dock'),timerCounter(model,'compact-dock-time timer-digits')]:div('sidebar-dock-popover',main,dockActions(model))]:side?[toggle,collapsed?mini:[main,dockActions(model)]]:collapsed?[mini,timerControl(model,'dock'),timerCounter(model,'timer-dock-time timer-digits'),toggle,close]:[main,dockActions(model,side?null:toggle,side?null:close)]);
-    const target=side&&slot?slot:app;
+    dock._dockStructure=structure;
+    const target=host;
     if(previous?.parentElement===target)previous.replaceWith(dock);else{previous?.remove();target.append(dock);}
 }
 function refreshTimerScreenPanel(panel) {
@@ -6025,12 +6061,22 @@ function refreshTimerUi(onlyId=null) {
             const counter=timerCounter(taskTimerModel(id),inlineTime.className);
             counter.dataset.layoutKey='time';
             if(inlineTime.dataset.fieldAlign)counter.dataset.fieldAlign=inlineTime.dataset.fieldAlign;
-            inlineTime.replaceWith(counter);
+            syncTimerCounter(inlineTime,counter);
         }
-        const currentControl=node.querySelector('button'),nextControl=next.querySelector('button');
-        if(node.dataset.timerPlace==='row'&&node.className===next.className&&currentControl?.dataset.timerControl===nextControl?.dataset.timerControl&&currentControl?.disabled===nextControl?.disabled){
-            const currentCounter=node.querySelector('.task-time'),nextCounter=next.querySelector('.task-time');
-            if(currentCounter&&nextCounter){currentCounter.textContent=nextCounter.textContent;currentCounter.title=nextCounter.title;for(const attr of ['data-timer','data-loaded']){if(nextCounter.hasAttribute(attr))currentCounter.setAttribute(attr,nextCounter.getAttribute(attr));else currentCounter.removeAttribute(attr);}}
+        const currentControl=node.querySelector('[data-timer-control]'),nextControl=next.querySelector('[data-timer-control]');
+        const editor=next.querySelector('.task-time-edit');
+        if(node.className===next.className&&!!activeEditor===!!editor&&currentControl?.dataset.timerControl===nextControl?.dataset.timerControl){
+            if(currentControl){
+                currentControl.disabled=nextControl.disabled;
+                currentControl.setAttribute('aria-busy',nextControl.getAttribute('aria-busy'));
+            }
+            if(editor){
+                const input=activeEditor.querySelector('input'),value=editor.querySelector('input').defaultValue;
+                if(!input.readOnly&&input.defaultValue!==value)input.value=input.defaultValue=value;
+            }else{
+                const counter=node.querySelector('.timer-digits'),updated=next.querySelector('.timer-digits');
+                if(counter&&updated)syncTimerCounter(counter,updated);
+            }
         }else node.replaceWith(next);
     }
     if(onlyId===null||Number(displayedTimer()?.id)===Number(onlyId)||Number(app.querySelector('.timer-dock')?.dataset.taskId)===Number(onlyId))refreshTimerDock();

@@ -210,7 +210,21 @@ with sync_playwright() as pw:
     page.set_viewport_size({'width':320,'height':720})
     expect(page.locator('.bottom-nav .reports-link')).to_be_hidden()
     assert_dock_action_geometry()
-    dock.locator('.dock-toggle').click()
+    # A focus refresh can finish while the very first mouse click is still held.
+    page.wait_for_timeout(1300)
+    dock_toggle=dock.locator('.dock-toggle')
+    target=dock_toggle.element_handle()
+    rect=dock_toggle.bounding_box()
+    count=len(requests('getActiveTimer'))
+    page.mouse.move(rect['x']+rect['width']/2,rect['y']+rect['height']/2)
+    page.mouse.down()
+    try:
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        page.wait_for_function("n=>window.__requests.filter(r=>r.operation==='getActiveTimer').length>n",arg=count)
+        page.evaluate("()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))")
+        assert target.evaluate('el=>el.isConnected')
+    finally:
+        page.mouse.up()
     expect(state_action).to_have_count(0)
     dock.locator('.dock-toggle').click()
     finish_and_restart()
