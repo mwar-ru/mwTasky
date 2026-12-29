@@ -1083,6 +1083,7 @@ function go(name,args={},replaceHistory=false,applyViewState,root=false){
         if(closeModal()===false)return;
         closeImageScreen();
         if(aiPanel)aiClose();
+        if(root&&name==='notifications')currentView?.refreshOpenFeed?.();
         return;
     }
     if(currentView?.beforeLeave?.(()=>go(name,args,replaceHistory,applyViewState,root)))return;
@@ -2356,6 +2357,7 @@ function draw(options = {}) {
             if (epoch === session && currentView === view && view.valid) pageScroller()?.scrollTo(0,targetScroll);
         });
         persistPreferences();
+        view.refreshOpenFeed?.();
         schedulePageLoad();
         return Promise.resolve(view);
     }
@@ -5117,7 +5119,10 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
                 if(!stream.query||only&&stream.config.name!==only){loaded.push(stream);continue;}
                 const query=stream.query;
                 let result;
-                try{result=await call(stream.config.id,{...args,query});if(opts.prepare)await opts.prepare(result);}
+                try{
+                    const openingFeed=initializing&&id==='listNotifications'&&!opts.railPane;
+                    result=await call(stream.config.id,{...args,query},openingFeed);
+                    if(opts.prepare)await opts.prepare(result);}
                 catch(error){
                     if(!opts.oldestFirst||streams.length===1)throw error;
                     loaded.push(stream);sourceError??=error;continue;
@@ -5157,7 +5162,19 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
         });
     }
     if(owned){owner.refreshers.push(refresh);if(!owner.initialLoads)owner.initialLoads=[];if(opts.extra?.name==='recent')owner.renderRecentState=()=>show(false);}
-    if(owned&&id==='listNotifications')owner.repaintRead=()=>show(false);
+    if(owned&&id==='listNotifications'){
+        owner.repaintRead=()=>show(false);
+        if(!opts.railPane&&owner.route.name==='notifications'){
+            // A restored view skips the initial list request. Revalidate it in place.
+            let opening=null;
+            owner.refreshOpenFeed=()=>{
+                if(opening||initializing)return;
+                opening=refresh(true).catch(error=>{
+                    if(alive()&&currentView===owner)warnRefresh(error);
+                }).finally(()=>{opening=null;});
+            };
+        }
+    }
     const depth=owned?Math.max(1,owner.listDepth||1):1;
     if(auto){owner.autoPages??=[];owner.autoPages.push(()=>{if(!initializing&&!pending&&!autoFailed&&alive()&&currentView===owner&&streams.some(st=>st.query)&&(opts.oldestFirst?list.getClientRects().length&&(opts.scroller?.()||pageScroller())?.scrollTop<120:nearPageEnd(footer)))void next();});}
     const initial=(async()=>{try{

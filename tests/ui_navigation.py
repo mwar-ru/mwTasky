@@ -398,6 +398,19 @@ with sync_playwright() as pw:
     expect(page.locator('.current-filter')).to_have_text('Мои активные')
     page.wait_for_function("()=>{const t=window.__taskyFixture.preferences().tasks;return t?.mine===true&&t.preset==='mine_active'&&t.query===''&&Object.keys(t.filters||{}).length===1&&t.filters['state[]']?.join()==='open'}")
     nav('Лента');expect(button('На устройстве')).to_have_count(0)
+    # A cached feed must revalidate even before the regular polling interval.
+    expect(page.locator('.content .notification-card').first).to_be_visible()
+    nav('Задачи')
+    page.evaluate('''window.__fixtureExtraNotifications=[{
+        id:'66f1c0a2b3e4d5f6a7b8c999',readed:0,type:'task_event',title:'Новое при возврате',
+        owner_id:17,task_id:5513,date:'2026-12-19 10:11:12',data:{}
+    }]''')
+    nav('Лента')
+    fresh=page.locator('.content .notification-card').filter(has_text='Новое при возврате')
+    expect(fresh).to_be_visible()
+    page.evaluate('window.__fixtureExtraNotifications=[]')
+    nav('Лента')
+    expect(fresh).to_have_count(0)
     feed_actions=page.locator('.content > .header-actions')
     expect(feed_actions.locator('.header-create')).to_have_text('Новая задача')
     feed_actions.get_by_role('button',name='Новая задача',exact=True).click()
