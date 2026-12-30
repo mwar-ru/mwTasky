@@ -1029,8 +1029,15 @@ with sync_playwright() as pw:
     expect(page.locator('.picked-files').get_by_text('drop.txt',exact=True)).to_have_count(0)
     expect(editor).to_be_visible()
     expect(editor.locator('..').locator('textarea.markdown-storage')).not_to_be_visible()
+    page.evaluate("window.__taskyFixture.holdNext('addComment')")
     editor.press('Control+Enter')
+    progress=page.locator('.comment-send-progress')
+    expect(progress).to_contain_text('Отправляем комментарий')
+    expect(page.locator('.comment-send')).to_be_disabled()
+    page.wait_for_function("()=>window.__taskyFixture.heldResponses().some(r=>r.operation==='addComment')")
+    assert page.evaluate('window.__taskyFixture.releaseHeld()')>=1
     page.locator('.comment-composer.expanded').wait_for(state='detached')
+    expect(progress).to_have_count(0)
     comment_request=last_req('addComment')
     comment_text=json.loads(comment_request['body']['text'])['text']
     assert comment_text.index('Текст перед первой картинкой') < comment_text.index('![capture.png](') < comment_text.index('Текст между картинками') < comment_text.index('![second.webp](') < comment_text.index('Текст после второй картинки')

@@ -3009,3 +3009,10 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
   :is(.task-description,.compose-description) .markdown a[href]{padding-right:1.5em}
   :is(.task-description,.compose-description) .markdown a[href]::after{width:1.35em;height:1.35em;bottom:0}
 }
+
+#app .comment-composer.comment-sending {grid-template-rows:auto minmax(0,1fr)}
+.comment-send-progress {display:flex;align-items:center;gap:7px;min-width:0;padding:5px 8px;
+  background:var(--surface2);border-radius:8px;color:var(--text);font-size:var(--type-note);line-height:1.35}
+.comment-send-progress .spinner {flex:none;width:15px;height:15px}
+.comment-send-progress .send-elapsed {margin-inline-start:auto;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.comment-send-progress .spinner{animation:none}}

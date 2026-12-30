@@ -7912,6 +7912,34 @@ function commentForm(taskId, reply, composer, focus=false) {
     const draftState = p('', 'comment-draft-state');
     const manage=b('Освободить место для черновика',()=>manageDraftLimit(()=>saveDraft()),'quiet',{hidden:true});
     let textarea = null, sent = false;
+    let stopProgress=null;
+    function beginProgress(){
+        const panel=editor.content.parentElement;
+        const label=h('span',{role:'status','aria-live':'polite'});
+        const elapsed=h('span',{class:'send-elapsed','aria-hidden':'true'});
+        const strip=div('comment-send-progress',h('span',{class:'spinner','aria-hidden':'true'}),label,elapsed);
+        const start=Date.now();
+        let phase='',since=start,waiting=false;
+        function tick(){
+            const now=Date.now(),seconds=Math.floor((now-start)/1000);
+            elapsed.textContent=seconds+' с';
+            const slow=waiting&&now-since>=10000;
+            const text=slow?'Ждём подтверждения от Tasky. Повторно отправлять не нужно.':phase;
+            if(label.textContent!==text)label.textContent=text;
+        }
+        panel.prepend(strip);
+        panel.classList.add('comment-sending');
+        editor.submit.setAttribute('aria-busy','true');
+        const timer=setInterval(tick,1000);
+        stopProgress=()=>{
+            clearInterval(timer);
+            strip.remove();
+            panel.classList.remove('comment-sending');
+            editor.submit.removeAttribute('aria-busy');
+            stopProgress=null;
+        };
+        return (text,wait=false)=>{phase=text;waiting=wait;since=Date.now();tick();};
+    }
     const saveDraft = () => {
         if (epoch !== session || sent || !textarea) return true;
         const draft = pick.draftText(textarea.value);
@@ -7948,29 +7976,41 @@ function commentForm(taskId, reply, composer, focus=false) {
         if(special.some(f=>f.uploadUncertain))throw Error('Проверьте уже отправленные файлы во вложениях задачи и удалите неопределённое вложение из очереди перед повтором.');
         const estimate=attachmentBody(initial,queued,f=>special.includes(f)?estimatedAttachmentLink(taskId,f):'');
         if(estimate.length>8000)throw Error('Недостаточно места в тексте комментария для ссылок на файлы');
-        for(const f of special){if(f.uploadedLink)continue;if(epoch!==session)return;
-            try{const response=await call('uploadTaskFile',{path:{task_id:taskId},files:[f]});f.uploadedLink=await uploadedAttachmentLink(taskId,response?.file,f);}
-            catch(e){f.uploadUncertain=true;pick.refresh();throw Error('Файл «'+f.name+'»: '+errText(e)+'\nПроверьте вложения задачи; повторная загрузка автоматически не выполняется.');}
-            pick.refresh();saveDraft();
-        }
-        if(epoch!==session)return;
-        const commentText=attachmentBody(initial,queued,f=>f.uploadedLink||'');
-        if(commentText.length>8000)throw Error('Лимит комментария. Уже загруженные файлы будут использованы при повторной отправке.');
-        if(commentText.trim())values.text=commentText;else delete values.text;
-        const remaining=queued.filter(f=>!f.uploadedLink);const order=pendingIds(initial);const multipart=[...remaining.filter(f=>f.presentation==='image').sort((a,b)=>order.indexOf(String(a.id))-order.indexOf(String(b.id))),...remaining.filter(f=>f.presentation!=='image')];
-        try{await call('addComment',{path:{task_id:taskId},body:values,files:multipart});}
-        catch(e){if(special.length)throw Error(errText(e)+'\nОтдельно загруженные файлы останутся во вложениях задачи. Проверьте, не создан ли комментарий, перед повторной отправкой.');throw e;}
-        sent = true;
-        delete preferences.drafts[key];
-        persistPreferences(true);
-        const saved = await P.flush();
-        if (epoch !== session) return;
-        draw();
-        toast(saved ? 'Комментарий отправлен' : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
+        const progress=beginProgress();
+        try{
+            const uploads=special.filter(f=>!f.uploadedLink);
+            for(const [index,f] of uploads.entries()){
+                if(epoch!==session)return;
+                progress('Загрузка вложения '+(index+1)+' из '+uploads.length+'…');
+                try{const response=await call('uploadTaskFile',{path:{task_id:taskId},files:[f]});f.uploadedLink=await uploadedAttachmentLink(taskId,response?.file,f);}
+                catch(e){f.uploadUncertain=true;pick.refresh();throw Error('Файл «'+f.name+'»: '+errText(e)+'\nПроверьте вложения задачи; повторная загрузка автоматически не выполняется.');}
+                pick.refresh();saveDraft();
+            }
+            if(epoch!==session)return;
+            const commentText=attachmentBody(initial,queued,f=>f.uploadedLink||'');
+            if(commentText.length>8000)throw Error('Лимит комментария. Уже загруженные файлы будут использованы при повторной отправке.');
+            if(commentText.trim())values.text=commentText;else delete values.text;
+            const remaining=queued.filter(f=>!f.uploadedLink);const order=pendingIds(initial);const multipart=[...remaining.filter(f=>f.presentation==='image').sort((a,b)=>order.indexOf(String(a.id))-order.indexOf(String(b.id))),...remaining.filter(f=>f.presentation!=='image')];
+            progress(multipart.length?'Отправляем комментарий с вложениями…':'Отправляем комментарий…',true);
+            try{await call('addComment',{path:{task_id:taskId},body:values,files:multipart});}
+            catch(e){if(special.length)throw Error(errText(e)+'\nОтдельно загруженные файлы останутся во вложениях задачи. Проверьте, не создан ли комментарий, перед повторной отправкой.');
+                if(!e.status||e.status>=500||e.status===408)throw Error(errText(e)+'\nОтправка не подтверждена. Перед повтором проверьте, появился ли комментарий в задаче.');
+                throw e;
+            }
+            sent = true;
+            progress('Комментарий отправлен. Обновляем черновик…');
+            delete preferences.drafts[key];
+            persistPreferences(true);
+            const saved = await P.flush();
+            if (epoch !== session) return;
+            draw();
+            toast(saved ? 'Комментарий отправлен' : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
+        }finally{stopProgress?.();}
     }, {
         inline:composer,
         extra:stack(draftState, manage),
         cleanup:(save=true) => {
+            stopProgress?.();
             if (save && !sent) saveDraft();
             if (activeDraftSaver === saveDraft) activeDraftSaver = null;
             pick.cleanup();
