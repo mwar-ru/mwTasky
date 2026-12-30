@@ -8501,6 +8501,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
 
 const eventNames=Object.freeze({
     status_changed_actived:'Статус задачи изменен: В работе',
+    status_changed_checking:'Задача отправлена на проверку',
     status_changed_closed:'Задача завершена',status_changed:'Статус изменён',state_changed:'Статус изменён',status_changed_open:'Задача открыта заново',
     text_changed:'Описание изменено',body_changed:'Описание изменено',resp_changed:'Ответственный изменён',title_changed:'Название изменено',
     deadline_changed:'Срок изменён',complete_changed:'Срок изменён',complete_at_changed:'Срок изменён',delay_changed:'Отсрочка изменена',
@@ -8738,7 +8739,7 @@ function fieldEventChange(event,rich){
         return deadlineHistoryTitle(type==='complete_from_changed'?{...d,changed:'from'}:d);
     const first=emptyHistoryValue(d.old_val)&&!emptyHistoryValue(d.new_val);
     if(first&&['body_changed','description_changed'].includes(type))return 'Описание добавлено';
-    if(['status_changed_closed','status_changed_open'].includes(type)||type==='status_changed_actived'&&!first)return eventLabel(type);
+    if(['status_changed_closed','status_changed_open','status_changed_checking'].includes(type)||type==='status_changed_actived'&&!first)return eventLabel(type);
     const change=peopleEventChange(type,d,rich);
     if(change)return change;
     const date=value=>dateText(value);
