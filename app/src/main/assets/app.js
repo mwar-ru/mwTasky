@@ -8098,6 +8098,9 @@ function outgoingCard(q,m){
         m.files.map(f=>p(f.name+(f.uploadedLink?' · Уже загружен':''),'muted')),
         div('comment-send-progress',m.state==='sending'?div('spinner'):null,status,clock),controls);
     card.dataset.state=m.state;
+    controls.addEventListener('pointerdown',event=>{
+        if(event.button===0&&event.target.closest('button')&&document.activeElement?.closest('.comment-composer'))event.preventDefault();
+    });
     const retry=()=>{
         if(q.epoch!==session||m.state!=='failed')return;
         m.state='waiting';m.phase='В очереди';showOutbox(q);void pumpComments(q);
@@ -8127,6 +8130,14 @@ function outgoingCard(q,m){
             if(card.closest('.task-thread-scroll')||currentView?.route.name==='task'&&String(currentView.route.id)===q.key&&q.epoch===session)
                 confirmAction('Повторить отправку?',note+' Повтор может создать дубликат.',retry);
         };
+        if(!m.files.length&&q.items.length===1)controls.append(b('В черновик',()=>{
+            if(q.epoch!==session||m.state!=='failed'||q.items.length!==1||q.items[0]!==m)return;
+            if(currentView?.route.name!=='task'||String(currentView.route.id)!==q.key)return;
+            if(currentView.restoreOutgoing?.(m)){
+                removeOutgoing(q,m);
+                if(m.uncertain)toast('Перед повторной отправкой проверьте историю задачи.');
+            }
+        },'quiet'));
         controls.append(b('Повторить',repeat,'quiet'),b('Редактировать',()=>{
             const remove=m.files.filter(f=>f.uploadUncertain);
             const draft=String(m.values.text||'').replace(pendingImagePattern(),(raw,id)=>remove.some(f=>String(f.id)===id)?'':raw);
@@ -8236,6 +8247,19 @@ function commentForm(taskId, reply, composer, focus=false) {
     draftState.dataset.hasDraft = String(!!textarea.value);
     draftState.textContent = textarea.value ? 'Восстановлен сохранённый черновик' :
         'Текст сохраняется на устройстве. После перезапуска файлы нужно прикрепить заново.';
+    composer.restoreOutgoing=m=>{
+        if(sent||busy||epoch!==session||!textarea.isConnected||textarea.readOnly)return false;
+        if(textarea.value||textarea.dataset.richTooLong||replyId||pick.get().length){
+            toast('Сначала освободите поле комментария. Текущий текст и вложения сохранены в редакторе.');
+            return false;
+        }
+        replyId=m.values.reply_id?String(m.values.reply_id).toLowerCase():null;
+        paintReply();
+        textarea.value=m.values.text;
+        textarea.dispatchEvent(new Event('input',{bubbles:true}));
+        textarea.__focusMarkdown?.();
+        return saveDraft();
+    };
     activeDraftSaver = saveDraft;
     composer.beforeCollapse=()=>sent||epoch!==session||saveDraft();
     if(focus)textarea.__focusMarkdown?.();
@@ -8410,6 +8434,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
         });
     const outbox=div('comment-outbox');
     thread.append(outbox);
+    owner.restoreOutgoing=m=>composer.restoreOutgoing?.(m);
     owner.reloadComments=()=>timeline.refresh(true);
     owner.paintOutbox=(scroll=false)=>{
         const q=outboxes.get(String(task.id));
