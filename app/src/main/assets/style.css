@@ -2989,27 +2989,17 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
   color:var(--accent-ink);font-weight:600;text-decoration:none
 }
 
-/* Description link shortcut, anchored to the last line of a wrapped link. */
-:is(.task-description,.compose-description) .markdown a[href] {
-  position:relative;padding-right:1.28em;-webkit-touch-callout:none;
-}
-:is(.task-description,.compose-description) .markdown a[href]::after {
-  content:"";position:absolute;right:.04em;bottom:.11em;width:1.13em;height:1.13em;
-  cursor:pointer;border-radius:.32em;color:var(--accent-ink);
-  background:
-    linear-gradient(currentColor,currentColor) 62% 25% / 39% 10% no-repeat,
-    linear-gradient(currentColor,currentColor) 75% 38% / 10% 39% no-repeat,
-    linear-gradient(135deg,transparent 42%,currentColor 43% 56%,transparent 57%) center / 54% 54% no-repeat;
-  background-color:color-mix(in srgb,var(--accent-ink) 13%,transparent);
-}
-:is(.task-description,.compose-description) .markdown a[href]:hover::after {
-  background-color:color-mix(in srgb,var(--accent-ink) 24%,transparent);
-}
-@media (pointer:coarse){
-  :is(.task-description,.compose-description) .markdown a[href]{padding-right:1.5em}
-  :is(.task-description,.compose-description) .markdown a[href]::after{width:1.35em;height:1.35em;bottom:0}
-}
 
+.rich-editor a[href]{-webkit-touch-callout:none}
+.task-link-preview {
+  position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(470px,calc(100vw - 16px));
+  max-height:min(260px,45vh);overflow:hidden;pointer-events:none;z-index:2147483646;
+  background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:12px;
+  padding:7px;box-shadow:0 6px 24px #0003;font:inherit;overflow-wrap:anywhere;
+}
+.task-link-preview strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.task-link-preview .hint-facts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:var(--type-note);margin-top:6px}
+.task-link-preview .hint-facts>*{min-width:0;max-width:100%}
 #app .comment-composer.comment-sending {grid-template-rows:auto minmax(0,1fr)}
 .comment-send-progress {display:flex;align-items:center;gap:7px;min-width:0;padding:5px 8px;
   background:var(--surface2);border-radius:8px;color:var(--text);font-size:var(--type-note);line-height:1.35}
