@@ -1033,10 +1033,19 @@ with sync_playwright() as pw:
     editor.press('Control+Enter')
     progress=page.locator('.comment-send-progress')
     expect(progress).to_contain_text('Отправляем комментарий')
-    expect(page.locator('.comment-send')).to_be_disabled()
+    expect(page.locator('.comment-composer .rich-editor')).to_be_editable()
     page.wait_for_function("()=>window.__taskyFixture.heldResponses().some(r=>r.operation==='addComment')")
+    editor.fill('Отменённый второй комментарий')
+    editor.press('Control+Enter')
+    waiting=page.locator('.outbox-item[data-state=waiting]')
+    expect(waiting).to_contain_text('Отменённый второй комментарий')
+    waiting.get_by_role('button',name='Отменить отправку').click()
+    cancelled=page.locator('.outbox-item[data-state=failed]')
+    cancelled.get_by_role('button',name='Удалить',exact=True).click()
+    button('Подтвердить').click()
+    expect(page.locator('.outbox-item')).to_have_count(1)
     assert page.evaluate('window.__taskyFixture.releaseHeld()')>=1
-    page.locator('.comment-composer.expanded').wait_for(state='detached')
+    expect(page.locator('.outbox-item')).to_have_count(0)
     expect(progress).to_have_count(0)
     comment_request=last_req('addComment')
     comment_text=json.loads(comment_request['body']['text'])['text']
@@ -1082,7 +1091,7 @@ with sync_playwright() as pw:
     page.evaluate('window.__taskyFixture.omitImageUrl(true)')
     prior_uploads=page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")
     button('Отправить').click()
-    page.locator('.comment-composer.expanded').wait_for(state='detached')
+    expect(page.locator('.outbox-item')).to_have_count(0)
     assert '![protected.png](https://cdn1.tasky.online/account/' in json.loads(last_req('addComment')['body']['text'])['text']
     assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads+1
     expect(button('Просмотр protected.png')).to_have_count(1)
@@ -1094,7 +1103,7 @@ with sync_playwright() as pw:
     editor.evaluate("el=>{el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'fallback.webp',{type:'image/webp'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     button('Отправить').click()
-    page.locator('.comment-composer.expanded').wait_for(state='detached')
+    expect(page.locator('.outbox-item')).to_have_count(0)
     fallback=json.loads(last_req('addComment')['body']['text'])['text']
     uploaded=page.evaluate("Object.values(window.__taskyFixture.task(5513).files).find(f=>f.name==='fallback.webp')")
     account_id=last_req('addComment')['accountId']
@@ -1109,7 +1118,7 @@ with sync_playwright() as pw:
     editor.evaluate("el=>{el.focus();const r=document.createRange();r.selectNodeContents(el);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.items.add(new File(['fixture image'],'tail.png',{type:'image/png'}));el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}")
     expect(page.locator('.inline-editor .pending-inline-preview img')).to_have_count(1)
     editor.press('Control+Enter')
-    page.locator('.comment-composer.expanded').wait_for(state='detached')
+    expect(page.locator('.outbox-item')).to_have_count(0)
     assert '![tail.png](' in json.loads(last_req('addComment')['body']['text'])['text']
     expect(button('Просмотр tail.png')).to_have_count(1)
 
@@ -1124,10 +1133,11 @@ with sync_playwright() as pw:
     # Retry a rejected comment without uploading the already prepared file twice.
     page.evaluate('window.__taskyFixture.failNextCommentWrite()')
     button('Отправить').click()
-    expect(page.locator('.comment-composer .error')).to_be_visible()
-    expect(page.locator('.picked-files').get_by_text('Изображение · 0.00 МБ · Уже загружен',exact=True)).to_be_visible()
-    button('Отправить').click()
-    page.locator('.comment-composer.expanded').wait_for(state='detached')
+    failed=page.locator('.outbox-item[data-state=failed]')
+    expect(failed).to_contain_text('Уже загружен')
+    failed.get_by_role('button',name='Повторить').click()
+    button('Подтвердить').click()
+    expect(page.locator('.outbox-item')).to_have_count(0)
     assert page.evaluate("window.__requests.filter(r=>r.operation==='uploadTaskFile').length")==prior_uploads+1
     comment_text=json.loads(last_req('addComment')['body']['text'])['text']
     assert '![paperclip.png](' in comment_text and 'mw-pending:' not in comment_text

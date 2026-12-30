@@ -330,7 +330,7 @@ let projectDirectoryPending = null, projectDirectoryIds = null;
 let projectDirectoryLoadedAt = 0, projectDirectoryRevision = -1;
 let historyFrom='',appVersion='',reqId=0;window.taskyReply=(id,ok,value)=>{const p=pending.get(id);if(p){pending.delete(id);ok?p.resolve(value):p.reject(Error(String(value)));}};
 function native(command, parameters = {}) {
-    const scoped = ['send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig', 'aiProvider', 'aiStop', 'soundFile', 'trayTask', 'connectionNotice'];
+    const scoped = ['commentStop','send', 'avatar', 'timerHistory', 'uiState', 'pick', 'importFile', 'clipboardFiles', 'release', 'logout', 'copy', 'previewImage', 'deviceNotifications', 'projectIconImport', 'timerDock', 'profileConfig', 'aiProvider', 'aiStop', 'soundFile', 'trayTask', 'connectionNotice'];
     const payload = scoped.includes(command) && activeProfileId ? {...parameters, expectedProfileId:activeProfileId} : parameters;
     if(desktopBridge)return desktopBridge.request(command,payload).then(result=>{if(!result?.ok)throw Error(result?.error||'Ошибка системного интерфейса');return result.value;});
     return new Promise((resolve, reject) => {
@@ -430,7 +430,7 @@ function remember(data, operation, timerVersion){if(!data||typeof data!=='object
     V.forgetPhoto(data.user.id);
     V.refresh([data.user.id]);
 } else V.refresh();for(const g of data.groups||[])groups.set(String(g.id),g);for(const v of [...(data.projects||[]),...(data.linked?.projects||[])])if(v.id&&v.name){const old=projects.get(String(v.id))||{};projects.set(String(v.id),{...old,...v});for(const st of v.stages||[])stages.set(String(st.id),st);}if(data.project?.id&&data.project.name){const v=data.project;projects.set(String(v.id),{...projects.get(String(v.id)),...v,stages:data.stages||v.stages||[]});for(const st of data.stages||v.stages||[])stages.set(String(st.id),st);}const stageData=data.linked?.stages;if(Array.isArray(stageData)){for(const st of stageData)stages.set(String(st.id),st);}else if(stageData&&typeof stageData==='object'){for(const vals of Object.values(stageData))if(Array.isArray(vals))for(const st of vals)stages.set(String(st.id),st);}if(Array.isArray(data.custom_fields))customFields=data.custom_fields;}
-async function call(id, args = {}, force = false,monitor=false) {
+async function call(id, args = {}, force = false,monitor=false,commentJob=null) {
     const operation = A.operations[id];
     if (!operation) throw Error('Неизвестный метод');
     if (profileBusy && operation.method !== 'GET') throw Error('Дождитесь завершения переключения подключения.');
@@ -443,7 +443,7 @@ async function call(id, args = {}, force = false,monitor=false) {
         if (inflight.has(key)) return inflight.get(key);
     }
     const work = (async () => {
-        const result = normalizeResponse(await native('send', request));
+        const result = normalizeResponse(await native('send',commentJob?{...request,commentJob}:request));
         if (epoch !== session) throw Error('Сессия изменена');
         if(!windowTask&&id==='listNotifications'&&args.query?.category==='active'&&!args.query.before_id&&!monitor&&result.events)hearFeed(result.events);
         if (get) {
@@ -453,7 +453,7 @@ async function call(id, args = {}, force = false,monitor=false) {
                 cache.set(key, {time:Date.now(), data:result});
             }
         } else if (!request.download) {
-            dataRevision++;
+            if(!commentJob)dataRevision++;
             cache.clear();
             inflight.clear();
             const previousTask=id==='updateTask'&&result.task?timerTasks.get(String(result.task.id)):null;
@@ -475,6 +475,7 @@ async function call(id, args = {}, force = false,monitor=false) {
 }
 
 function clearSession() {
+    outboxes.clear();
     cancelLinkPress();dismissLinkMenu();heldLink=null;
     modelCatalogues.clear();modelDetails.clear();llamaInfoCache.clear();aiCapabilities.clear();
     feedWatch=null;dockTraySignature='';playSerial++;soundSource?.stop();
@@ -623,6 +624,7 @@ function endProfileTransition(id) {
     presentTaskLink();receiveNotificationInbox();
 }
 async function prepareConnectionChange() {
+    if(outboxes.size)throw Error('Сначала завершите отправку или удалите сообщения из очереди задач '+[...outboxes.keys()].map(id=>'#'+id).join(', '));
     if (activeDraftSaver) activeDraftSaver();
     if (me) persistPreferences(true);
     if (!(await P.flush())) throw Error('Не удалось сохранить настройки или черновик. Исправьте ошибку сохранения и повторите переключение.');
@@ -4752,7 +4754,7 @@ function picker({multiple=false,photo=false,accumulate=false}={}){
             box.dispatchEvent(new Event('attachmentqueuechange',{bubbles:true}));
         }
     }
-    const api={choose,node:stack(accumulate?null:choose,accumulate?null:paste,status,box),bindEditor:el=>{editor=el;el.__renderPendingPreview=previewLocal;el.addEventListener('input',onTextChanged);},get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},refresh:render,setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{fs=await uniqueTransferredFiles(fs);if(disposed||epoch!==session)return;if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([{...f,mime:f.mime||attachmentMime(file)}],'auto');}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files,'auto');else if(result?.text){if(editor&&selection)editor.setSelectionRange(selection.start,selection.end);insert(result.text);if(editor)selection={start:editor.selectionStart,end:editor.selectionEnd};}else toast('В буфере обмена нет файлов или текста');}),draftText:text=>[replacePendingImages(text,selected,f=>f.uploadedLink||'').replace(/mw-pending:[A-Za-z0-9_-]*/gi,''),...selected.filter(f=>f.presentation==='document'&&f.uploadedLink).map(f=>f.uploadedLink)].filter(x=>x&&x.trim()).join('\n\n'),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
+    const api={choose,node:stack(accumulate?null:choose,accumulate?null:paste,status,box),bindEditor:el=>{editor=el;el.__renderPendingPreview=previewLocal;el.addEventListener('input',onTextChanged);},get:()=>{if(loading)throw Error('Дождитесь подготовки файлов');return selected;},take:()=>{const files=selected;selected=[];return files;},refresh:render,setPaste:fn=>{pasteAction=fn;paste.classList.remove('hidden');},import:fs=>run(async()=>{fs=await uniqueTransferredFiles(fs);if(disposed||epoch!==session)return;if(fs.length>10-selected.length)throw Error('Можно прикрепить не более 10 файлов');for(const file of fs){if(disposed||epoch!==session)break;status.textContent='Подготовка: '+file.name;try{const f=await importBrowserFile(file,epoch,(done,total)=>{status.textContent='Подготовка: '+file.name+' · '+Math.round(done/Math.max(1,total)*100)+'%';},()=>disposed);await accept([{...f,mime:f.mime||attachmentMime(file)}],'auto');}catch(e){if(!disposed)toast(file.name+': '+errText(e));}}}),fromClipboard:insert=>run(async()=>{const result=await native('clipboardFiles',{max:10-selected.length});if(disposed||epoch!==session){await release((result?.files||[]).map(x=>x.id));return;}if(result?.files?.length)await accept(result.files,'auto');else if(result?.text){if(editor&&selection)editor.setSelectionRange(selection.start,selection.end);insert(result.text);if(editor)selection={start:editor.selectionStart,end:editor.selectionEnd};}else toast('В буфере обмена нет файлов или текста');}),draftText:text=>[replacePendingImages(text,selected,f=>f.uploadedLink||'').replace(/mw-pending:[A-Za-z0-9_-]*/gi,''),...selected.filter(f=>f.presentation==='document'&&f.uploadedLink).map(f=>f.uploadedLink)].filter(x=>x&&x.trim()).join('\n\n'),cleanup:()=>{disposed=true;release(selected.map(x=>x.id));selected=[];}};
     if(accumulate){
         choose.className='description-attach-button';
         choose.setAttribute('aria-label','Выбрать файлы');
@@ -5238,7 +5240,7 @@ function listPage(host, alive, id, args, key, renderItem, opts = {}) {
             if(!live())return;
         }
     };
-    return {async loadToNotice(first,active){
+    return {refresh,async loadToNotice(first,active){
         await initial;
         if(pending)await pending;
         // Comments and history have independent cursors. Stop each stream
@@ -7559,8 +7561,14 @@ async function taskScreen(host, alive, currentRoute) {
     const registryRow=file=>div('linked-row',div('grow',fileTile(task,file)),
         fileIsImage(file)?b(ico('image'),event=>imageViewer(task,file,null,file.name,event.currentTarget),'icon-btn',{'aria-label':'Открыть изображение '+file.name,title:'Открыть изображение'}):null,
         can('tasks:delete')?b('×',()=>confirmAction('Удалить файл?','Файл «'+(file.name||file.id)+'» будет удалён безвозвратно.',()=>mutate('deleteTaskFile',{path:{task_id:task.id,file_id:file.id}})),'danger-text',{'aria-label':'Удалить файл '+file.name}):null);
-    add(side,div('card attachment-registry',countedSection('Вложения',files.length,writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),
-        files.map(registryRow)));
+    const registry=div('card attachment-registry');
+    add(side,registry);
+    const renderFiles=rows=>replace(registry,countedSection('Вложения',rows.length,writable?b('+ Файл',()=>uploadFile(task.id),'quiet'):null),rows.map(registryRow));
+    renderFiles(files);
+    currentView.updateRegistry=next=>{
+        task.files=next;
+        renderFiles(Object.entries(next).map(([id,file])=>({...file,id:file.id??Number(id)})));
+    };
     // Definitions include empty editable custom fields, not just populated values.
     if(draft){const paint=()=>{const links=draft.get('projects'),defs=customFields.filter(f=>appliesToProjects(f,links));
         const named=new Map((task.cfields_named||[]).map(f=>[String(f.id),f]));const keys=new Set(defs.map(f=>String(f.id)));
@@ -7886,6 +7894,179 @@ function writingMode(box,input,ai=false){
     }};
 }
 
+// Files stay owned by the outbox until a definite result or explicit dismissal.
+const outboxes=new Map();
+function showOutbox(q,scroll=false){
+    if(q.epoch!==session)return;
+    const view=currentView;
+    if(view?.route.name==='task'&&String(view.route.id)===q.key)view.paintOutbox?.(scroll);
+}
+function removeOutgoing(q,m){
+    if(q.epoch!==session||!q.items.includes(m))return;
+    q.items.splice(q.items.indexOf(m),1);
+    if(m.files.length)native('release',{ids:m.files.map(f=>f.id)}).catch(()=>{});
+    showOutbox(q);
+    if(!q.items.length&&!q.running)outboxes.delete(q.key);
+    else void pumpComments(q);
+}
+function queueComment(taskId,values,files,known){
+    const key=String(taskId);
+    const q=outboxes.get(key)||{key,epoch:session,items:[],running:false};
+    outboxes.set(key,q);
+    q.items.push({taskId,values,files,known:new Set(known),phase:'В очереди',state:'waiting'});
+    showOutbox(q,true);
+    void pumpComments(q);
+}
+async function refreshSentThread(q,m){
+    if(q.epoch!==session)return;
+    const view=currentView;
+    if(view?.route.name!=='task'||String(view.route.id)!==q.key)return;
+    try{
+        await view.reloadComments?.();
+        if(m.files.length&&view===currentView&&view.valid){
+            const latest=await call('getTask',{path:{task_id:m.taskId}},true);
+            if(view===currentView&&view.valid&&latest.task?.files)view.updateRegistry?.(latest.task.files);
+        }
+    }catch{if(view===currentView)toast('Не удалось обновить историю задачи. Обновите её вручную.');}
+}
+async function checkOutgoing(q,m){
+    if(q.epoch!==session||!can('comments:read'))return 'Нет доступа к истории.';
+    try{
+        const result=await call('listComments',{path:{task_id:m.taskId},query:{limit:30}},true);
+        if(q.epoch!==session)return '';
+        const match=result.comments?.some(c=>!m.known.has(String(c.id).toLowerCase())&&String(c.owner_id)===String(me.user.id)&&
+            String(c.reply_id||'')===String(m.values.reply_id||'')&&m.body&&String(c.text||'').trim().startsWith(m.body.trim()));
+        if(currentView?.route.name==='task'&&String(currentView.route.id)===q.key)
+            void currentView.reloadComments?.().catch(()=>{});
+        return match?'В истории есть похожий комментарий. Проверьте его перед повтором.':'Доставка не подтверждена. Перед повтором проверьте историю задачи.';
+    }catch{return 'Не удалось проверить историю. Комментарий мог быть доставлен.';}
+}
+async function pumpComments(q){
+    if(q.running||q.epoch!==session||q.items[0]?.state!=='waiting')return;
+    q.running=true;
+    const m=q.items[0],{taskId,files:queued}=m,epoch=q.epoch;
+    m.state='sending';m.started=Date.now();m.cancel=false;m.posting=false;m.uncertain=false;
+    const progress=(phase,waiting=false)=>{
+        m.phase=phase;m.since=Date.now();m.waiting=waiting;showOutbox(q);
+    };
+    const stop=()=>{if(m.cancel||epoch!==session)throw Error('Отправка отменена');};
+    const request=async(op,args)=>{
+        stop();
+        m.job=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+        try{return await call(op,args,false,false,m.job);}
+        finally{m.job=null;}
+    };
+    // A short undo window also lets the editor finish handling the submit gesture.
+    progress('Подготовка к отправке…');
+    try{
+        await new Promise(resolve=>{m.wake=resolve;setTimeout(resolve,500);});
+        m.wake=null;stop();
+        const values={...m.values},initial=values.text||'';
+        const special=queued.filter(f=>f.uploadedLink||can('tasks:write')&&f.presentation==='image');
+        const uploads=special.filter(f=>!f.uploadedLink);
+        for(const [index,f] of uploads.entries()){
+            stop();
+            if(f.uploadUncertain)throw Error('Проверьте вложения задачи и удалите неподтверждённый файл из сообщения.');
+            progress('Загрузка вложения '+(index+1)+' из '+uploads.length+'…');
+            try{
+                const response=await request('uploadTaskFile',{path:{task_id:taskId},files:[f]});
+                if(epoch!==session)return;
+                f.uploadedLink=await uploadedAttachmentLink(taskId,response?.file,f);
+            }catch(e){
+                if(!e.status||e.status>=500||e.status===408)f.uploadUncertain=true;
+                throw Error('Файл «'+f.name+'»: '+errText(e));
+            }
+        }
+        stop();
+        const commentText=attachmentBody(initial,queued,f=>f.uploadedLink||'');
+        if(commentText.length>8000)throw Error('Сократите текст до 8000 символов с учётом ссылок.');
+        if(commentText.trim())values.text=commentText;else delete values.text;
+        const remaining=queued.filter(f=>!f.uploadedLink),order=pendingIds(initial);
+        const multipart=[...remaining.filter(f=>f.presentation==='image').sort((a,b)=>order.indexOf(String(a.id))-order.indexOf(String(b.id))),...remaining.filter(f=>f.presentation!=='image')];
+        progress(multipart.length?'Отправляем комментарий с вложениями…':'Отправляем комментарий…',true);
+        m.body=values.text;m.posting=true;
+        const result=await request('addComment',{path:{task_id:taskId},body:values,files:multipart});
+        if(epoch!==session)return;
+        m.posting=false;m.state='sent';
+        if(result.comment?.id)for(const next of q.items)next.known.add(String(result.comment.id).toLowerCase());
+        progress('Отправлено');
+        if(m.cancel)toast('Tasky уже принял комментарий. Отмена не успела сработать.');
+        else if(String(currentView?.route.id)!==q.key)toast('Комментарий отправлен в задачу #'+q.key);
+        await refreshSentThread(q,m);
+        removeOutgoing(q,m);
+    }catch(e){
+        if(epoch!==session)return;
+        m.uncertain=m.posting&&(!e.status||e.status>=500||e.status===408);
+        let message=m.cancel?'Отправка остановлена':errText(e);
+        if(m.uncertain){
+            m.state='checking';progress('Проверяем историю задачи…');
+            message+=' '+await checkOutgoing(q,m);
+        }
+        if(queued.some(f=>f.uploadedLink||f.uploadUncertain))message+=' Файлы могли остаться во вложениях задачи.';
+        m.state='failed';progress(message);
+        if(epoch===session&&String(currentView?.route.id)!==q.key)toast('Проверьте отправку комментария в задаче #'+q.key);
+    }finally{
+        q.running=false;
+        if(epoch===session){
+            if(q.items.length)void pumpComments(q);
+            else if(outboxes.get(q.key)===q)outboxes.delete(q.key);
+        }
+    }
+}
+function outgoingCard(q,m){
+    const status=p(m.phase,'outbox-status'),clock=h('span',{class:'send-elapsed'});
+    const content=div('outbox-copy',replacePendingImages(m.values.text||'',m.files,f=>'['+f.name+']'));
+    const controls=div('outbox-actions');
+    const card=div('outbox-item',m.values.reply_id?p('Ответ на комментарий','muted'):null,content,
+        m.files.map(f=>p(f.name+(f.uploadedLink?' · Уже загружен':''),'muted')),
+        div('comment-send-progress',m.state==='sending'?div('spinner'):null,status,clock),controls);
+    card.dataset.state=m.state;
+    const retry=()=>{
+        if(q.epoch!==session||m.state!=='failed')return;
+        m.state='waiting';m.phase='В очереди';showOutbox(q);void pumpComments(q);
+    };
+    const discard=()=>removeOutgoing(q,m);
+    if(m.state==='sending'){
+        const tick=()=>{
+            const elapsed=Math.floor((Date.now()-m.started)/1000);
+            clock.textContent=elapsed+' с';
+            if(!m.cancel&&m.waiting&&Date.now()-m.since>=10000)status.textContent='Ждём подтверждения от Tasky…';
+        };
+        tick();card.tick=tick;
+        if(!m.cancel)controls.append(b('Отменить отправку',()=>{
+            if(m.state!=='sending')return;
+            m.cancel=true;m.phase='Останавливаем отправку…';m.wake?.();
+            if(m.job)native('commentStop',{job:m.job}).catch(()=>{});
+            showOutbox(q);
+        },'quiet'));
+    }else if(m.state==='waiting'){
+        controls.append(b('Отменить отправку',()=>{m.state='failed';m.phase='Отправка отменена';showOutbox(q);},'quiet'));
+    }else if(m.state==='failed'){
+        const repeat=async()=>{
+            if(!m.uncertain)return retry();
+            m.state='checking';m.phase='Проверяем историю задачи…';showOutbox(q);
+            const note=await checkOutgoing(q,m);
+            m.state='failed';m.phase=note;showOutbox(q);
+            if(card.closest('.task-thread-scroll')||currentView?.route.name==='task'&&String(currentView.route.id)===q.key&&q.epoch===session)
+                confirmAction('Повторить отправку?',note+' Повтор может создать дубликат.',retry);
+        };
+        controls.append(b('Повторить',repeat,'quiet'),b('Редактировать',()=>{
+            const remove=m.files.filter(f=>f.uploadUncertain);
+            const draft=String(m.values.text||'').replace(pendingImagePattern(),(raw,id)=>remove.some(f=>String(f.id)===id)?'':raw);
+            form('Редактировать комментарий',[textField('text','Текст комментария',draft,{type:'textarea',markdown:true,maxLength:8000})],values=>{
+                if(q.epoch!==session||m.state!=='failed')return;
+                const text=values.text||'',ids=pendingIds(text);
+                const keep=m.files.filter(f=>!remove.includes(f)&&(f.presentation!=='image'||ids.includes(String(f.id))));
+                if(!text.trim()&&!keep.length)throw Error('Введите текст комментария');
+                const deleted=m.files.filter(f=>!keep.includes(f)).map(f=>f.id);
+                if(deleted.length)native('release',{ids:deleted}).catch(()=>{});
+                m.files=keep;m.values.text=text;showOutbox(q);
+            },{submit:'Сохранить',intro:remove.length?'Неподтверждённые вложения будут исключены. Проверьте их в задаче.':null});
+        },'quiet'),b('Удалить',()=>confirmAction('Удалить из очереди?','Текст и локальные вложения будут удалены из очереди. Опубликованные комментарии останутся в задаче.',discard),'danger-text'));
+    }
+    return card;
+}
+
 function commentForm(taskId, reply, composer, focus=false) {
     // Smooth redraws build the default composer before mounting the task view.
     if(focus&&!composer.node.isConnected)return;
@@ -7912,34 +8093,6 @@ function commentForm(taskId, reply, composer, focus=false) {
     const draftState = p('', 'comment-draft-state');
     const manage=b('Освободить место для черновика',()=>manageDraftLimit(()=>saveDraft()),'quiet',{hidden:true});
     let textarea = null, sent = false;
-    let stopProgress=null;
-    function beginProgress(){
-        const panel=editor.content.parentElement;
-        const label=h('span',{role:'status','aria-live':'polite'});
-        const elapsed=h('span',{class:'send-elapsed','aria-hidden':'true'});
-        const strip=div('comment-send-progress',h('span',{class:'spinner','aria-hidden':'true'}),label,elapsed);
-        const start=Date.now();
-        let phase='',since=start,waiting=false;
-        function tick(){
-            const now=Date.now(),seconds=Math.floor((now-start)/1000);
-            elapsed.textContent=seconds+' с';
-            const slow=waiting&&now-since>=10000;
-            const text=slow?'Ждём подтверждения от Tasky. Повторно отправлять не нужно.':phase;
-            if(label.textContent!==text)label.textContent=text;
-        }
-        panel.prepend(strip);
-        panel.classList.add('comment-sending');
-        editor.submit.setAttribute('aria-busy','true');
-        const timer=setInterval(tick,1000);
-        stopProgress=()=>{
-            clearInterval(timer);
-            strip.remove();
-            panel.classList.remove('comment-sending');
-            editor.submit.removeAttribute('aria-busy');
-            stopProgress=null;
-        };
-        return (text,wait=false)=>{phase=text;waiting=wait;since=Date.now();tick();};
-    }
     const saveDraft = () => {
         if (epoch !== session || sent || !textarea) return true;
         const draft = pick.draftText(textarea.value);
@@ -7976,41 +8129,16 @@ function commentForm(taskId, reply, composer, focus=false) {
         if(special.some(f=>f.uploadUncertain))throw Error('Проверьте уже отправленные файлы во вложениях задачи и удалите неопределённое вложение из очереди перед повтором.');
         const estimate=attachmentBody(initial,queued,f=>special.includes(f)?estimatedAttachmentLink(taskId,f):'');
         if(estimate.length>8000)throw Error('Недостаточно места в тексте комментария для ссылок на файлы');
-        const progress=beginProgress();
-        try{
-            const uploads=special.filter(f=>!f.uploadedLink);
-            for(const [index,f] of uploads.entries()){
-                if(epoch!==session)return;
-                progress('Загрузка вложения '+(index+1)+' из '+uploads.length+'…');
-                try{const response=await call('uploadTaskFile',{path:{task_id:taskId},files:[f]});f.uploadedLink=await uploadedAttachmentLink(taskId,response?.file,f);}
-                catch(e){f.uploadUncertain=true;pick.refresh();throw Error('Файл «'+f.name+'»: '+errText(e)+'\nПроверьте вложения задачи; повторная загрузка автоматически не выполняется.');}
-                pick.refresh();saveDraft();
-            }
-            if(epoch!==session)return;
-            const commentText=attachmentBody(initial,queued,f=>f.uploadedLink||'');
-            if(commentText.length>8000)throw Error('Лимит комментария. Уже загруженные файлы будут использованы при повторной отправке.');
-            if(commentText.trim())values.text=commentText;else delete values.text;
-            const remaining=queued.filter(f=>!f.uploadedLink);const order=pendingIds(initial);const multipart=[...remaining.filter(f=>f.presentation==='image').sort((a,b)=>order.indexOf(String(a.id))-order.indexOf(String(b.id))),...remaining.filter(f=>f.presentation!=='image')];
-            progress(multipart.length?'Отправляем комментарий с вложениями…':'Отправляем комментарий…',true);
-            try{await call('addComment',{path:{task_id:taskId},body:values,files:multipart});}
-            catch(e){if(special.length)throw Error(errText(e)+'\nОтдельно загруженные файлы останутся во вложениях задачи. Проверьте, не создан ли комментарий, перед повторной отправкой.');
-                if(!e.status||e.status>=500||e.status===408)throw Error(errText(e)+'\nОтправка не подтверждена. Перед повтором проверьте, появился ли комментарий в задаче.');
-                throw e;
-            }
-            sent = true;
-            progress('Комментарий отправлен. Обновляем черновик…');
-            delete preferences.drafts[key];
-            persistPreferences(true);
-            const saved = await P.flush();
-            if (epoch !== session) return;
-            draw();
-            toast(saved ? 'Комментарий отправлен' : 'Комментарий отправлен. Не удалось удалить локальный черновик; проверьте его перед повторной отправкой.');
-        }finally{stopProgress?.();}
+        sent=true;
+        delete preferences.drafts[key];
+        persistPreferences(true);
+        composer.node.collapseWriter?.();
+        queueComment(taskId,values,pick.take(),composer.known());
+        commentForm(taskId,null,composer);
     }, {
         inline:composer,
         extra:stack(draftState, manage),
         cleanup:(save=true) => {
-            stopProgress?.();
             if (save && !sent) saveDraft();
             if (activeDraftSaver === saveDraft) activeDraftSaver = null;
             pick.cleanup();
@@ -8102,7 +8230,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     const node=div('comment-composer');
     const comments=new Map();
     const commentRow=id=>thread.querySelector('[data-list-key="'+CSS.escape('item:'+id)+'"]');
-    const composer={node,quote(id){
+    const composer={node,known:()=>comments.keys(),quote(id){
         const button=b('',()=>composer.jump(id),'reply-quote',{'data-reply-target':String(id)});
         composer.paintQuote(button);
         return button;
@@ -8200,6 +8328,17 @@ function commentsPanel(host,thread,alive,task,historyToggle){
             queryFactory:readable?null:historyQuery,accept:readable?null:()=>historyToggle.checked,
             extra:readable?{name:'history',id:'getTaskFeed',key:'events',query:historyQuery,accept:()=>historyToggle.checked,render:event=>taskEventCard(event,task)}:null
         });
+    const outbox=div('comment-outbox');
+    thread.append(outbox);
+    owner.reloadComments=()=>timeline.refresh(true);
+    owner.paintOutbox=(scroll=false)=>{
+        const q=outboxes.get(String(task.id));
+        replace(outbox,...(q?.items||[]).map(m=>outgoingCard(q,m)));
+        outbox.hidden=!q?.items.length;
+        if(scroll)requestAnimationFrame(()=>{if(alive())thread.scrollTop=thread.scrollHeight;});
+    };
+    owner.paintOutbox();
+    const outboxTick=setInterval(()=>{for(const card of outbox.children)card.tick?.();},1000);
     const releaseAvatars=trackThreadAvatars(thread);
     let visible=false,lastHeight=0,lastComposer=0,follow=true,lastTop=0;
     const atEnd=()=>thread.scrollHeight-thread.clientHeight-thread.scrollTop<=2;
@@ -8236,7 +8375,7 @@ function commentsPanel(host,thread,alive,task,historyToggle){
     for(const child of thread.children)visibility.observe(child,{box:'border-box'});
     const previousDispose=owner.dispose;
     owner.dispose=()=>{
-        thread.removeEventListener('scroll',trackPosition);delete thread._restoreEnd;
+        thread.removeEventListener('scroll',trackPosition);delete thread._restoreEnd;clearInterval(outboxTick);
         releaseAvatars();reads.dispose();visibility.disconnect();previousDispose?.();
     };
     if(!readable&&!historyToggle.checked)add(thread,p('Ключ не позволяет читать комментарии.','muted'));

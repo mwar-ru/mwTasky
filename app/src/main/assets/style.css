@@ -3016,3 +3016,12 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 .comment-send-progress .spinner {flex:none;width:15px;height:15px}
 .comment-send-progress .send-elapsed {margin-inline-start:auto;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted)}
 @media(prefers-reduced-motion:reduce){.comment-send-progress .spinner{animation:none}}
+
+.comment-outbox[hidden]{display:none}
+.comment-outbox{display:grid;gap:6px;padding:4px 8px;flex:none;min-width:0}
+.outbox-item{justify-self:end;width:fit-content;max-width:85%;overflow-wrap:anywhere;border:1px solid var(--muted);background:var(--card);border-radius:14px 14px 3px 14px;padding:7px 10px}
+.outbox-copy{white-space:pre-wrap;max-height:12em;overflow:auto}
+.outbox-item p{margin:2px 0;font-size:.9em}
+.outbox-item[data-state=failed]{border-color:#d38252}
+.outbox-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.outbox-actions button{font-size:.88em;padding:4px 6px}

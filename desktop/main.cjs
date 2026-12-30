@@ -16,7 +16,7 @@ const {iconPng}=require('./icon.cjs');
 const A=N.API, HOME='tasky://app/index.html';
 const ASSETS=path.join(__dirname,'../app/src/main/assets');
 const FILES=new Set(['index.html','style.css','desktop.css','spec.js','project-icons.js','api.js','avatars.js','reports.js','ui-state.js','app.js','desktop-menu.js']);
-const SCOPED=new Set(['send','avatar','timerHistory','uiState','pick','importFile','clipboardFiles','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig','aiProvider','aiStop','trayTask','soundFile','connectionNotice']);
+const SCOPED=new Set(['commentStop','send','avatar','timerHistory','uiState','pick','importFile','clipboardFiles','release','logout','copy','previewImage','deviceNotifications','projectIconImport','timerDock','profileConfig','aiProvider','aiStop','trayTask','soundFile','connectionNotice']);
 const PROTOCOL='mwtaskyandroid';
 function parseIncoming(args){for(const arg of args||[]){try{if(arg.startsWith(PROTOCOL+':')){const u=new URL(arg);if(u.host==='task'&&u.searchParams.get('url')){const link=P.taskLink(u.searchParams.get('url'));if(link)return link;}}const link=P.taskLink(arg);if(link)return link;}catch{}}return null;}
 function validateIcons(catalogue){if(!catalogue||typeof catalogue!=='object'||Array.isArray(catalogue)||Object.keys(catalogue).length>2000||Buffer.byteLength(JSON.stringify(catalogue))>2*1024*1024)throw Error('Invalid project icon catalogue');const out={};for(const [key,item] of Object.entries(catalogue)){if(!/^[1-9]\d{0,3}$/.test(key)||+key>2000||!item)throw Error('Invalid icon');if(item.png){if(!/^icofont-[a-z0-9-]{1,100}$/.test(item.name)||item.png.length>16000||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(item.png))throw Error('Invalid icon');const bytes=Buffer.from(item.png.slice(22),'base64');if(bytes.toString('hex',0,8)!=='89504e470d0a1a0a')throw Error('Invalid PNG');const {w,h}=N.boundedImage(bytes);if(w>96||h>96)throw Error('Icon too large');out[key]={png:item.png,name:item.name};}else{if(!Array.isArray(item.viewBox)||item.viewBox.length!==4||!item.viewBox.every((v,i)=>Number.isFinite(v)&&(i<2||v>0))||!Array.isArray(item.paths)||!item.paths.length||item.paths.length>64)throw Error('Invalid vector');out[key]={viewBox:item.viewBox,paths:item.paths.map(v=>{if(typeof v.d!=='string'||v.d.length>65536||!/^\s*[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE+.,\s-]*$/.test(v.d))throw Error('Invalid vector path');if(v.stroke&&(!Number.isFinite(v.width)||v.width<=0||v.width>1000))throw Error('Invalid stroke');return v.stroke?{d:v.d,stroke:true,width:v.width}:{d:v.d};})};}}return out;}
@@ -32,7 +32,7 @@ function run(options={}){
     const importRoot=path.join(app.getPath('userData'),'attachment-cache');
     let testNotice=null,uiReadBase=null,lastSharedPoll=0,timerNotification=null,timerRetryAt=0;
     const taskWindows=new Map();
-    const aiRequests=new Map();
+    const aiRequests=new Map(),commentRequests=new Map();
     let generation=0,controller=new AbortController(),authBusy=false,dialogBusy=false,polling=false,nextPoll=0,pollTimer,notification=null,notificationInbox=false,taskUrl=parseIncoming(process.argv),updateBusy=false,updateTimer=null,updateNotice=null,updateProgress=null,lastUpdateNotice="",lastNetworkError="",wasOnline=true;
     const signal=(kind,value)=>{if(win&&!win.isDestroyed())win.webContents.send('tasky:signal',kind,value);};
     function snapshot(){return vault.snapshot();}
@@ -122,7 +122,7 @@ function run(options={}){
         const error=await shell.openPath(file);
         return {saved:true,opened:!error};
     }
-    async function send(p,profile,epoch){
+    async function send(p,profile,epoch,signal=controller.signal){
         const id=profile.id,token=profile.token,started=Date.now();
         let folder,index,filename;
         if(p.download){
@@ -141,7 +141,7 @@ function run(options={}){
             filename=P.safeName(p.download.name);
         }
         checkScope(id,epoch);
-        const result=await transport(p,token,controller.signal,files);checkScope(id,epoch);
+        const result=await transport(p,token,signal,files);checkScope(id,epoch);
         if(result.response){
             if(!index)throw Error('Invalid attachment');
             const parsed=path.parse(filename);
@@ -453,8 +453,22 @@ function run(options={}){
             if(p.action==='reveal')return revealKey(p.id);
             if(p.action==='legacy'||p.action==='removeLegacy')return snapshot();throw Error('Invalid profile action');}
         case 'logout':if(authBusy)throw Error('Connection verification in progress');vault.logout();resetSession();return {done:true};
+        case 'commentStop':{
+            const entry=commentRequests.get(p.job);
+            if(entry&&entry.child===child&&entry.id===id&&entry.epoch===epoch)entry.stop.abort();
+            return {};
+        }
         case 'send':{
-            const result=await send(p,profile,epoch);
+            const job=p.commentJob;
+            let result;
+            if(job){
+                if(!/^[a-f0-9]{32}$/.test(job)||commentRequests.has(job)||!['addComment','uploadTaskFile'].includes(p.operation))throw Error('Invalid comment job');
+                const stop=new AbortController();
+                commentRequests.set(job,{child,id,epoch,stop});
+                delete p.commentJob;
+                try{result=await send(p,profile,epoch,AbortSignal.any([controller.signal,stop.signal]));}
+                finally{commentRequests.delete(job);}
+            }else result=await send(p,profile,epoch);
             if(epoch===generation&&p.method!=='GET'&&result.status>=200&&result.status<300){
                 if(child)signal('taskChanged',id);
                 for(const other of taskWindows.values())if(other!==child&&!other.window.isDestroyed())
@@ -609,7 +623,7 @@ function run(options={}){
                 throw Error('Action outside current task');
             return;
         }
-        if(['boot','taskWindow','avatar','uiState','copy','previewImage','pick','importFile','clipboardFiles','release','openWeb','timerHistory'].includes(command))return;
+        if(['commentStop','boot','taskWindow','avatar','uiState','copy','previewImage','pick','importFile','clipboardFiles','release','openWeb','timerHistory'].includes(command))return;
         if(['projectIconImport','timerDock'].includes(command)&&p.action==='read')return;
         if(command==='deviceNotifications'&&['localReads','markRead'].includes(p.action))return;
         throw Error('Unavailable in task window');

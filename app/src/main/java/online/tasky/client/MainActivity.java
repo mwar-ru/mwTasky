@@ -59,6 +59,8 @@ public final class MainActivity extends Activity {
     private volatile long session = 0;
     private final Set<Call> activeCalls = new HashSet<>();
     private final Map<String,Call> aiCalls = new HashMap<>();
+    private final Map<String,Call> commentCalls = new HashMap<>();
+    private final java.util.LinkedHashSet<String> stoppedComments = new java.util.LinkedHashSet<>();
     private final Set<String> stoppedAiJobs = new LinkedHashSet<>();
     private final Map<String,SelectedFile> files = new ConcurrentHashMap<>();
     private final Map<String,ImportFile> imports = new HashMap<>();
@@ -286,6 +288,25 @@ public final class MainActivity extends Activity {
             if("updates".equals(command)){handleUpdates(id,payload);return;}
             final Scope scope;
             try{scope=captureScope();}catch(Exception error){reply(id,false,bridgeError(error));return;}
+            if("commentStop".equals(command)){
+                try{
+                    JSONObject p=new JSONObject(payload);
+                    String job=p.getString("job");
+                    if(!job.matches("[a-f0-9]{32}"))throw new IllegalArgumentException();
+                    synchronized(sessionLock){
+                        requireCurrent(scope,false);
+                        expectedProfile(command,p,scope);
+                        Call running=commentCalls.get(job);
+                        if(running!=null)running.cancel();
+                        else{
+                            if(stoppedComments.size()>=64)stoppedComments.remove(stoppedComments.iterator().next());
+                            stoppedComments.add(job);
+                        }
+                    }
+                    replyForScope(id,true,new JSONObject(),scope);
+                }catch(Exception error){replyForScope(id,false,bridgeError(error),scope);}
+                return;
+            }
             if("aiStop".equals(command)){
                 try{
                     JSONObject p=new JSONObject(payload);
@@ -878,7 +899,18 @@ public final class MainActivity extends Activity {
                 }catch(FileNotFoundException|SecurityException ignored){}
             }
         }
-        Request req=new Request.Builder().url(url).header("X-Api-Key",token).header("Accept","application/json, application/octet-stream, */*").method(method,body).build();Call call;long start=System.nanoTime();synchronized(sessionLock){if(epoch!=session)throw new IOException();call=http.newCall(req);activeCalls.add(call);}try(Response r=call.execute()){
+        Request req=new Request.Builder().url(url).header("X-Api-Key",token).header("Accept","application/json, application/octet-stream, */*").method(method,body).build();Call call;long start=System.nanoTime();
+        String commentJob=p.optString("commentJob","");
+        synchronized(sessionLock){
+            if(epoch!=session)throw new IOException();
+            call=http.newCall(req);
+            if(!commentJob.isEmpty()){
+                if(!commentJob.matches("[a-f0-9]{32}")||stoppedComments.remove(commentJob)||commentCalls.containsKey(commentJob))throw new IOException();
+                commentCalls.put(commentJob,call);
+            }
+            activeCalls.add(call);
+        }
+        try(Response r=call.execute()){
             if(dl!=null&&r.isSuccessful()){
                 String name=safeName(dl.optString("name","tasky-file"));
                 String mime=r.header("Content-Type","application/octet-stream").split(";")[0];
@@ -913,7 +945,7 @@ public final class MainActivity extends Activity {
                 return null;
             }
             byte[] bytes=readLimited(r.body().byteStream(),JSON_LIMIT);String text=new String(bytes,StandardCharsets.UTF_8).replace(token,"[REDACTED]");if(r.isSuccessful()&&loginToken==null)observeResponse(url,method,text,epoch,token,start);JSONObject result=obj("status",r.code()).put("ms",(System.nanoTime()-start)/1000000).put("text",text).put("retryAfter",r.header("Retry-After",""));if(r.isSuccessful()&&loginToken==null&&method.equals("GET")&&url.encodedPath().equals("/v2/me")){synchronized(sessionLock){if(epoch!=session)throw new ScopeChanged();String profileId=vault.activeId();if(profileId!=null)result.put("profileId",profileId);}}return result;
-        }finally{synchronized(sessionLock){activeCalls.remove(call);}}
+        }finally{synchronized(sessionLock){activeCalls.remove(call);if(!commentJob.isEmpty())commentCalls.remove(commentJob);}}
     }
     private void rememberDownload(String key,Uri uri){
         getSharedPreferences("downloaded-files",MODE_PRIVATE).edit().putString(key,uri.toString()).apply();
