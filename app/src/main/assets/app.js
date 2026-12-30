@@ -3135,12 +3135,14 @@ document.addEventListener('pointerover',event=>{
             if(!valid()){popup.remove();return;}
             if(Number(task?.id)!==target.id)throw Error();
             const projects=task.projects||[];
+            const stamp=(label,value)=>value?h('time',{class:'muted hint-date',text:label+' '+dateText(String(value).slice(0,10))}):null;
+            const closed=task.state==='done'?stamp('Закрыта',task.closed_at):null;
             replace(popup,
-                h('strong',{text:'#'+task.id+' · '+task.title}),
+                div('hint-heading',h('strong',{text:'#'+task.id+' · '+task.title}),stamp('Создана',task.created_at)),
                 div('hint-facts',status(task.state),task.resp_id?userBadge(task.resp_id):null,
-                    task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null),
+                    task.complete_at?deadlineLabel(task.complete_at,task.state,null,true):null,projects.length?null:closed),
                 projects.length?div('hint-facts',projects.slice(0,3).map(link=>projectBadge(link)),
-                    projects.length>3?h('span',{class:'muted',text:'+'+(projects.length-3)}):null):null);
+                    projects.length>3?h('span',{class:'muted',text:'+'+(projects.length-3)}):null,closed):null);
         }catch{
             if(!valid()){popup.remove();return;}
             replace(popup,p('Не удалось загрузить задачу #'+target.id,'muted'));
@@ -5649,6 +5651,9 @@ function taskListExtras(task,display){
     }
     return fields;
 }
+function taskStateMarker(state){
+    return h('span',{class:'status-dot state-'+state,'aria-hidden':'true'},state==='done'?'✓':'');
+}
 function taskRow(task,inList=false,previewFields=null,readOnly=false) {
     const settings=preferences.taskDisplay;
     const configured=previewFields||(inList?(sideLayout()?settings:settings.vertical||settings):null);
@@ -5657,7 +5662,7 @@ function taskRow(task,inList=false,previewFields=null,readOnly=false) {
     task={...(timerTasks.get(String(task.id))||{}),...task};
     const canChange=can('tasks:write')&&(task.state!=='review'||canReviewTask(task));
     const action=task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
-    const marker=h('span',{class:'status-dot state-'+task.state,'aria-hidden':'true'},task.state==='done'?'✓':'');
+    const marker=taskStateMarker(task.state);
     const stateButton=readOnly?h('span',{class:'search-task-state',role:'img','aria-label':stateNames[task.state]||task.state},marker):b(marker,()=>canChange?quickState(task.id,task.state==='done'?'open':'done'):go('task',{id:task.id}),'task-state-button',{title:stateNames[task.state]||task.state,'aria-label':(stateNames[task.state]||task.state)+'. '+(canChange?action:'Открыть')+' задачу #'+task.id});
     const main=taskCard(task);
     const actions=div('task-row-actions',b(h('span',{class:'task-menu-dots','aria-hidden':'true',text:'⋯'}),()=>taskActions(task),'task-row-menu',{'aria-label':'Действия с задачей #'+task.id}),taskTimerPart(task,'row'));
@@ -5967,7 +5972,7 @@ function dockStateControl(model) {
     if (!can('tasks:write') || !Object.prototype.hasOwnProperty.call(stateNames,task.state) || (task.state==='review'&&!canReviewTask(task))) return null;
     const target = task.state==='done'?'open':'done';
     const action = task.state==='done'?'Открыть заново':task.state==='review'?'Принять':'Завершить';
-    const marker=h('span',{class:'status-dot state-'+task.state,'aria-hidden':'true'},ico('check'));
+    const marker=taskStateMarker(task.state);
     return b(marker,async event=>{
         if(busy||timerBusy||profileBusy)return;
         const control=event.currentTarget,epoch=session;
@@ -7553,7 +7558,7 @@ async function taskScreen(host, alive, currentRoute) {
     const changeState=state=>host.querySelector('[data-description-dirty=true]')?toast('Сначала сохраните или отмените изменения задачи.'):quickState(task.id,state);
     const titleNode=draft?draft.title():h('h2',{class:'task-name grow',text:task.title||'Без названия'});
     const taskHeader=div('task-header',
-        div('task-control-row',writable?b(h('span',{class:'status-dot state-'+task.state},ico('check')),()=>changeState(target),'task-state-control',{'aria-label':completeLabel,title:completeLabel,'aria-pressed':String(target==='open')}):null,inlineTaskTimer(task)),
+        div('task-control-row',writable?b(taskStateMarker(task.state),()=>changeState(target),'task-state-control',{'aria-label':completeLabel,title:completeLabel,'aria-pressed':String(target==='open')}):null,inlineTaskTimer(task)),
         div('task-title-row row',titleNode,windowTask?null:headerSearch()),
         h('span',{class:'muted task-number',text:'#'+task.id}));
     host._taskLink=b(ico('link'),()=>copyTaskLink(task),'task-edit-control task-copy-link',{'aria-label':'Копировать ссылку на задачу',title:'Копировать ссылку на задачу'});
