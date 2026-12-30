@@ -3097,7 +3097,11 @@ function showLinkMenu(link,x,y){
     if(!node.isConnected||link.entity&&window.getSelection()?.toString().trim())return;
     dismissLinkMenu();
     heldLink=node;
-    const menu=linkMenu=link.entity?entityMenu(link):div('link-copy-menu',b('Копировать ссылку',async()=>{
+    const menu=linkMenu=link.entity?entityMenu(link):div('link-copy-menu',
+        node.closest('.task-description,.compose-description')?b('Перейти по ссылке',()=>{
+            dismissLinkMenu();openMarkdownLink(url);
+        },'quiet'):null,
+        b('Копировать ссылку',async()=>{
         dismissLinkMenu();
         try{await native('copy',{text:url});toast('Ссылка скопирована');}
         catch(error){toast(errText(error));}
@@ -4168,7 +4172,24 @@ function markdownEditor(el,contextTask=null,comment=false){
         if(!event.repeat){remember();action();}
     });
     visual.addEventListener('change',e=>{if(e.target.matches('input[type=checkbox]'))sync();});
-    visual.addEventListener('click',e=>{const a=e.target.closest('a');if(a){e.preventDefault();if(e.ctrlKey||e.metaKey)openMarkdownLink(a.dataset.mdUrl||a.href);}});
+    // The shortcut occupies the end padding of the final inline fragment.
+    // No extra editable nodes or characters enter Markdown, selection or undo.
+    function shortcut(e){
+        const a=e.target.closest('a[href]');
+        if(!a?.closest('.task-description,.compose-description'))return null;
+        const rects=a.getClientRects(),end=rects[rects.length-1];
+        if(!end)return null;
+        const width=parseFloat(getComputedStyle(a).paddingRight);
+        const zoom=visual.getBoundingClientRect().width/(visual.offsetWidth||1);
+        return e.clientY>=end.top&&e.clientY<=end.bottom&&e.clientX>=end.right-width*zoom&&e.clientX<=end.right?a:null;
+    }
+    visual.addEventListener('mousedown',e=>{if(e.button===0&&shortcut(e))e.preventDefault();});
+    visual.addEventListener('click',e=>{
+        const a=e.target.closest('a');
+        if(!a)return;
+        e.preventDefault();
+        if(e.ctrlKey||e.metaKey||shortcut(e))openMarkdownLink(a.dataset.mdUrl||a.href);
+    });
     const toolbar=div('format-toolbar',tool('B','Жирный',()=>command('bold')),tool('I','Курсив',()=>command('italic')),tool('S','Зачёркнутый',()=>command('strikeThrough')),tool('H1','Заголовок 1',()=>command('formatBlock','h1')),tool('H2','Заголовок 2',()=>command('formatBlock','h2')),tool('•','Список',()=>command('insertUnorderedList')),tool('1.','Нумерованный список',()=>command('insertOrderedList')),tool('☑','Чек-лист',checklist),tool('❯','Цитата',()=>command('formatBlock','blockquote')),tool('</>','Код',inlineCode),tool('{ }','Блок кода',blockCode),tool('—','Разделитель',()=>command('insertHorizontalRule')),tool(ico('link'),'Гиперссылка',link),tool(ico('image'),'Вставить картинку по ссылке',imageLink),tool('↶','Отменить действие',()=>command('undo')),tool('↷','Повторить действие',()=>command('redo')));
     if(comment)toolbar.querySelectorAll('[aria-label="Отменить действие"],[aria-label="Повторить действие"]').forEach(button=>button.remove());
     const hint=h('span',{class:'format-hint',role:'tooltip',popover:'manual',hidden:true});

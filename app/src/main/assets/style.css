@@ -2988,3 +2988,24 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 .comment-editor .rich-editor .user-mention > .user-name {
   color:var(--accent-ink);font-weight:600;text-decoration:none
 }
+
+/* Description link shortcut, anchored to the last line of a wrapped link. */
+:is(.task-description,.compose-description) .markdown a[href] {
+  position:relative;padding-right:1.28em;-webkit-touch-callout:none;
+}
+:is(.task-description,.compose-description) .markdown a[href]::after {
+  content:"";position:absolute;right:.04em;bottom:.11em;width:1.13em;height:1.13em;
+  cursor:pointer;border-radius:.32em;color:var(--accent-ink);
+  background:
+    linear-gradient(currentColor,currentColor) 62% 25% / 39% 10% no-repeat,
+    linear-gradient(currentColor,currentColor) 75% 38% / 10% 39% no-repeat,
+    linear-gradient(135deg,transparent 42%,currentColor 43% 56%,transparent 57%) center / 54% 54% no-repeat;
+  background-color:color-mix(in srgb,var(--accent-ink) 13%,transparent);
+}
+:is(.task-description,.compose-description) .markdown a[href]:hover::after {
+  background-color:color-mix(in srgb,var(--accent-ink) 24%,transparent);
+}
+@media (pointer:coarse){
+  :is(.task-description,.compose-description) .markdown a[href]{padding-right:1.5em}
+  :is(.task-description,.compose-description) .markdown a[href]::after{width:1.35em;height:1.35em;bottom:0}
+}
