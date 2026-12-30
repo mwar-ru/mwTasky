@@ -186,7 +186,20 @@ with sync_playwright() as pw:
     def assert_dock_action_geometry():
         expect(state_action).to_be_visible()
         expect(state_action).to_have_attribute('data-task-id','5513')
-        geometry=state_action.evaluate("""el=>{const a=el.getBoundingClientRect(),b=el.querySelector('svg').getBoundingClientRect(),g=el.parentElement.getBoundingClientRect(),d=el.closest('.sidebar-dock-popover,.timer-dock').getBoundingClientRect();const inside=[...el.parentElement.children].every(c=>{const r=c.getBoundingClientRect();return r.left>=d.left-1&&r.right<=d.right+1&&r.top>=d.top-1&&r.bottom<=d.bottom+1;});return {centerX:Math.abs(a.x+a.width/2-b.x-b.width/2),centerY:Math.abs(a.y+a.height/2-b.y-b.height/2),inside,action:a.toJSON(),group:g.toJSON(),dock:d.toJSON()};}""")
+        marker=state_action.locator('.status-dot')
+        expect(marker).to_be_visible()
+        geometry=marker.evaluate('''marker=>{
+            const el=marker.closest('.dock-state-action');
+            const a=el.getBoundingClientRect(),b=marker.getBoundingClientRect();
+            const g=el.parentElement.getBoundingClientRect();
+            const d=el.closest('.sidebar-dock-popover,.timer-dock').getBoundingClientRect();
+            const inside=[...el.parentElement.children].every(c=>{
+                const r=c.getBoundingClientRect();
+                return r.left>=d.left-1&&r.right<=d.right+1&&r.top>=d.top-1&&r.bottom<=d.bottom+1;
+            });
+            return {centerX:Math.abs(a.x+a.width/2-b.x-b.width/2),centerY:Math.abs(a.y+a.height/2-b.y-b.height/2),
+                inside,action:a.toJSON(),marker:b.toJSON(),group:g.toJSON(),dock:d.toJSON()};
+        }''')
         assert geometry['centerX']<=1 and geometry['centerY']<=1 and geometry['inside'],geometry
         assert page.evaluate('Math.max(document.documentElement.scrollWidth,document.body.scrollWidth)<=document.documentElement.clientWidth+1')
     def finish_and_restart():
@@ -197,6 +210,9 @@ with sync_playwright() as pw:
         state_action.evaluate('el=>{el.click();el.click();}')
         expect(dock).to_have_attribute('data-timer-status','paused')
         expect(state_action).to_have_attribute('data-task-state','done')
+        done=state_action.locator('.status-dot.state-done')
+        expect(done).to_have_text('✓')
+        expect(done).to_have_css('background-color','rgb(18, 132, 65)')
         assert page.evaluate("window.__taskyFixture.task(5513).state==='done'&&!window.__taskyFixture.task(5513).start_stamp")
         assert page.evaluate("n=>{const r=window.__requests.filter(r=>r.operation==='updateTask');return r.length===n+1&&r.at(-1).url.endsWith('/5513')&&JSON.parse(r.at(-1).body.text).state==='done';}",count)
         expect(dock.locator('[data-timer-control]')).to_have_count(0)
