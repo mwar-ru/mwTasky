@@ -3017,3 +3017,29 @@ button.report-count {color:var(--accent-ink);background:var(--tint)}
 .outbox-item[data-state=failed]{border-color:#d38252}
 .outbox-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
 .outbox-actions button{font-size:.88em;padding:4px 6px}
+
+/* Seasonal decoration never enters the layout or hit testing. */
+[data-winter-header] #app .topbar::before {
+  content:""; position:absolute; inset:0; pointer-events:none; z-index:4;
+  border-radius:inherit; opacity:.72;
+  background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22163%22%20height%3D%2278%22%20viewBox%3D%220%200%20163%2078%22%3E%3Ccircle%20cx%3D%2210%22%20cy%3D%2217%22%20r%3D%221.8%22%20fill%3D%22white%22%20opacity%3D%220.85%22/%3E%3Ccircle%20cx%3D%2239%22%20cy%3D%2254%22%20r%3D%221.6%22%20fill%3D%22white%22%20opacity%3D%220.9%22/%3E%3Ccircle%20cx%3D%2285%22%20cy%3D%229%22%20r%3D%221.3%22%20fill%3D%22white%22%20opacity%3D%220.8%22/%3E%3Ccircle%20cx%3D%22103%22%20cy%3D%2238%22%20r%3D%222%22%20fill%3D%22white%22%20opacity%3D%220.75%22/%3E%3Ccircle%20cx%3D%22144%22%20cy%3D%2265%22%20r%3D%221.7%22%20fill%3D%22white%22%20opacity%3D%220.9%22/%3E%3Ccircle%20cx%3D%22155%22%20cy%3D%2225%22%20r%3D%221.4%22%20fill%3D%22white%22%20opacity%3D%220.75%22/%3E%3Cpath%20transform%3D%22translate%2865%2033%29%22%20stroke%3D%22white%22%20stroke-width%3D%221.2%22%20stroke-linecap%3D%22round%22%20d%3D%22M0%20-3V3M-2.6%20-1.5L2.6%201.5M-2.6%201.5L2.6%20-1.5%22/%3E%3C/svg%3E"),url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22119%22%20height%3D%2261%22%20viewBox%3D%220%200%20119%2061%22%3E%3Ccircle%20cx%3D%228%22%20cy%3D%225%22%20r%3D%221%22%20fill%3D%22white%22%20opacity%3D%220.6%22/%3E%3Ccircle%20cx%3D%2227%22%20cy%3D%2229%22%20r%3D%221.2%22%20fill%3D%22white%22%20opacity%3D%220.65%22/%3E%3Ccircle%20cx%3D%2254%22%20cy%3D%2249%22%20r%3D%220.9%22%20fill%3D%22white%22%20opacity%3D%220.8%22/%3E%3Ccircle%20cx%3D%2288%22%20cy%3D%2214%22%20r%3D%221.2%22%20fill%3D%22white%22%20opacity%3D%220.75%22/%3E%3Ccircle%20cx%3D%22106%22%20cy%3D%2237%22%20r%3D%221%22%20fill%3D%22white%22%20opacity%3D%220.7%22/%3E%3Cpath%20transform%3D%22translate%2873%2022%29%22%20stroke%3D%22white%22%20stroke-width%3D%221.2%22%20stroke-linecap%3D%22round%22%20d%3D%22M0%20-3V3M-2.6%20-1.5L2.6%201.5M-2.6%201.5L2.6%20-1.5%22/%3E%3C/svg%3E");
+  animation:header-snow 8s linear infinite;
+}
+[data-winter-header][data-theme="light"] #app .topbar::before {
+  filter:brightness(.7) sepia(1) hue-rotate(170deg) saturate(3);
+  opacity:.55;
+}
+@keyframes header-snow {
+  from{background-position:0 0,0 0}
+  50%{background-position:14px 78px,-8px 30.5px}
+  to{background-position:0 156px,0 61px}
+}
+[data-winter-header] #app .topbar .ai-toggle{position:relative!important;overflow:visible}
+[data-winter-header] #app .topbar .ai-toggle::before{
+  content:"";position:absolute;pointer-events:none;z-index:5;
+  width:24px;height:18px;left:-4px;top:-7px;transform:rotate(-17deg);
+  background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2244%22%20height%3D%2232%22%20viewBox%3D%220%200%2044%2032%22%3E%3Cpath%20d%3D%22M8%2023Q12%206%2022%204Q32%200%2039%2015L36%2018L28%2012L37%2024Z%22%20fill%3D%22%23dc163b%22%20stroke%3D%22%23951633%22%20stroke-width%3D%221.2%22/%3E%3Cpath%20d%3D%22M12%2020Q16%207%2024%206L20%209L17%2019%22%20fill%3D%22%23ff6255%22/%3E%3Cpath%20d%3D%22M27%2010L35%2023L24%2021Z%22%20fill%3D%22%23ab1032%22/%3E%3Cpath%20d%3D%22M8%2019Q20%2016%2035%2021C40%2022%2038%2031%2033%2030Q19%2025%207%2029C1%2030%201%2020%208%2019Z%22%20fill%3D%22%23fff%22%20stroke%3D%22%23abbcd4%22%20stroke-width%3D%221.3%22/%3E%3Ccircle%20cx%3D%2238%22%20cy%3D%2216%22%20r%3D%225%22%20fill%3D%22%23fff%22%20stroke%3D%22%23abc0d8%22/%3E%3C/svg%3E") center/contain no-repeat;
+}
+@media(prefers-reduced-motion:reduce){
+  [data-winter-header] #app .topbar::before{animation:none}
+}

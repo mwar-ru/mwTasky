@@ -6411,6 +6411,20 @@ window.taskyPause=()=>{foreground=false;window.dispatchEvent(new Event('tasky-vi
 window.taskyResume = () => { if(aiPausedAt&&Date.now()-aiPausedAt>300000)historyScanEpoch=-1;aiPausedAt=0;foreground=true;window.dispatchEvent(new Event('tasky-visibility'));refreshCurrent(); receiveTaskLink(); presentTaskLink(); receiveNotificationInbox(); };
 window.addEventListener('focus', resumeTimerSync);
 document.addEventListener('visibilitychange', resumeTimerSync);
+// Local calendar, including both endpoints. Recheck after sleep or clock changes.
+let winterTimer;
+function syncWinterHeader(){
+    clearTimeout(winterTimer);
+    const now=new Date(),month=now.getMonth(),day=now.getDate();
+    document.documentElement.toggleAttribute('data-winter-header',
+        (month===11&&day>=20)||(month===0&&day<=10));
+    const midnight=new Date(now.getFullYear(),month,day+1);
+    winterTimer=setTimeout(syncWinterHeader,Math.min(3600000,midnight-now+50));
+}
+syncWinterHeader();
+document.addEventListener('visibilitychange',syncWinterHeader);
+window.addEventListener('focus',syncWinterHeader);
+window.addEventListener('pageshow',syncWinterHeader);
 setInterval(tickTimerCounters, 1000);setInterval(tickDeadlines,1000);setInterval(hydrateLoadedActivity,900);setInterval(reloadSharedPreferences,2000);
 window.taskyRefreshNow=refreshCurrent;
 if(!window.__fixtureDisableAutoRefresh){setInterval(refreshCurrent,15000);if(!windowTask)setInterval(scanNotifications,5000);}
